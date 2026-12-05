@@ -1,0 +1,41 @@
+package com.x.ai
+
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
+import com.x.diagnostics.MemoryPreferences
+import org.junit.Assert.*
+import org.junit.Test
+
+class AiContextStoreTest {
+    private class MemoryContext : ContextWrapper(null) {
+        private val files = HashMap<String, MemoryPreferences>()
+        override fun getApplicationContext(): Context = this
+        override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = files.getOrPut(name) { MemoryPreferences() }
+        init { getSharedPreferences("com.tencent.mm_preferences", 0).edit().putString("login_weixin_username", "self").commit() }
+    }
+
+    @Test fun `上下文条数保存后读取且拒绝非正数`() {
+        val context = MemoryContext()
+        val store = AiStore(context)
+        assertEquals(100, store.replyContext())
+        store.saveReply("self", setOf("alice"), "详细回复", 250)
+        assertEquals(250, AiStore(context).replyContext())
+        assertThrows(IllegalArgumentException::class.java) { store.saveReply("self", setOf("alice"), "", 0) }
+    }
+
+    @Test fun `清空单个会话和整个账号的起点持久保存且不改联系人要求`() {
+        val context = MemoryContext()
+        val store = AiStore(context)
+        store.saveReply("self", setOf("alice", "bob"), "详细回复", 100)
+        store.clearContext("self", "alice")
+        assertTrue(AiStore(context).contextSince("self", "alice") > 0)
+        assertEquals(0L, store.contextSince("self", "bob"))
+        store.clearContext("self")
+        assertTrue(store.contextSince("self", "bob") > 0)
+        assertEquals(0L, store.contextSince("other", "bob"))
+        assertEquals(setOf("alice", "bob"), store.contacts("self"))
+        assertEquals("详细回复", store.prompt())
+        assertThrows(IllegalArgumentException::class.java) { store.clearContext("other") }
+    }
+}

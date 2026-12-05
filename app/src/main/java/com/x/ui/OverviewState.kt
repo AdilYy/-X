@@ -1,0 +1,109 @@
+package com.x.ui
+
+import com.x.compat.CompatibilityStatus
+import com.x.diagnostics.AdaptationDiagnostic
+import com.x.diagnostics.DiagnosticsSnapshot
+import com.x.host.HostVersion
+
+/** 首页状态：检查中、等待重启、运行正常、部分失效、版本阻断。 */
+internal enum class OverviewTone { IDLE, RESTART, READY, ATTENTION, BLOCKED }
+
+/** 当前宿主的适配结论与功能概览。 */
+internal data class HostOverview(
+        val host: String,
+        val title: String,
+        /** 标题下的一句话说明：现在是什么情况、接下来做什么。 */
+        val summary: String,
+        val tone: OverviewTone,
+        val enabled: Int,
+        val total: Int,
+        /** 缺接口、安装失败或能力受限的功能，含未开启；开启状态只作为标注。 */
+        val unavailable: List<FeatureUi>,
+        val recorded: Boolean
+)
+
+internal fun deviceDescription(
+        manufacturer: String,
+        model: String,
+        abi: String?,
+        marketName: String? = null
+): String {
+    val maker = manufacturer.trim()
+    val product = marketName?.trim()?.takeIf { it.isNotEmpty() }
+            ?: model.trim().ifBlank { "未知设备" }
+    val name = if (maker.isNotBlank() && !product.contains(maker, ignoreCase = true)) {
+        "$maker $product"
+    } else {
+        product
+    }
+    return abi?.trim()?.takeIf { it.isNotEmpty() }?.let { "$name ($it)" } ?: name
+}
+
+internal fun hostOverview(
+        version: HostVersion?,
+        compatibility: CompatibilityStatus?,
+        diagnostics: DiagnosticsSnapshot?,
+        features: List<FeatureUi>,
+        adaptationDiagnostic: AdaptationDiagnostic? = null,
+        pendingRestart: PendingRestart = PendingRestart()
+): HostOverview {
+    val known = version?.isKnown == true
+    val snapshot = diagnostics?.takeIf { known && it.isPresent && it.version == version.displayName() }
+    val health = snapshot?.features.orEmpty().associateBy { it.id }
+    val effective = features.map { feature ->
+        val state = health[feature.id]
+        if (state != null && feature.healthState == null) {
+            feature.withHealth(state, feature.blockedReason)
+        } else feature
+    }
+    val unavailable = effective.filter { it.unavailable() }
+    val tone: OverviewTone
+    val baseTitle: String
+    val baseSummary: String
+    when {
+        !known -> {
+            tone = OverviewTone.IDLE
+            baseTitle = "正在检查"
+            baseSummary = "正在读取宿主版本，检查结束后会显示真实状态"
+        }
+        compatibility == null || !compatibility.allowsHostInternals() -> {
+            tone = OverviewTone.BLOCKED
+            baseTitle = "版本阻断"
+            baseSummary = "这个宿主版本没有适配规则，功能已暂停，等模块更新"
+        }
+        adaptationDiagnostic?.issues?.any { it.id == "initialization" } == true -> {
+            tone = OverviewTone.BLOCKED
+            baseTitle = "适配中断"
+            baseSummary = "解析在启动阶段中断，去启动诊断看中断在哪一步"
+        }
+        snapshot == null -> {
+            tone = OverviewTone.IDLE
+            baseTitle = "正在检查"
+            baseSummary = "本轮接口和功能安装检查还没结束，完成后才给结论"
+        }
+        unavailable.isNotEmpty() -> {
+            tone = OverviewTone.ATTENTION
+            baseTitle = "部分失效"
+            baseSummary = "${unavailable.size} 项功能暂不可用，点开查看缺少什么或哪部分受限"
+        }
+        else -> {
+            tone = OverviewTone.READY
+            baseTitle = "运行正常"
+            baseSummary = "接口与钩子已就绪，没有发现异常"
+        }
+    }
+    val restartApplies = pendingRestart.isPending && tone == OverviewTone.READY
+    val finalTone = if (restartApplies) OverviewTone.RESTART else tone
+    val title = if (restartApplies) "等待重启" else baseTitle
+    val summary = when {
+        !restartApplies -> baseSummary
+        pendingRestart.suggestedOnly -> "重新打开宿主后适配结果会更完整"
+        else -> "重新打开宿主后生效，这次启动仍是旧设置"
+    }
+    return HostOverview(
+            host = if (known) "${version.hostLabel} ${version.displayName()}" else "宿主信息未就绪",
+            title = title, summary = summary, tone = finalTone,
+            enabled = features.count { it.enabled }, total = features.size,
+            unavailable = unavailable, recorded = snapshot != null
+    )
+}

@@ -1,0 +1,186 @@
+package com.x.ai
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.util.concurrent.CancellationException
+
+class AiSummaryProcessorTest {
+    @Test fun `短文字只请求一次并完整提交`() {
+        val calls = ArrayList<String>()
+        val processor = AiSummaryProcessor({ input, instruction -> calls.add(input); assertEquals("最终", instruction); "摘要" })
+        assertEquals("摘要", processor.summarize(sequenceOf("第一条", "第二条"), "最终"))
+        assertEquals(listOf("第一条\n第二条"), calls)
+    }
+
+    @Test fun `超过两千条和三万字符均逐段完整进入请求且顺序一致`() {
+        val raw = ArrayList<String>()
+        val lines = (1..2500).map { "[ID$it] " + "文字".repeat(20) }
+        val processor = AiSummaryProcessor({ input, _ -> if (input.contains("[ID")) raw.add(input); "摘要" }, chunkCharacters = 24_000)
+        assertEquals("摘要", processor.summarize(lines.asSequence(), "最终"))
+        assertEquals(lines.joinToString("\n"), raw.joinToString(""))
+        assertTrue(raw.size > 2)
+    }
+
+    @Test fun `超长单消息不截断且表情字符不拆坏`() {
+        val input = "😀".repeat(200)
+        for (size in listOf(2, 3, 4, 31)) {
+            val raw = ArrayList<String>()
+            val processor = AiSummaryProcessor({ text, _ ->
+                if (text.contains("😀")) {
+                    assertFalse(text.first().isLowSurrogate()); assertFalse(text.last().isHighSurrogate()); raw.add(text)
+                }
+                "摘要"
+            }, chunkCharacters = size)
+            processor.summarize(sequenceOf(input), "最终")
+            assertEquals(input, raw.joinToString(""))
+        }
+    }
+
+    @Test fun `服务拒绝上下文时拆分后递归整理`() {
+        var rejected = 0
+        var accepted = 0
+        val processor = AiSummaryProcessor({ text, _ ->
+            if (text.length > 40) { rejected++; throw AiContextLimitException() }
+            accepted++; "摘要"
+        })
+        assertEquals("摘要", processor.summarize(sequenceOf("字".repeat(150)), "最终"))
+        assertTrue(rejected > 1); assertTrue(accepted > 1)
+    }
+
+    @Test fun `中间失败或取消不返回局部结果`() {
+        var calls = 0
+        val processor = AiSummaryProcessor({ _, _ -> if (++calls == 2) error("HTTP 401"); "摘要" }, chunkCharacters = 10)
+        assertEquals("HTTP 401", runCatching { processor.summarize(sequenceOf("字".repeat(60)), "最终") }.exceptionOrNull()?.message)
+        assertEquals(2, calls)
+        calls = 0
+        val cancelled = AiSummaryProcessor({ _, _ -> calls++; "摘要" }, check = { if (calls >= 2) throw CancellationException() }, chunkCharacters = 10)
+        assertTrue(runCatching { cancelled.summarize(sequenceOf("字".repeat(60)), "最终") }.exceptionOrNull() is CancellationException)
+        assertEquals(2, calls)
+    }
+
+    @Test fun `模型拒绝压缩时结束递归并说明原因`() {
+        val processor = AiSummaryProcessor({ text, _ -> if (text.length > 8) throw AiContextLimitException(); text })
+        val error = runCatching { processor.summarize(sequenceOf("字".repeat(16)), "最终") }.exceptionOrNull()
+        assertTrue(error?.message.orEmpty().contains("未压缩"))
+    }
+
+    @Test fun `跨多层及余下片段的汇总保持先后顺序`() {
+        val lines = (1..13).map { "[$it]" }
+        val processor = AiSummaryProcessor({ text, _ -> Regex("\\[\\d+]").findAll(text).joinToString("") { it.value } }, chunkCharacters = 6)
+        assertEquals(lines.joinToString(""), processor.summarize(lines.asSequence(), "最终"))
+    }
+
+    @Test fun `合并未按本地字符变短但服务接受时仍能完成`() {
+        val processor = AiSummaryProcessor({ text, instruction ->
+            if (instruction == "最终") {
+                if ('\n' !in text) throw AiContextLimitException()
+                "完成"
+            } else text
+        })
+        assertEquals("完成", processor.summarize(sequenceOf("字".repeat(16)), "最终"))
+    }
+
+    @Test fun `末尾换行的最小拆分不越界也不单独请求空白`() {
+        val processor = AiSummaryProcessor({ text, _ ->
+            assertTrue(text.isNotBlank())
+            if (text == "a\n") throw AiContextLimitException()
+            "摘要"
+        })
+        assertEquals("摘要", processor.summarize(sequenceOf("a\n"), "最终"))
+    }
+
+    @Test fun `服务始终拒绝时不拆坏最小表情`() {
+        val processor = AiSummaryProcessor({ text, _ ->
+            assertFalse(text.first().isLowSurrogate()); assertFalse(text.last().isHighSurrogate())
+            throw AiContextLimitException()
+        })
+        val error = runCatching { processor.summarize(sequenceOf("😀a"), "最终") }.exceptionOrNull()
+        assertTrue(error?.message.orEmpty().contains("最小片段"))
+    }
+
+    @Test fun `空消息不给模型发送请求`() {
+        var called = false
+        val processor = AiSummaryProcessor({ _, _ -> called = true; "摘要" })
+        assertTrue(runCatching { processor.summarize(sequenceOf(" \n"), "最终") }.isFailure)
+        assertFalse(called)
+    }
+
+    @Test fun `长记录分成有界片段且所有原文均保留`() {
+        val raw = ArrayList<String>()
+        var calls = 0
+        val input = "字".repeat(70_000)
+        val processor = AiSummaryProcessor({ text, instruction ->
+            calls++
+            if (instruction != "最终") raw.add(text)
+            "结果"
+        })
+        assertEquals("结果", processor.summarize(sequenceOf(input), "最终"))
+        assertEquals(input, raw.joinToString(""))
+        assertEquals(4, calls)
+    }
+
+    @Test fun `单片段超出最终预算先整理再进入最终阶段`() {
+        val instructions = ArrayList<String>()
+        val processor = AiSummaryProcessor({ _, instruction ->
+            instructions.add(instruction)
+            if (instruction == "最终") "最终摘要" else "压缩后事实"
+        })
+        assertEquals("最终摘要", processor.summarize(sequenceOf("原文".repeat(6_000)), "最终"))
+        assertEquals(2, instructions.size)
+        assertTrue(instructions[0].contains("提取这部分素材"))
+        assertEquals("最终", instructions[1])
+    }
+
+    @Test fun `多片段只整理一次并合并一次避免逐对重复请求`() {
+        var calls = 0
+        var finalCalls = 0
+        val progress = ArrayList<String>()
+        val processor = AiSummaryProcessor({ _, instruction ->
+            calls++
+            if (instruction == "最终") finalCalls++
+            "摘要"
+        }, progress = { progress.add(it) }, chunkCharacters = 10)
+        assertEquals("摘要", processor.summarize(sequenceOf("字".repeat(60)), "最终"))
+        assertEquals(8, calls)
+        assertEquals(1, finalCalls)
+        assertTrue(progress.last().contains("最终"))
+    }
+
+    @Test fun `摘要缓存复用整理片段并按摘要形式隔离最终结果`() {
+        val cache = AiSummaryCache()
+        var calls = 0
+        val make = { style: String -> AiSummaryProcessor({ _, instruction ->
+            calls++
+            if (instruction == style) "$style 结果" else "事实清单"
+        }, chunkCharacters = 8, cache = cache, cacheNamespace = "service-model") }
+        val lines = sequenceOf("第一段素材", "第二段素材")
+        assertEquals("样式A 结果", make("样式A").summarize(lines, "样式A"))
+        val firstCalls = calls
+        assertEquals("样式B 结果", make("样式B").summarize(lines, "样式B"))
+        assertTrue(calls - firstCalls < firstCalls)
+    }
+
+    @Test fun `摘要缓存受服务命名空间与输入内容约束`() {
+        val cache = AiSummaryCache()
+        var calls = 0
+        fun run(namespace: String, input: String): String = AiSummaryProcessor({ _, _ -> "结果${++calls}" },
+                cache = cache, cacheNamespace = namespace).summarize(sequenceOf(input), "最终")
+        assertEquals("结果1", run("model-a", "素材"))
+        assertEquals("结果1", run("model-a", "素材"))
+        assertEquals("结果2", run("model-b", "素材"))
+        assertEquals("结果3", run("model-a", "另一份素材"))
+    }
+
+    @Test fun `摘要缓存有界且清空后不再命中`() {
+        val cache = AiSummaryCache(maxEntries = 2, maxCharacters = 8)
+        cache.put("a", "1234")
+        cache.put("b", "5678")
+        assertEquals("1234", cache.get("a"))
+        cache.put("c", "abcd")
+        assertNull(cache.get("b"))
+        assertEquals("1234", cache.get("a"))
+        cache.clear()
+        assertNull(cache.get("a"))
+        assertNull(cache.get("c"))
+    }
+}

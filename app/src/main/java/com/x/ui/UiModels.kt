@@ -1,0 +1,192 @@
+package com.x.ui
+
+import com.x.diagnostics.FeatureHealth
+import com.x.diagnostics.HealthState
+import com.x.diagnostics.isIssue
+import java.util.Locale
+
+internal data class ChatUi(
+        val antiRevokeEnabled: Boolean = false,
+        val chatVoiceForwardEnabled: Boolean = true,
+        val chatVoiceSaveEnabled: Boolean = true,
+        val favoriteVoiceForwardEnabled: Boolean = true,
+        val favoriteVoiceSaveEnabled: Boolean = true,
+        val noticeEnabled: Boolean = true,
+        val selfCustomNoticeEnabled: Boolean = false,
+        val showNativeNoticeEnabled: Boolean = true,
+        val noticeText: String = "",
+        val noticeTimeFormat: String = "",
+        val messageTimeEnabled: Boolean = false,
+        val messageTimePattern: String = "",
+        val messageTimeTextColor: String = "",
+        val messageTimeTextColorDark: String = "",
+        val messageTimeTextSize: String = "",
+        val messageTimeMarginH: String = "",
+        val messageTimeMarginV: String = "",
+        val fakeVoiceDurationMs: String = "",
+        val fakeVoiceDurationApplyForward: Boolean = false,
+        val autoOriginalSend: Boolean = true,
+        val autoOriginalView: Boolean = true
+)
+
+internal enum class FeatureGroup(val title: String, val summary: String) {
+    CHAT("聊天", "聊天消息、语音与图片"),
+    MOMENTS("朋友圈", "时间详情与本地互动"),
+    ADS("广告", "朋友圈、小程序与公众号广告"),
+    PAYMENT("支付", "收款、红包详情与零钱显示"),
+    OTHER("其他", "资料查询、登录环境与趣味工具"),
+    AI("AI 助手", "接口配置、聊天总结、速读与自动回复")
+}
+
+internal enum class FeatureKind {
+    AI,
+    ANTI_REVOKE,
+    MESSAGE_TIME,
+    MOMENTS_BOTTOM_DETAIL,
+    SNS_ANTI_RECALL,
+    FAKE_SNS,
+    FAKE_LOCATION,
+    GAME_EMOJI,
+    FAKE_BALANCE,
+    EXT_LOGIN,
+    RED_PACKET_DETAILS,
+    PAYMENT,
+    VOICE_FORWARD,
+    FAKE_VOICE_DURATION,
+    AUTO_ORIGINAL_IMAGE,
+    DIAGNOSTICS,
+    GENERIC
+}
+
+internal data class ToolsUi(
+        val latitude: String = "",
+        val longitude: String = "",
+        val locationName: String = "",
+        val dice: String = "",
+        val rps: String = "",
+        val gameEmojiMode: String = "",
+        val appletEnabled: Boolean = true,
+        val balanceAmount: String = "",
+        val balanceMode: String = "",
+        val extSyncRecent: Boolean = true,
+        val extAutoDevice: Boolean = true,
+        val redPacketFilterMode: String = "0",
+        val redPacketWhitelist: String = "",
+        val redPacketBlacklist: String = "",
+        val redPacketDelayMs: String = "0",
+        val transferFilterMode: String = "0",
+        val transferWhitelist: String = "",
+        val transferBlacklist: String = "",
+        val transferDelayMs: String = "0"
+)
+
+internal data class MomentsUi(
+        val bottomDetailEnabled: Boolean = false,
+        val textFormat: String = "",
+        val timeFormat: String = "",
+        val hideGroupIcon: Boolean = false,
+        val deletedMark: String = "",
+        val antiRecallEnabled: Boolean = false
+)
+
+/** 列表副标题展示不可用原因或功能效果。 */
+internal fun FeatureUi.listSummary(): String {
+    if (unavailable()) return pendingReason()
+    return summary
+}
+
+internal fun FeatureUi.matchesSearch(query: String): Boolean {
+    val terms = query.searchText().split(' ').filter { it.isNotEmpty() }
+    if (terms.isEmpty()) return true
+    val content = buildList {
+        add(id)
+        add(title)
+        add(summary)
+        add(badge)
+        add(group.title)
+        add(listSummary())
+    }.joinToString(" ").searchText()
+    return terms.all(content::contains)
+}
+
+internal fun FeatureUi.onFeatureTab(): Boolean = kind != FeatureKind.AI && kind != FeatureKind.DIAGNOSTICS
+
+internal fun featureTabItems(features: List<FeatureUi>): List<FeatureUi> =
+        features.filter(FeatureUi::onFeatureTab)
+
+private fun String.searchText(): String = lowercase(Locale.ROOT)
+        .replace('_', ' ')
+        .replace('-', ' ')
+        .split(Regex("\\s+"))
+        .filter { it.isNotEmpty() }
+        .joinToString(" ")
+
+internal data class FeatureUi(
+        val id: String,
+        val title: String,
+        val summary: String,
+        val enabled: Boolean,
+        val switchEnabled: Boolean,
+        val badge: String,
+        val healthState: HealthState? = null,
+        /** 功能依赖的宿主接口名，按目标 id 列出。 */
+        val requiredTargets: List<String>,
+        /** 本进程累计命中次数。 */
+        val hits: Long = 0,
+        /** 本进程累计失败次数。 */
+        val failures: Long = 0,
+        /** 最近一次运行的时钟时间，没跑过为空串。 */
+        val lastSeen: String = "",
+        /** 最近一次运行的时间戳，未运行时为 0。 */
+        val lastSeenAt: Long = 0L,
+        val group: FeatureGroup,
+        val kind: FeatureKind = FeatureKind.GENERIC,
+        val locked: Boolean = false,
+        val blockedReason: String = "",
+        val limitationReason: String = ""
+)
+
+/** 功能的必需依赖、安装与运行结论。 */
+internal fun FeatureUi.withHealth(health: FeatureHealth?, blocked: String): FeatureUi {
+    val missing = blocked.trim()
+    val broken = health?.state == HealthState.ERROR || health?.state == HealthState.TARGET_MISSING
+    val limitation = health?.error.orEmpty().takeIf { health?.state == HealthState.PARTIAL }.orEmpty()
+    return copy(
+            switchEnabled = switchEnabled && missing.isEmpty() && !broken,
+            badge = when {
+                missing.isNotEmpty() || health?.state == HealthState.TARGET_MISSING -> "待适配"
+                health?.state == HealthState.ERROR -> "不可用"
+                health != null -> health.state.label()
+                else -> badge
+            },
+            healthState = health?.state,
+            blockedReason = when {
+                missing.isNotEmpty() -> missing
+                broken -> health.error.ifBlank {
+                    if (health.state == HealthState.TARGET_MISSING) "缺少必需接口" else "运行异常，当前无法生效"
+                }
+                else -> blockedReason
+            },
+            limitationReason = limitation
+    )
+}
+
+internal fun FeatureUi.hasIssue(): Boolean = blockedReason.isNotBlank() || limitationReason.isNotBlank() ||
+        healthState?.isIssue() == true
+
+internal fun FeatureUi.unavailable(): Boolean = !locked && (!switchEnabled || hasIssue())
+
+/** 功能不可用的原因：阻塞优先，其次受限，最后用页面给的兜底说明。 */
+internal fun FeatureUi.issueReason(fallback: String = ""): String =
+        blockedReason.trim().ifEmpty { limitationReason.trim().ifEmpty { fallback.trim() } }
+
+internal fun FeatureUi.pendingReason(): String = issueReason().ifEmpty {
+    when {
+        healthState == HealthState.PARTIAL -> "部分能力未就绪，仍可使用已就绪的部分"
+        healthState == HealthState.DEFERRED -> "等待宿主运行时就绪"
+        healthState == HealthState.TARGET_MISSING -> "缺少必需接口，当前无法生效"
+        healthState == HealthState.ERROR -> "运行异常，当前无法生效"
+        !switchEnabled -> "当前宿主版本不支持该功能"
+        else -> "运行状态：$badge"
+    }
+}

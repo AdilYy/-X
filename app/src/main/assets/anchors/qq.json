@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "hostId": "qq",
+  "rulesVersion": 16,
+  "signature": "",
+  "rules": [
+    {
+      "id": "qq.list_update",
+      "name": "消息列表刷新",
+      "methodName": "onMsgInfoListUpdate",
+      "paramCount": 1,
+      "paramTypes": ["java.util.ArrayList"],
+      "returnType": "void",
+      "packagePrefix": "Lcom/tencent/qqnt/kernel/api/impl/"
+    },
+    {
+      "id": "qq.list_add",
+      "name": "消息列表插入",
+      "methodName": "onMsgInfoListAdd",
+      "paramCount": 1,
+      "paramTypes": ["java.util.ArrayList"],
+      "returnType": "void",
+      "packagePrefix": "Lcom/tencent/qqnt/kernel/api/impl/"
+    },
+    {
+      "id": "qq.menu_rows",
+      "name": "菜单行",
+      "classStrings": ["QQCustomMenuExpandableLayout"],
+      "invokes": ["Lcom/tencent/mobileqq/utils/QQTheme;->isNowThemeIsNight()Z"],
+      "paramCount": 0,
+      "returnType": "void"
+    },
+    {
+      "id": "qq.init_service",
+      "name": "服务初始化",
+      "methodName": "initService",
+      "paramCount": 0,
+      "packagePrefix": "Lcom/tencent/qqnt/kernel/api/impl/",
+      "classStrings": ["KernelServiceImpl"]
+    },
+    {
+      "id": "qq.push",
+      "name": "推送处理",
+      "methodName": "onMsfPush",
+      "paramCount": 3,
+      "packagePrefix": "Lcom/tencent/qqnt/kernel/nativeinterface/",
+      "classStrings": ["nativeRef is zero"]
+    },
+    {
+      "id": "qq.chat_item_bind",
+      "name": "聊天条目绑定",
+      "classStrings": ["AIOBubbleMsgItemVB"],
+      "methodName": "handleUIState",
+      "paramCount": 1,
+      "packagePrefix": "Lcom/tencent/mobileqq/aio/msglist/holder/AIO"
+    }
+  ]
+}

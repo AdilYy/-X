@@ -1,0 +1,320 @@
+package com.x.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.x.feature.FeatureRegistry
+import com.x.ui.components.XArrowRow
+import com.x.ui.components.XDialogActions
+import com.x.ui.components.XDialogForm
+import com.x.ui.components.XDialogHint
+import com.x.ui.components.XInfoRow
+import com.x.ui.components.XPage
+import com.x.ui.components.XTextRow
+import com.x.ui.components.group
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import top.yukonga.miuix.kmp.basic.ScrollBehavior
+import top.yukonga.miuix.kmp.window.WindowDialog
+
+internal data class DataUi(
+        /** 数据所属宿主，决定展示哪些运行数据与清理项。 */
+        val hostId: String = FeatureRegistry.WECHAT,
+        val deletedCount: Int? = null,
+        val backupCount: Int? = null,
+        val databaseBytes: Long? = null,
+        val failedBackupCount: Int? = null,
+        val dexCacheBytes: Long? = null,
+        val fakeLikeCount: Int? = null,
+        val fakeCommentCount: Int? = null,
+        val realNameCount: Int? = null,
+        val operation: String = "",
+        val operationInDialog: Boolean = false,
+        val aiCacheBytes: Long? = null
+) {
+    val showInlineProgress: Boolean get() = operation.isNotEmpty() && !operationInDialog
+}
+
+/** 需要提示的多次恢复失败备份数，没有时为 null。 */
+internal val DataUi.failedBackups: Int?
+    get() = failedBackupCount?.takeIf { it > 0 }
+
+internal class DataActions(
+        val refresh: () -> Unit,
+        val export: () -> Unit,
+        val import: () -> Unit,
+        val clearDeleted: () -> Unit,
+        val clearBackups: () -> Unit,
+        val clearFailedBackups: () -> Unit,
+        val clearDexCache: () -> Unit,
+        val recheckAdaptation: (Boolean) -> Unit,
+        val restart: () -> Unit,
+        val clearFakeLikes: () -> Unit,
+        val clearFakeComments: () -> Unit,
+        val clearRealNameCache: () -> Unit,
+        val resetDiagnostics: () -> Unit,
+        val clearAiCache: () -> Unit = {}
+)
+
+internal enum class ClearTarget(val title: String, val message: String, val confirm: String) {
+    IMPORT(
+            "导入配置",
+            "选择备份后会覆盖其中包含的设置。启动级设置发生变化时，会提示重启宿主。",
+            "选择备份"
+    ),
+    DELETED(
+            "删除保留的朋友圈动态",
+            "动态和标记记录都会删掉，不可撤销。",
+            "删除"
+    ),
+    BACKUPS(
+            "从备份恢复消息原文",
+            "恢复成功后删除对应备份，恢复失败的备份保留。",
+            "恢复"
+    ),
+    FAILED(
+            "清除多次恢复失败的备份",
+            "只删除备份，不修改聊天消息。删除后无法再用这些备份恢复原文。",
+            "清除"
+    ),
+    DEX_CACHE(
+            "删除全部适配缓存",
+            "删除当前宿主所有版本的适配缓存，重启宿主后重新解析。不删除配置或运行记录。",
+            "删除"
+    ),
+    AI_CACHE(
+            "清除 AI 缓存",
+            "清除临时总结图片和待发送副本，正在查看的缓存图片可能需要重新生成。不会删除聊天、相册、接口配置或 Token 统计。",
+            "清除"
+    ),
+    FAKE_LIKES(
+            "清空全部伪点赞",
+            "清除伪点赞记录和朋友圈缓存中的伪点赞，不影响真实点赞。",
+            "清空"
+    ),
+    FAKE_COMMENTS(
+            "清空全部伪评论",
+            "清除伪评论记录和朋友圈缓存中的伪评论，不影响真实评论。",
+            "清空"
+    ),
+    REAL_NAME(
+            "清空实名校验缓存",
+            "只清除本地缓存，下次打开资料页时可重新查询。",
+            "清空"
+    ),
+    DIAGNOSTICS(
+            "清除诊断记录",
+            "清除本宿主已保存的适配摘要、功能状态和命中计数；功能设置与适配缓存不受影响。",
+            "清除"
+    )
+}
+
+@Composable
+internal fun DataDetailScreen(
+        data: DataUi,
+        actions: DataActions,
+        scrollBehavior: ScrollBehavior,
+        topInset: Dp,
+        contentBottomPadding: Dp
+) {
+    val confirmation = remember { DataActionConfirmationState() }
+    // QQ 没有朋友圈、伪互动、编辑消息和实名查询，对应的数据与清理项不必出现。
+    val qq = data.hostId == FeatureRegistry.QQ
+    val idle = data.operation.isEmpty()
+
+    LaunchedEffect(Unit) { actions.refresh() }
+
+    XPage(
+            scrollBehavior, topInset = topInset, contentBottomPadding = contentBottomPadding,
+            bottomBar = if (!data.showInlineProgress) null else {
+                {
+                    DataOperationFeedback(data)
+                }
+            }
+    ) {
+        group(title = "存储占用") {
+            XInfoRow("模块数据库", data.databaseBytes?.let(::formatSize) ?: UNKNOWN_DATA, icon = XIcons.Database)
+            XInfoRow("适配缓存", data.dexCacheBytes?.let(::formatSize) ?: UNKNOWN_DATA, icon = XIcons.Cache)
+            if (!qq) XInfoRow("AI 缓存", data.aiCacheBytes?.let(::formatSize) ?: UNKNOWN_DATA, icon = XIcons.Ai)
+        }
+        if (!qq) {
+            group(title = "数据") {
+                XInfoRow("保留的朋友圈动态", formatCount(data.deletedCount), icon = XIcons.Notes)
+                XInfoRow("消息编辑备份", formatCount(data.backupCount), icon = XIcons.Backup)
+                XInfoRow("多次恢复失败的备份", formatCount(data.failedBackupCount), icon = XIcons.Warning)
+                XInfoRow("伪点赞记录", formatCount(data.fakeLikeCount), icon = XIcons.Heart)
+                XInfoRow("伪评论记录", formatCount(data.fakeCommentCount), icon = XIcons.Messages)
+                XInfoRow("实名校验缓存", formatCount(data.realNameCount), icon = XIcons.AuthenticityCheck)
+            }
+        }
+        group(title = "清理与恢复") {
+            if (!qq) {
+                XArrowRow(ClearTarget.AI_CACHE.title, data.aiCacheBytes?.let(::formatSize) ?: UNKNOWN_DATA,
+                        icon = XIcons.Delete, enabled = idle && (data.aiCacheBytes ?: 0L) > 0,
+                        onClick = { confirmation.open(ClearTarget.AI_CACHE) })
+                RecordActionRow(ClearTarget.DELETED, data.deletedCount, "没有保留的动态", "同时删除动态和记录", idle) {
+                    confirmation.open(ClearTarget.DELETED)
+                }
+                RecordActionRow(ClearTarget.FAKE_LIKES, data.fakeLikeCount, "没有伪点赞记录", "同时清理朋友圈缓存中的伪点赞", idle) {
+                    confirmation.open(ClearTarget.FAKE_LIKES)
+                }
+                RecordActionRow(ClearTarget.FAKE_COMMENTS, data.fakeCommentCount, "没有伪评论记录", "同时清理朋友圈缓存中的伪评论", idle) {
+                    confirmation.open(ClearTarget.FAKE_COMMENTS)
+                }
+                RecordActionRow(ClearTarget.BACKUPS, data.backupCount, "没有消息编辑备份", "恢复成功后删除对应备份", idle) {
+                    confirmation.open(ClearTarget.BACKUPS)
+                }
+                if (data.failedBackupCount != 0) {
+                    RecordActionRow(ClearTarget.FAILED, data.failedBackupCount, "没有多次恢复失败的备份", "只删除备份，不修改消息", idle) {
+                        confirmation.open(ClearTarget.FAILED)
+                    }
+                }
+                RecordActionRow(ClearTarget.REAL_NAME, data.realNameCount, "没有缓存的实名校验", "下次打开资料页时可重新查询", idle) {
+                    confirmation.open(ClearTarget.REAL_NAME)
+                }
+            }
+            XArrowRow(
+                    title = ClearTarget.DIAGNOSTICS.title,
+                    summary = "清除适配摘要、功能状态与命中计数",
+                    icon = XIcons.Delete,
+                    enabled = idle,
+                    onClick = { confirmation.open(ClearTarget.DIAGNOSTICS) }
+            )
+        }
+    }
+
+    DataActionConfirmation(confirmation, data, actions)
+}
+
+@Composable
+internal fun DataOperationFeedback(data: DataUi) {
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        XTextRow(title = data.operation, summary = "完成后会自动刷新统计")
+        LinearProgressIndicator()
+    }
+}
+
+internal fun LazyListScope.adaptationActionRows(
+        data: DataUi,
+        actions: DataActions,
+        onClearCache: () -> Unit
+) {
+    val idle = data.operation.isEmpty()
+    group(title = "适配操作") {
+        XArrowRow(
+                title = "检查当前版本适配", summary = "有可用缓存时直接复用",
+                icon = XIcons.Scan, enabled = idle,
+                onClick = { actions.recheckAdaptation(false) }
+        )
+        XArrowRow(
+                title = "强制重查当前版本", summary = "不复用当前环境的缓存，保留历史版本缓存",
+                icon = XIcons.Refresh, enabled = idle,
+                onClick = { actions.recheckAdaptation(true) }
+        )
+        XArrowRow(
+                title = ClearTarget.DEX_CACHE.title,
+                summary = "${data.dexCacheBytes?.let(::formatSize) ?: UNKNOWN_DATA} · 重启后重新解析",
+                icon = XIcons.Delete, enabled = idle, onClick = onClearCache
+        )
+        XArrowRow(
+                title = "重启宿主", summary = "重新载入模块与启动级设置",
+                icon = XIcons.Restart, enabled = idle, onClick = actions.restart
+        )
+    }
+}
+
+@Composable
+internal fun DataActionConfirmation(
+        state: DataActionConfirmationState,
+        data: DataUi,
+        actions: DataActions
+) {
+    val request = state.request ?: return
+    val target = request.target
+    val idle = data.operation.isEmpty()
+    WindowDialog(
+            show = request.visible,
+            title = target.title,
+            onDismissRequest = state::dismiss,
+            onDismissFinished = {
+                when (state.finish(request)) {
+                    ClearTarget.IMPORT -> actions.import()
+                    ClearTarget.DELETED -> actions.clearDeleted()
+                    ClearTarget.BACKUPS -> actions.clearBackups()
+                    ClearTarget.FAILED -> actions.clearFailedBackups()
+                    ClearTarget.DEX_CACHE -> actions.clearDexCache()
+                    ClearTarget.AI_CACHE -> actions.clearAiCache()
+                    ClearTarget.FAKE_LIKES -> actions.clearFakeLikes()
+                    ClearTarget.FAKE_COMMENTS -> actions.clearFakeComments()
+                    ClearTarget.REAL_NAME -> actions.clearRealNameCache()
+                    ClearTarget.DIAGNOSTICS -> actions.resetDiagnostics()
+                    null -> Unit
+                }
+            }
+    ) {
+        XDialogForm(
+                actions = {
+                    XDialogActions(
+                            primaryText = target.confirm,
+                            enabled = idle && request.visible,
+                            onPrimary = { if (idle) state.confirm() },
+                            onClose = state::dismiss
+                    )
+                }
+        ) {
+            XDialogHint(target.message)
+        }
+    }
+}
+
+private const val UNKNOWN_DATA = "未知"
+
+private fun formatCount(count: Int?): String = count?.let { "$it 条" } ?: UNKNOWN_DATA
+
+@Composable
+private fun RecordActionRow(
+        target: ClearTarget,
+        count: Int?,
+        empty: String,
+        detail: String,
+        idle: Boolean,
+        onClick: () -> Unit
+) {
+    XArrowRow(
+            title = target.title,
+            summary = when {
+                count == null -> "记录数量未知，暂不可操作"
+                count == 0 -> empty
+                else -> "${formatCount(count)} · $detail"
+            },
+            enabled = idle && count != null && count > 0,
+            icon = if (target == ClearTarget.BACKUPS) XIcons.Undo else XIcons.Delete,
+            onClick = onClick
+    )
+}
+
+internal fun formatSize(bytes: Long): String {
+    if (bytes <= 0L) {
+        return "0 B"
+    }
+    if (bytes < 1024L) {
+        return bytes.toString() + " B"
+    }
+    val kb = bytes / 1024.0
+    if (kb < 1024.0) {
+        return String.format(java.util.Locale.US, "%.1f KB", kb)
+    }
+    val mb = kb / 1024.0
+    return if (mb < 1024.0) {
+        String.format(java.util.Locale.US, "%.1f MB", mb)
+    } else {
+        String.format(java.util.Locale.US, "%.2f GB", mb / 1024.0)
+    }
+}

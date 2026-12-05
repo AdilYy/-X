@@ -1,0 +1,115 @@
+package com.x.ui
+
+import com.x.diagnostics.FeatureHealth
+import com.x.diagnostics.HealthState
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FeatureSearchTest {
+
+    private val feature = FeatureUi(
+            id = "fake_sns_like",
+            title = "朋友圈伪集赞",
+            summary = "在本机动态添加虚构点赞",
+            enabled = false,
+            switchEnabled = true,
+            badge = "已关闭",
+            requiredTargets = emptyList(),
+            group = FeatureGroup.MOMENTS
+    )
+
+    @Test
+    fun matchesTitleAndSummary() {
+        assertTrue(feature.matchesSearch("朋友圈 本机"))
+        assertFalse(feature.matchesSearch("对方"))
+    }
+
+    @Test
+    fun matchesNormalizedFeatureIdsAndGroup() {
+        assertTrue(feature.matchesSearch("fake_sns"))
+        assertTrue(feature.matchesSearch("朋友圈"))
+    }
+
+    @Test
+    fun requiresEverySearchTermAndAllowsBlankQuery() {
+        assertFalse(feature.matchesSearch("点赞 语音"))
+        assertTrue(feature.matchesSearch("  "))
+    }
+
+    @Test
+    fun unavailableReasonIsVisibleAndSearchableUntilFeatureBecomesAvailable() {
+        val blocked = feature.copy(
+                switchEnabled = false,
+                badge = "待适配",
+                blockedReason = "缺少 朋友圈详情时间"
+        )
+        assertTrue(blocked.listSummary().contains("缺少 朋友圈详情时间"))
+        assertTrue(blocked.matchesSearch("详情时间"))
+        val available = blocked.copy(switchEnabled = true, blockedReason = "")
+        assertFalse(available.listSummary().contains("缺少 朋友圈详情时间"))
+        assertFalse(available.matchesSearch("详情时间"))
+    }
+
+    @Test
+    fun installFailureDisablesSwitchButPreservesUserChoice() {
+        val enabled = feature.copy(enabled = true)
+        val broken = enabled.withHealth(
+                FeatureHealth(
+                        id = enabled.id,
+                        title = enabled.title,
+                        state = HealthState.ERROR,
+                        hits = 0L,
+                        failures = 1L,
+                        error = "资料页缺少 initView"
+                ),
+                ""
+        )
+        assertTrue(broken.enabled)
+        assertFalse(broken.switchEnabled)
+        assertTrue(broken.unavailable())
+        assertTrue(broken.listSummary().contains("资料页缺少 initView"))
+    }
+
+    @Test
+    fun issueReasonPrefersBlockedThenLimitationThenPageFallback() {
+        val both = feature.copy(blockedReason = "缺少接口 A", limitationReason = "部分受限")
+        assertEquals("缺少接口 A", both.issueReason("页面兜底"))
+        assertEquals("部分受限", feature.copy(limitationReason = "部分受限").issueReason("页面兜底"))
+        assertEquals("页面兜底", feature.issueReason("页面兜底"))
+        assertEquals("", feature.issueReason())
+    }
+
+    @Test
+    fun pendingReasonKeepsRuntimeBadgeWhenNothingIsMissing() {
+        assertEquals("运行状态：已关闭", feature.pendingReason())
+    }
+
+    @Test
+    fun healthStateDoesNotDependOnDisplayBadge() {
+        val stateOnly = feature.copy(
+                switchEnabled = true,
+                badge = "已关闭",
+                healthState = HealthState.ERROR
+        )
+        assertTrue(stateOnly.hasIssue())
+        assertTrue(stateOnly.unavailable())
+    }
+
+    @Test
+    fun aiFeaturesStayOffTheGeneralFeatureTab() {
+        assertTrue(feature.onFeatureTab())
+        assertFalse(feature.copy(kind = FeatureKind.AI, group = FeatureGroup.AI).onFeatureTab())
+    }
+
+    @Test
+    fun diagnosticsStayOffTheGeneralFeatureTab() {
+        val diagnostic = feature.copy(id = "host_diagnostics", kind = FeatureKind.DIAGNOSTICS, group = FeatureGroup.OTHER)
+        val plus = feature.copy(id = "plus_menu", group = FeatureGroup.OTHER)
+        val ai = feature.copy(id = "ai", kind = FeatureKind.AI)
+        assertFalse(diagnostic.onFeatureTab())
+        assertEquals(listOf(feature, plus), featureTabItems(listOf(diagnostic, feature, ai, plus)))
+        assertEquals(listOf(feature), featureTabItems(listOf(diagnostic, feature, ai)))
+    }
+}

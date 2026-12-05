@@ -1,0 +1,954 @@
+{
+  "schemaVersion": 1,
+  "hostId": "wechat",
+  "rulesVersion": 81,
+  "signature": "",
+  "rules": [
+    {
+      "id": "profile_contact_init",
+      "name": "联系人资料页初始化",
+      "kind": "method",
+      "classStrings": ["MicroMsg.ContactInfoUI"],
+      "methodName": "initView",
+      "paramCount": 0,
+      "returnType": "void"
+    },
+    {
+      "id": "profile_contact_click",
+      "name": "联系人资料页行点击",
+      "kind": "method",
+      "classStrings": ["MicroMsg.ContactInfoUI"],
+      "methodName": "onPreferenceTreeClick",
+      "paramCount": 2,
+      "returnType": "boolean"
+    },
+    {
+      "id": "profile_chatroom_init",
+      "name": "群聊资料页初始化",
+      "kind": "method",
+      "classStrings": ["com/tencent/mm/chatroom/ui/ChatroomInfoUI"],
+      "methodName": "initView",
+      "paramCount": 0,
+      "returnType": "void"
+    },
+    {
+      "id": "profile_chatroom_click",
+      "name": "群聊资料页行点击",
+      "kind": "method",
+      "classStrings": ["com/tencent/mm/chatroom/ui/ChatroomInfoUI"],
+      "methodName": "onPreferenceTreeClick",
+      "paramCount": 2,
+      "returnType": "boolean"
+    },
+    {
+      "id": "group_member_record_page",
+      "name": "群成员聊天记录页",
+      "kind": "class",
+      "classStrings": ["MicroMsg.SelectedMemberChattingRecordUI"],
+      "methodName": "initView"
+    },
+    {
+      "id": "mini_ad_request",
+      "name": "小程序广告请求构造",
+      "kind": "class",
+      "classStrings": ["MicroMsg.NetSceneJSOperateWxData", "doScene hash=%d, funcid=%d"]
+    },
+    {
+      "id": "brand_ad_transfer",
+      "name": "小程序广告槽传输回调",
+      "strings": ["MicroMsg.BaseTransferRequest"],
+      "exactStrings": true,
+      "paramTypes": ["com.tencent.mm.plugin.brandservice.api.TransferResultInfo"],
+      "returnType": "void"
+    },
+    {
+      "id": "net_scene_dispatch",
+      "name": "公众号网络响应分发",
+      "classStrings": ["MicroMsg.NetSceneBase"],
+      "methodName": "dispatch",
+      "paramCount": 3,
+      "returnType": "int"
+    },
+    {
+      "id": "revoke_entry",
+      "name": "撤回入口",
+      "strings": ["doRevokeMsg xmlSrvMsgId", "summerbadcr get a revoke"],
+      "paramCount": 6,
+      "returnType": "void",
+      "packagePrefix": ""
+    },
+    {
+      "id": "system_notice_insert",
+      "name": "系统提示入库",
+      "strings": ["will insert sysmsg from:", "sysmsg inserted:"],
+      "paramCount": 3,
+      "returnType": "void",
+      "packagePrefix": ""
+    },
+    {
+      "id": "block_typing_report",
+      "name": "打字状态上报",
+      "strings": ["MicroMsg.SignallingComponent", "[doDirectSend] mChattingContext is null!"],
+      "exactStrings": true,
+      "paramCount": 1,
+      "returnType": "void",
+      "packagePrefix": "Lcom/tencent/mm/ui/chatting/component/"
+    },
+    {
+      "id": "voice_info_remove",
+      "name": "语音未提交信息清理",
+      "classStrings": ["MicroMsg.VoiceStorage"],
+      "strings": ["delete failed, no such file:"],
+      "exactStrings": true,
+      "paramTypes": ["java.lang.String"],
+      "returnType": "boolean"
+    },
+    {
+      "id": "voice_send_fail",
+      "name": "语音消息失败标记",
+      "strings": ["setError failed msg id:", "setError file:"],
+      "exactStrings": true,
+      "paramTypes": ["java.lang.String"],
+      "returnType": "boolean"
+    },
+    {
+      "id": "voice_recorder_duration",
+      "name": "录音时长读取",
+      "strings": [],
+      "classStrings": ["Stop file success: "],
+      "paramCount": 0,
+      "returnType": "long"
+    },
+    {
+      "id": "scan_camera_handler",
+      "name": "扫一扫跳转",
+      "strings": ["MicroMsg.QBarStringHandler", "key_offline_scan_show_tips"],
+      "exactStrings": true,
+      "returnType": "void",
+      "all": true
+    },
+    {
+      "id": "red_packet_open",
+      "name": "红包开包回调",
+      "strings": [],
+      "classStrings": ["openwxhb"],
+      "methodName": "onGYNetEnd",
+      "paramCount": 3,
+      "returnType": "void"
+    },
+    {
+      "id": "red_packet_detail",
+      "name": "红包详情回调",
+      "strings": [],
+      "classStrings": ["qrydetailwxhb"],
+      "methodName": "onGYNetEnd",
+      "paramCount": 3,
+      "returnType": "void"
+    },
+    {
+      "id": "red_packet_time",
+      "name": "红包时间字段",
+      "strings": ["HH:mm"],
+      "paramCount": 2,
+      "returnType": "java.lang.String",
+      "packagePrefix": "Lcom/tencent/mm/plugin/luckymoney/"
+    },
+    {
+      "id": "chat_bind",
+      "name": "聊天页绑定",
+      "strings": ["_onBindViewHolder[", "MicroMsg.ChattingDataAdapterV3"],
+      "paramCount": 2,
+      "returnType": "void"
+    },
+    {
+      "id": "forward_limit_check",
+      "name": "转发会话数上限判定",
+      "strings": ["max_limit_num"],
+      "classStrings": ["MicroMsg.SelectConversationUI"],
+      "paramCount": 1,
+      "returnType": "boolean"
+    },
+    {
+      "id": "forward_limit_page",
+      "name": "转发对象选择页",
+      "classStrings": ["MicroMsg.SelectConversationUI"],
+      "methodName": "onCreate",
+      "paramCount": 1,
+      "returnType": "void"
+    },
+    {
+      "id": "forward_limit_contact",
+      "name": "转发联系人选择页",
+      "classStrings": ["MicroMsg.SelectContactUI", "max_limit_num"],
+      "methodName": "onCreate",
+      "paramCount": 1,
+      "returnType": "void"
+    },
+    {
+      "id": "forward_limit_mvvm_contact",
+      "name": "多选聊天页",
+      "strings": ["kFromCombineMultiTab", "enter_search_mode"],
+      "methodName": "onCreate",
+      "paramCount": 1,
+      "returnType": "void"
+    },
+    {
+      "id": "forward_limit_uic",
+      "name": "新版转发配置构造",
+      "strings": ["min_limit_num", "max_limit_num", "ForwardParams_ForwardByUIC"],
+      "paramCount": 0
+    },
+    {
+      "id": "forward_limit_uic_contact",
+      "name": "多选页参数复制",
+      "strings": ["max_limit_num", "Select_Conv_Type"],
+      "paramCount": 2,
+      "returnType": "void"
+    },
+    {
+      "id": "gallery_send_page",
+      "name": "相册发送页",
+      "classStrings": ["MicroMsg.AlbumPreviewUI"],
+      "methodName": "onCreate",
+      "paramCount": 1,
+      "returnType": "void"
+    },
+    {
+      "id": "gallery_send_page_alt",
+      "name": "图片发送页",
+      "classStrings": ["MicroMsg.ImagePreviewUI"],
+      "methodName": "onCreate",
+      "paramCount": 1,
+      "returnType": "void"
+    },
+    {
+      "id": "chat_gallery_resume",
+      "name": "聊天大图页恢复",
+      "classStrings": ["MicroMsg.ImageGalleryUI"],
+      "methodName": "onResume",
+      "paramCount": 0,
+      "returnType": "void"
+    },
+    {
+      "id": "chat_gallery_destroy",
+      "name": "聊天大图页销毁",
+      "classStrings": ["MicroMsg.ImageGalleryUI"],
+      "methodName": "onDestroy",
+      "paramCount": 0,
+      "returnType": "void"
+    },
+    {
+      "id": "message_menu_create",
+      "name": "消息长按菜单创建",
+      "strings": ["MicroMsg.ChattingItem", "msg is null!"],
+      "paramCount": 3,
+      "returnType": "void",
+      "packagePrefix": "Lcom/tencent/mm/ui/chatting/viewitems/",
+      "all": true
+    },
+    {
+      "id": "message_menu_click",
+      "name": "消息长按菜单点击",
+      "strings": ["MicroMsg.ChattingItem", "context item select failed, null dataTag"],
+      "paramCount": 2,
+      "returnType": "void"
+    },
+    {
+      "id": "fav_menu_create",
+      "name": "收藏长按菜单创建",
+      "strings": ["[OnCreateContextMMMenu] pos = "],
+      "paramCount": 3,
+      "returnType": "void",
+      "packagePrefix": "Lcom/tencent/mm/plugin/fav/ui/"
+    },
+    {
+      "id": "fav_menu_click",
+      "name": "收藏长按菜单点击",
+      "strings": ["onLongClickMenuItemSelected", "do transmit, long click info is %s"],
+      "packagePrefix": "Lcom/tencent/mm/plugin/fav/ui/FavoriteIndexUI",
+      "paramCount": 4,
+      "returnType": "void",
+      "maxVersionCode": 3219
+    },
+    {
+      "id": "fav_menu_click",
+      "name": "收藏长按菜单点击",
+      "strings": ["onLongClickMenuItemSelected", "do transmit, long click info is %s"],
+      "methodName": "f8",
+      "paramCount": 4,
+      "returnType": "void",
+      "packagePrefix": "Lcom/tencent/mm/plugin/fav/ui/FavoriteIndexUI",
+      "minVersionCode": 3220
+    },
+    {
+      "id": "fav_activity_result",
+      "name": "收藏页回传",
+      "strings": [],
+      "classStrings": ["MicroMsg.FavoriteIndexUI"],
+      "methodName": "onActivityResult",
+      "paramCount": 3,
+      "returnType": "void",
+      "packagePrefix": "Lcom/tencent/mm/plugin/fav/ui/FavoriteIndexUI"
+    },
+    {
+      "id": "fav_select_click",
+      "name": "收藏选择点击",
+      "strings": ["MicroMsg.FavSelectUI", "on item click, holder is null"],
+      "methodName": "onItemClick",
+      "paramCount": 4,
+      "returnType": "void"
+    },
+    {
+      "id": "fav_data_path",
+      "name": "收藏数据路径",
+      "classStrings": ["MicroMsg.Fav.FavApiLogic"],
+      "invokes": ["Ljava/lang/String;->trim()Ljava/lang/String;", "Ljava/lang/String;->getBytes()[B"],
+      "paramCount": 1,
+      "returnType": "java.lang.String",
+      "maxVersionCode": 3219
+    },
+    {
+      "id": "fav_data_path",
+      "name": "收藏数据路径",
+      "classStrings": ["MicroMsg.Fav.FavApiLogic"],
+      "invokes": ["Ljava/lang/String;->trim()Ljava/lang/String;", "Ljava/lang/String;->getBytes()[B"],
+      "paramCount": 1,
+      "returnType": "java.lang.String",
+      "minVersionCode": 3220
+    },
+    {
+      "id": "fav_download",
+      "name": "收藏下载",
+      "strings": ["restartItemDownload"],
+      "paramCount": 2,
+      "returnType": "void",
+      "maxVersionCode": 3219
+    },
+    {
+      "id": "fav_download",
+      "name": "收藏下载",
+      "strings": ["restartItemDownload"],
+      "paramCount": 2,
+      "returnType": "void",
+      "minVersionCode": 3220
+    },
+    {
+      "id": "fav_vfs_open",
+      "name": "收藏文件打开",
+      "strings": ["path is empty"],
+      "exactStrings": true,
+      "classStrings": ["Cannot resolve path or URI:"],
+      "packagePrefix": "Lcom/tencent/mm/vfs/",
+      "paramCount": 1,
+      "paramTypes": ["java.lang.String"],
+      "returnType": "java.io.InputStream"
+    },
+    {
+      "id": "fav_list_attr_init",
+      "name": "收藏列表属性初始化",
+      "classStrings": ["ShowOpenImInGroup"],
+      "paramCount": 0,
+      "returnType": "void"
+    },
+    {
+      "id": "fav_list_attr_build",
+      "name": "收藏列表属性构建",
+      "classStrings": ["ShowOpenImInGroup"],
+      "paramCount": 1,
+      "returnType": "int"
+    },
+    {
+      "id": "fav_menu_icon_add",
+      "name": "收藏菜单图标",
+      "invokes": ["Ljava/util/ArrayList;->add(Ljava/lang/Object;)Z"],
+      "paramCount": 5,
+      "paramTypes": ["int", "int", "int", "java.lang.CharSequence", "int"],
+      "returnType": "android.view.MenuItem"
+    },
+    {
+      "id": "call_media_voice_occupied",
+      "name": "语音通话占用检测",
+      "strings": ["isVoiceUsing"],
+      "exactStrings": true,
+      "paramTypes": ["android.content.Context"],
+      "returnType": "boolean"
+    },
+    {
+      "id": "call_media_multitalk_occupied",
+      "name": "多人通话占用检测",
+      "strings": ["isMultiTalking"],
+      "exactStrings": true,
+      "paramTypes": ["android.content.Context"],
+      "returnType": "boolean"
+    },
+    {
+      "id": "call_media_appbrand_occupied",
+      "name": "小程序通话语音占用检测",
+      "strings": ["checkAppBrandVoiceUsingAndShowToast isVoiceUsing:%b, isCameraUsing:%b"],
+      "exactStrings": true,
+      "paramTypes": ["android.content.Context"],
+      "returnType": "boolean",
+      "minVersionCode": 3220
+    },
+    {
+      "id": "call_media_phone_occupied",
+      "name": "系统电话占用检测",
+      "strings": ["isCallingSync, isCalling:%b"],
+      "exactStrings": true,
+      "paramTypes": [],
+      "returnType": "boolean",
+      "minVersionCode": 3220
+    },
+    {
+      "id": "call_media_record_guard",
+      "name": "聊天录音开始范围",
+      "strings": ["onVoiceRcdStartRequest isSDCardAvailable() failed and return."],
+      "exactStrings": true,
+      "paramTypes": ["boolean"],
+      "returnType": "boolean"
+    },
+    {
+      "id": "call_media_video_guard",
+      "name": "聊天视频播放范围",
+      "strings": ["video sending, can't click video to launch imagegallery, playPath not exist"],
+      "exactStrings": true,
+      "paramCount": 5,
+      "returnType": "void"
+    },
+    {
+      "id": "red_packet_receive_scene",
+      "name": "红包后台领取请求类",
+      "kind": "class",
+      "exactStrings": true,
+      "classStrings": ["MicroMsg.NetSceneReceiveLuckyMoney", "cgi-bin/mmpay-bin/receivewxhb"]
+    },
+    {
+      "id": "red_packet_receive_callback",
+      "name": "红包后台领取回调",
+      "exactStrings": true,
+      "classStrings": ["MicroMsg.NetSceneReceiveLuckyMoney"],
+      "methodName": "onGYNetEnd",
+      "paramCount": 3,
+      "paramTypes": ["int", "java.lang.String", "org.json.JSONObject"],
+      "returnType": "void",
+      "methodShape": {"declaredClassShape": {"usingStrings": ["cgi-bin/mmpay-bin/receivewxhb"]}}
+    },
+    {
+      "id": "red_packet_receive_union_scene",
+      "name": "企业红包后台领取请求类",
+      "kind": "class",
+      "exactStrings": true,
+      "classStrings": ["MicroMsg.NetSceneReceiveLuckyMoneyUnion", "union_source"]
+    },
+    {
+      "id": "red_packet_receive_union_callback",
+      "name": "企业红包后台领取回调",
+      "exactStrings": true,
+      "classStrings": ["MicroMsg.NetSceneReceiveLuckyMoneyUnion"],
+      "methodName": "onGYNetEnd",
+      "paramTypes": ["int", "java.lang.String", "org.json.JSONObject"],
+      "returnType": "void"
+    },
+    {
+      "id": "red_packet_open_union_callback",
+      "name": "企业红包后台拆包回调",
+      "exactStrings": true,
+      "classStrings": ["MicroMsg.NetSceneOpenLuckyMoneyUnion"],
+      "methodName": "onGYNetEnd",
+      "paramTypes": ["int", "java.lang.String", "org.json.JSONObject"],
+      "returnType": "void"
+    },
+    {
+      "id": "transfer_operation_scene",
+      "name": "转账后台接收请求类",
+      "kind": "class",
+      "exactStrings": true,
+      "classStrings": ["Micromsg.NetSceneTenpayRemittanceConfirm", "/cgi-bin/mmpay-bin/transferoperation"]
+    },
+    {
+      "id": "transfer_operation_callback",
+      "name": "转账后台接收回调",
+      "exactStrings": true,
+      "classStrings": ["Micromsg.NetSceneTenpayRemittanceConfirm", "/cgi-bin/mmpay-bin/transferoperation"],
+      "methodName": "onGYNetEnd",
+      "paramTypes": ["int", "java.lang.String", "org.json.JSONObject"],
+      "returnType": "void"
+    },
+    {
+      "id": "call_media_voice_guard",
+      "name": "通话语音抢占",
+      "strings": [],
+      "classStrings": ["MicroMsg.ChattingItemVoice"],
+      "packagePrefix": "Lcom/tencent/mm/ui/chatting/viewitems/",
+      "paramCount": 3,
+      "returnType": "boolean",
+      "invokes": ["Lcom/tencent/mm/autogen/events/VoipCheckIsDeviceUsingEvent;-><init>()V"],
+      "all": true
+    },
+    {
+      "id": "moments_detail_time",
+      "name": "朋友圈详情时间",
+      "strings": ["getTimeString"],
+      "exactStrings": true,
+      "paramCount": 0,
+      "returnType": "java.lang.String"
+    },
+    {
+      "id": "moments_detail_group",
+      "name": "朋友圈详情分组",
+      "strings": ["getShowGroupEnable"],
+      "exactStrings": true,
+      "paramCount": 0,
+      "returnType": "java.lang.Boolean"
+    },
+    {
+      "id": "moments_detail_formatter",
+      "name": "朋友圈时间格式化",
+      "strings": ["cerateTimeView", "formatTimeInGrid"],
+      "exactStrings": true,
+      "paramCount": 3,
+      "returnType": "void"
+    },
+    {
+      "id": "moments_detail_page",
+      "name": "朋友圈详情页动态",
+      "classStrings": ["com.tencent.mm.plugin.sns.ui.SnsCommentDetailUI"],
+      "paramCount": 1,
+      "returnType": "com.tencent.mm.plugin.sns.storage.SnsInfo"
+    },
+    {
+      "id": "moments_detail_bind",
+      "name": "朋友圈详情页绑定",
+      "classStrings": ["com.tencent.mm.plugin.sns.ui.SnsCommentDetailUI"],
+      "invokes": ["Lcom/tencent/mm/plugin/sns/storage/SnsInfo;->getCreateTime()I"],
+      "paramCount": 0,
+      "returnType": "boolean",
+      "all": true
+    },
+    {
+      "id": "moments_detail_item",
+      "name": "朋友圈详情条目",
+      "strings": ["getItem", "com.tencent.mm.plugin.sns.ui.SnsSelfAdapter"],
+      "exactStrings": true,
+      "paramCount": 1,
+      "returnType": "java.lang.Object"
+    },
+    {
+      "id": "sns_delete",
+      "name": "朋友圈删除",
+      "strings": ["delete snsId:%s"],
+      "exactStrings": true,
+      "paramCount": 1,
+      "returnType": "boolean"
+    },
+    {
+      "id": "sns_filter_update",
+      "name": "朋友圈过滤更新",
+      "strings": ["UPDATE SnsInfo SET sourceType = sourceType &"],
+      "returnType": "void",
+      "all": true
+    },
+    {
+      "id": "sns_clean_db_expire",
+      "name": "朋友圈过期清理",
+      "strings": ["cleanDbExpireExcludeSelf"],
+      "exactStrings": true,
+      "paramCount": 4,
+      "returnType": "void"
+    },
+    {
+      "id": "sns_mvvm_refresh",
+      "name": "朋友圈刷新",
+      "strings": ["submitRefreshAll"],
+      "paramCount": 4,
+      "returnType": "void",
+      "all": true
+    },
+    {
+      "id": "sns_menu_create",
+      "name": "朋友圈长按菜单创建",
+      "strings": ["MicroMsg.TimelineOnCreateContextMenuListener", "onMMCreateContextMenu error"],
+      "methodName": "onCreateContextMenu",
+      "paramCount": 3,
+      "returnType": "void"
+    },
+    {
+      "id": "sns_menu_click",
+      "name": "朋友圈长按菜单点击",
+      "strings": ["delete comment fail!!! snsInfo is null", "onMMMenuItemSelected"],
+      "methodName": "onMMMenuItemSelected",
+      "paramCount": 2,
+      "returnType": "void"
+    },
+    {
+      "id": "sns_menu_click_improve_2",
+      "name": "朋友圈长按菜单点击（备选二）",
+      "strings": ["onMMMenuItemSelected", "com.tencent.mm.plugin.sns.ui.improve.item.click.BaseImproveClick$register$2"],
+      "methodName": "onMMMenuItemSelected",
+      "paramCount": 2,
+      "returnType": "void"
+    },
+    {
+      "id": "sns_menu_click_improve_3",
+      "name": "朋友圈长按菜单点击（备选三）",
+      "strings": ["onMMMenuItemSelected", "com.tencent.mm.plugin.sns.ui.improve.item.click.BaseImproveClick$register$3"],
+      "methodName": "onMMMenuItemSelected",
+      "paramCount": 2,
+      "returnType": "void"
+    },
+    {
+      "id": "sns_menu_click_improve_4",
+      "name": "朋友圈长按菜单点击（备选四）",
+      "strings": ["onMMMenuItemSelected", "com.tencent.mm.plugin.sns.ui.improve.item.click.ImproveMultiPhotoClick$register$1$1$1"],
+      "methodName": "onMMMenuItemSelected",
+      "paramCount": 2,
+      "returnType": "void"
+    },
+    {
+      "id": "game_emoji_send",
+      "name": "游戏表情发送",
+      "classStrings": ["MicroMsg.emoji.EmojiMgrImpl"],
+      "paramCount": 5,
+      "returnType": "void",
+      "anyOf": [{"methodName": "Y"}, {"methodName": "Z"}]
+    },
+    {
+      "id": "revoke_syscmd",
+      "name": "撤回系统指令",
+      "strings": ["mm hit MM_DATA_SYSCMD_NEWXML_SUBTYPE_REVOKE", ".sysmsg.revokemsg.newmsgid"],
+      "exactStrings": true,
+      "classStrings": ["doRevokeMsg xmlSrvMsgId"],
+      "paramCount": 3
+    },
+    {
+      "id": "ai_message_mentions",
+      "name": "AI 消息真实提及判断",
+      "strings": [".msgsource.atuserlist"],
+      "exactStrings": true,
+      "paramCount": 1,
+      "returnType": "boolean",
+      "methodShape": {"params": {"positional": [{"type": "java.lang.String"}]}},
+      "minVersionCode": 3220
+    },
+    {
+      "id": "ai_chat_plus_bind",
+      "name": "AI 聊天加号按钮绑定",
+      "classStrings": ["chat_plus_btn", "initButtonStatus, return sendBtn == null || mAttachButton == null"],
+      "exactStrings": true,
+      "paramCount": 2,
+      "returnType": "void",
+      "methodShape": {"params": {"positional": [{"type": "android.view.View"}, {"type": "java.lang.String"}]}},
+      "minVersionCode": 3220
+    },
+    {
+      "id": "ai_contact_exclusions",
+      "name": "AI 通讯录系统会话排除范围",
+      "strings": ["helper_entry", "conversationboxservice", "appbrandcustomerservicemsg", "message_fold"],
+      "exactStrings": true,
+      "paramCount": 0,
+      "returnType": "java.util.HashSet",
+      "minVersionCode": 3220
+    },
+    {
+      "id": "ai_contact_invisible",
+      "name": "AI 通讯录隐藏对象判断",
+      "strings": ["Contact invisibleUsername username == null or nil", "HideWechatID", "idprefix"],
+      "exactStrings": true,
+      "paramCount": 1,
+      "returnType": "boolean",
+      "methodShape": {"params": {"positional": [{"type": "java.lang.String"}]}},
+      "minVersionCode": 3220
+    },
+    {
+      "id": "ai_chat_talker",
+      "name": "AI 聊天输入栏会话绑定",
+      "strings": ["setusername: %s, %s"],
+      "exactStrings": true,
+      "paramCount": 1,
+      "returnType": "void",
+      "methodShape": {"params": {"positional": [{"type": "java.lang.String"}]}},
+      "minVersionCode": 3220
+    },
+    {
+      "id": "ai_account_ready",
+      "name": "AI 当前账号登录就绪状态",
+      "strings": ["isAccountInitialized"],
+      "exactStrings": true,
+      "paramCount": 0,
+      "returnType": "boolean",
+      "minVersionCode": 3220
+    },
+    {
+      "id": "ai_account_release",
+      "name": "AI 账号退出与重置通知",
+      "strings": ["mAccountStatus to NotReady", "MMKernel.CoreAccount"],
+      "exactStrings": true,
+      "paramCount": 0,
+      "returnType": "void",
+      "minVersionCode": 3220
+    },
+    {
+      "id": "ai_message_insert",
+      "name": "AI 新消息入库",
+      "strings": ["insert:%d talker:%s id:%d type:%d status:%d svrid:%d msgseq:%d flag:%d create:%d issend:%d lockforsync[%s,%d]"],
+      "exactStrings": true,
+      "paramCount": 3,
+      "returnType": "long",
+      "minVersionCode": 3220
+    },
+    {
+      "id": "ai_text_scene",
+      "name": "AI 文本发送请求",
+      "kind": "class",
+      "classStrings": ["empty msg sender created", "/cgi-bin/micromsg-bin/newsendmsg"],
+      "exactStrings": true,
+      "minVersionCode": 3220
+    },
+    {
+      "id": "message_identity",
+      "name": "消息身份字段",
+      "strings": ["getBySvrId", "msgSvrId=?"],
+      "exactStrings": true,
+      "classStrings": [" (msgid,msgSvrid,type,status,createTime,talker,content,talkerid)  VALUES("],
+      "paramCount": 2
+    },
+    {
+      "id": "message_by_seq",
+      "name": "按序号查消息",
+      "strings": ["getByMsgSeq"],
+      "exactStrings": true,
+      "classStrings": [" (msgid,msgSvrid,type,status,createTime,talker,content,talkerid)  VALUES("],
+      "paramCount": 2
+    },
+    {
+      "id": "message_last_before",
+      "name": "上一条消息查询",
+      "strings": ["getLastMsgBeforeTime", "order by createTime DESC limit 1"],
+      "exactStrings": true,
+      "classStrings": [" (msgid,msgSvrid,type,status,createTime,talker,content,talkerid)  VALUES("],
+      "paramCount": 2
+    },
+    {
+      "id": "display_name",
+      "name": "显示名解析",
+      "strings": [],
+      "classStrings": ["setShowSoftInputOnFocus exception!"],
+      "invokes": ["Lcom/tencent/mm/contact/s;->M0()Ljava/lang/String;"],
+      "paramCount": 2,
+      "returnType": "java.lang.String",
+      "maxVersionCode": 3219
+    },
+    {
+      "id": "display_name",
+      "name": "显示名解析",
+      "strings": [],
+      "classStrings": ["setShowSoftInputOnFocus exception!"],
+      "invokes": ["Lcom/tencent/mm/contact/s;->N0()Ljava/lang/String;"],
+      "paramCount": 2,
+      "returnType": "java.lang.String",
+      "minVersionCode": 3220
+    },
+    {
+      "id": "message_digest",
+      "name": "消息摘要",
+      "classStrings": ["[parseMsgContentToShow] type:%s suffix:%s"],
+      "paramCount": 5,
+      "returnType": "java.lang.String",
+      "methodShape": {
+        "params": {
+          "count": 5,
+          "positional": [
+            {"typeShape": {"usingStrings": ["[setRevokeContent] msgId=%d, revokeContent=%s"]}},
+            {"type": "com.tencent.mm.pointers.PString"},
+            {"type": "com.tencent.mm.pointers.PString"},
+            {"type": "com.tencent.mm.pointers.PInt"},
+            {"type": "boolean"}
+          ]
+        },
+        "invokes": [
+          {
+            "paramCount": 0,
+            "returnType": "boolean",
+            "declaredClassShape": {"usingStrings": ["[setRevokeContent] msgId=%d, revokeContent=%s"]}
+          }
+        ]
+      },
+      "derive": {
+        "from": "message_identity",
+        "use": "invokeReturnType",
+        "invokeParamCount": 0,
+        "invokeReturnType": "boolean"
+      }
+    },
+    {
+      "id": "message_change_notify",
+      "name": "消息内容变更通知",
+      "classStrings": ["MicroMsg.MsgInfoStorage"],
+      "paramCount": 1,
+      "returnType": "void",
+      "minVersionCode": 3220,
+      "methodShape": {
+        "params": {
+          "positional": [{
+            "typeShape": {
+              "methods": [{
+                "name": "<init>",
+                "paramCount": 4,
+                "params": {
+                  "positional": [
+                    {"type": "java.lang.String"},
+                    {"type": "java.lang.String"},
+                    {"typeShape": {"usingStrings": ["MicroMsg.MsgInfo"]}},
+                    {"type": "int"}
+                  ]
+                }
+              }]
+            }
+          }]
+        }
+      }
+    },
+    {
+      "id": "message_insert",
+      "name": "消息入库",
+      "classStrings": ["MicroMsg.MsgInfoStorageLogic"],
+      "paramCount": 1,
+      "returnType": "long",
+      "methodShape": {
+        "params": {
+          "positional": [
+            {"typeShape": {"usingStrings": ["[setRevokeContent] msgId=%d, revokeContent=%s"]}}
+          ]
+        }
+      },
+      "derive": {
+        "from": "message_identity",
+        "use": "paramReturnType"
+      }
+    },
+    {
+      "id": "message_resolve_create_time",
+      "name": "消息时间解析",
+      "strings": ["[oneliang] fix recv msg db create time, last:%s"],
+      "paramCount": 2,
+      "returnType": "long"
+    },
+    {
+      "id": "tablet_pad_check",
+      "name": "平板模式判定",
+      "strings": ["inTabletEnv, no tablet condition matched, return false"],
+      "returnType": "boolean"
+    },
+    {
+      "id": "tablet_pad_entry",
+      "name": "平板模式入口",
+      "all": true,
+      "derive": {
+        "from": "tablet_pad_check",
+        "use": "invoke",
+        "paramCount": 0,
+        "returnType": "boolean"
+      }
+    },
+    {
+      "id": "tablet_login_button",
+      "name": "平板登录按钮",
+      "strings": ["loginAsOtherDeviceBtn"],
+      "exactStrings": true,
+      "paramCount": 2,
+      "returnType": "void"
+    },
+    {
+      "id": "plus_menu_on_item_click",
+      "name": "加号菜单点击",
+      "strings": ["MicroMsg.PlusSubMenuHelper"],
+      "methodName": "onItemClick",
+      "paramCount": 4,
+      "returnType": "void"
+    },
+    {
+      "id": "appbrand_splash_ad_gate",
+      "name": "小程序开屏广告判定",
+      "strings": [
+        "MicroMsg.AppBrandAdUtils[AppBrandSplashAd]",
+        "isAdContact, appId:%s, canShowAd:%s"
+      ],
+      "exactStrings": true,
+      "paramCount": 1,
+      "returnType": "boolean"
+    },
+
+    {
+      "id": "appbrand_splash_ad_request",
+      "name": "小程序开屏广告请求",
+      "strings": [
+        "MicroMsg.AppBrandSplashAdLogic[AppBrandSplashAd]",
+        "sendShouldShowAdWhenLaunchIfNeed, can not show ad, reason: %d, appId:%s"
+      ],
+      "exactStrings": true,
+      "paramCount": 1,
+      "returnType": "void"
+    },
+
+    {
+      "id": "channels_reward_receiver",
+      "name": "视频号打赏回调",
+      "kind": "class",
+      "classStrings": [
+        "MicroMsg.AppBrand.JsApiOpenChannelsRewardedVideoAd"
+      ],
+      "methodName": "onReceiveResult",
+      "paramCount": 1,
+      "returnType": "void"
+    },
+
+    {
+      "id": "playable_status_new",
+      "name": "小游戏状态（新版）",
+      "kind": "class",
+      "classStrings": [
+        "MagicNewPlayable.MbJsApiNotifyMiniProgramPlayableStatusNew"
+      ]
+    },
+
+    {
+      "id": "playable_status_old",
+      "name": "小游戏状态（旧版）",
+      "kind": "class",
+      "exactStrings": true,
+      "strings": [
+        "MbJsApiNotifyMiniProgramPlayableStatus"
+      ]
+    },
+
+    {
+      "id": "appbrand_js_runtime",
+      "name": "小程序脚本运行时",
+      "kind": "class",
+      "classStrings": [
+        "MicroMsg.AppBrandJ2V8Context",
+        "shareObject with unsupported implementation %s"
+      ],
+      "minVersionCode": 3220
+    },
+
+    {
+      "id": "before_transfer_scene",
+      "name": "转账前置场景",
+      "kind": "class",
+      "strings": ["MicroMsg.NetSceneBeforeTransfer"],
+      "returnType": "void"
+    },
+
+    {
+      "id": "net_scene_queue",
+      "name": "网络场景队列",
+      "kind": "class",
+      "strings": [
+        "doSceneImp start: mmcgi type:%d hash[%d,%d] run:%d wait:%d afterSec:%d canDo:%b autoauth:%d"
+      ],
+      "paramCount": 2,
+      "returnType": "void"
+    }
+  ]
+}
