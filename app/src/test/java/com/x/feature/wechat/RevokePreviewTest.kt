@@ -51,7 +51,7 @@ class RevokePreviewTest {
         assertEquals("[动画表情]", selfRow(SELF_ROW, emoji))
         assertEquals("[动画表情]", text(47, "<msg><emoji md5=\"abc\" len=\"123\"/></msg>"))
         // 宿主改写的摘要串也不能贴进提示。
-        val digest = "wxid_ba3mrpr2adp22:1795987554901:0:6963300430027e72e36b4a4d5082eed5::0"
+        val digest = "wxid_0example000000:1795987554901:0:6963300430027e72e36b4a4d5082eed5::0"
         assertEquals("[动画表情]", text(47, digest))
         assertEquals("[动画表情]", selfRow(47, digest))
     }

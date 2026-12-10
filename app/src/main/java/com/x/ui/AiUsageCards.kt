@@ -40,6 +40,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 import java.time.LocalDate
 import java.util.Locale
+import java.util.TimeZone
 
 /** AI 页顶部的用量总览卡片，点击展开完整明细。 */
 @Composable
@@ -67,9 +68,9 @@ internal fun AiUsageCards(active: Boolean) {
     }
     val counts = snapshot
     val pending = if (error) "读取失败" else "读取中…"
-    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp), insideMargin = PaddingValues(16.dp),
+    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp), insideMargin = PaddingValues(12.dp),
             onClick = { showDetails = true }) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("AI 用量", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium,
                         maxLines = 1, modifier = Modifier.weight(1f))
@@ -83,8 +84,8 @@ internal fun AiUsageCards(active: Boolean) {
                     Text(counts?.total?.let(::tokens) ?: pending, style = MiuixTheme.textStyles.title1,
                             fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AiUsageBars(daily, Modifier.fillMaxWidth().height(42.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    AiUsageBars(daily, Modifier.fillMaxWidth().height(28.dp))
                     AiUsageWeekdays(daily)
                 }
             }
@@ -93,7 +94,7 @@ internal fun AiUsageCards(active: Boolean) {
                 (counts?.reasoning ?: 0L) > 0L -> "推理" to (counts?.reasoning ?: 0L)
                 else -> null
             }
-            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 AiUsageBar("输入", counts?.input, ratio(counts?.input, counts?.total),
                         MiuixTheme.colorScheme.primary)
                 AiUsageBar("输出", counts?.output, ratio(counts?.output, counts?.total),
@@ -208,12 +209,13 @@ private fun AiUsageBar(title: String, value: Long?, share: Float, color: Color, 
     }
 }
 
-/** 近七天 Token 柱形，柱高按当天占峰值的比例，最右为今天，无数据的日期留一道矮底。 */
+/** 近七天 Token 柱形，按周一至周日排列，柱高为当天占峰值的比例，今天那一列用主色，无数据的日期留一道矮底。 */
 @Composable
 private fun AiUsageBars(days: List<AiUsageDay>, modifier: Modifier = Modifier) {
     val accent = MiuixTheme.colorScheme.primary
     val idle = MiuixTheme.colorScheme.onSurfaceVariantActions.copy(alpha = .2f)
-    val values = remember(days) { List(7) { index -> days.getOrNull(days.size - 7 + index)?.tokens ?: 0L } }
+    val values = remember(days) { sevenDays(days).map { it?.tokens ?: 0L } }
+    val today = remember(days) { todayColumn(days) }
     Canvas(modifier) {
         val maximum = (values.maxOrNull() ?: 0L).coerceAtLeast(1L)
         val slot = size.width / values.size
@@ -222,34 +224,48 @@ private fun AiUsageBars(days: List<AiUsageDay>, modifier: Modifier = Modifier) {
         values.forEachIndexed { index, value ->
             val height = if (value <= 0L) floor
             else (size.height * (value.toFloat() / maximum)).coerceIn(floor, size.height)
-            val color = if (index == values.lastIndex) accent else idle
+            val color = if (index == today) accent else idle
             drawRoundRect(color, topLeft = Offset(slot * index + (slot - bar) / 2f, size.height - height),
                     size = Size(bar, height), cornerRadius = CornerRadius(bar / 2f))
         }
     }
 }
 
-/** 柱形图下方的一周单字，与柱一一对齐，最后一位是「今」并用主色。 */
+/** 柱形图下方的一周单字，按周一至周日排列，今天那一格写作「今」并用主色。 */
 @Composable
 private fun AiUsageWeekdays(days: List<AiUsageDay>) {
-    val labels = remember(days) {
-        List(7) { index ->
-            val day = days.getOrNull(days.size - 7 + index)
-            when {
-                index == 6 -> "今"
-                day == null -> ""
-                else -> "一二三四五六日"[LocalDate.ofEpochDay(day.day).dayOfWeek.value - 1].toString()
-            }
-        }
-    }
+    val today = remember(days) { todayColumn(days) }
     Row(Modifier.fillMaxWidth()) {
-        labels.forEachIndexed { index, label ->
-            Text(label, style = MiuixTheme.textStyles.footnote2, maxLines = 1, textAlign = TextAlign.Center,
-                    color = if (index == labels.lastIndex) MiuixTheme.colorScheme.primary
+        repeat(WEEKDAYS.length) { index ->
+            Text(if (index == today) "今" else WEEKDAYS[index].toString(),
+                    style = MiuixTheme.textStyles.footnote2, maxLines = 1, textAlign = TextAlign.Center,
+                    color = if (index == today) MiuixTheme.colorScheme.primary
                     else MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.weight(1f))
         }
     }
+}
+
+private const val WEEKDAYS = "一二三四五六日"
+
+/** 最近七天的用量，按周一至周日排列；没有记录的日子为 null。 */
+private fun sevenDays(days: List<AiUsageDay>): List<AiUsageDay?> {
+    val today = days.lastOrNull()?.day ?: todayIndex()
+    val column = todayColumn(days)
+    val byDay = days.associateBy { it.day }
+    return List(7) { index -> byDay[today - ((column - index + 7) % 7).toLong()] }
+}
+
+/** 今天在周一至周日七列中的下标。 */
+private fun todayColumn(days: List<AiUsageDay>): Int {
+    val today = days.lastOrNull()?.day ?: todayIndex()
+    return LocalDate.ofEpochDay(today).dayOfWeek.value - 1
+}
+
+/** 今天在用量统计里的日序号，与存储算法一致。 */
+private fun todayIndex(): Long {
+    val now = System.currentTimeMillis()
+    return (now + TimeZone.getDefault().getOffset(now)) / 86_400_000L
 }
 
 /** 数值占总量的比例，缺值按 0 计。 */

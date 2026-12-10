@@ -70,8 +70,8 @@ private fun scheduleAutoLogin(
         id: String
 ) {
     if (target !is Activity) return
-    val sync = LoginReflection.checkBox(target, "A")
-    val auto = LoginReflection.checkBox(target, "C")
+    val sync = LoginReflection.checkBox(target, ExtLoginSelection.SYNC_FIELD)
+    val auto = LoginReflection.checkBox(target, ExtLoginSelection.AUTO_FIELD)
     if (sync == null && auto == null) {
         XLog.w(TAG, "登录确认页找不到复选框 A/C，跳过自动确认")
         return
@@ -111,8 +111,12 @@ private fun applyAutoLogin(
 ) {
     val syncChecked = config.getBoolean(XSettings.KEY_EXT_LOGIN_SYNC_RECENT, true)
     val autoChecked = config.getBoolean(XSettings.KEY_EXT_LOGIN_AUTO_DEVICE, true)
-    sync?.isChecked = syncChecked
-    auto?.isChecked = autoChecked
+    ExtLoginSelection.apply(
+            syncChecked = syncChecked,
+            autoChecked = autoChecked,
+            setSync = { sync?.isChecked = it },
+            setAuto = { auto?.isChecked = it }
+    )
     XLog.i(
             TAG,
             "按设置勾选: 导入聊天记录=${sync?.isChecked ?: false} " +
@@ -137,6 +141,17 @@ private fun applyAutoLogin(
     login.invoke(target)
     XDiagnostics.hit(diagnostics, id)
     XLog.i(TAG, "已自动确认登录：导入聊天记录：$syncChecked 自动登录该设备：$autoChecked")
+}
+
+/** 按宿主复选框的联动顺序恢复登录确认选项。 */
+internal object ExtLoginSelection {
+    const val SYNC_FIELD = "C"
+    const val AUTO_FIELD = "A"
+
+    fun apply(syncChecked: Boolean, autoChecked: Boolean, setSync: (Boolean) -> Unit, setAuto: (Boolean) -> Unit) {
+        setAuto(autoChecked)
+        setSync(syncChecked)
+    }
 }
 
 /** 自动确认判定结果。 */

@@ -14,9 +14,9 @@ class FeatureRegistryTest {
 
     @Test
     fun `每个宿主的清单数量固定`() {
-        assertEquals(39, WeChatFeatures.all.size)
+        assertEquals(40, WeChatFeatures.all.size)
         assertEquals(6, FeatureRegistry.of(FeatureRegistry.QQ).size)
-        assertEquals(45, FeatureRegistry.all.size)
+        assertEquals(46, FeatureRegistry.all.size)
     }
 
     @Test

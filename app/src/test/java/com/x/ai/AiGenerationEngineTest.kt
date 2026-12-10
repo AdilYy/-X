@@ -22,7 +22,8 @@ class AiGenerationEngineTest {
         override val capabilities = setOf(AiCapability.CHAT, AiCapability.SUMMARY)
         override fun models(call: AiCall, settings: AiProviderSettings) = emptyList<AiModel>()
         override fun generate(call: AiCall, settings: AiProviderSettings, model: AiModel, capability: AiCapability,
-                              task: AiTask, input: String, prompt: String, instruction: String, maxOutputTokens: Int?): String {
+                              task: AiTask, input: String, prompt: String, instruction: String, maxOutputTokens: Int?,
+                              images: List<ByteArray>, tools: Boolean): String {
             afterGenerate()
             return "ok"
         }

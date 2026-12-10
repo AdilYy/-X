@@ -56,7 +56,7 @@ private fun AiSummaryStatsBlock(stats: AiSummaryStats) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             AiStatMetric("消息总数", stats.messages.toString(), Modifier.weight(1f))
             AiStatMetric("活跃发言者", stats.participants.toString(), Modifier.weight(1f))
-            AiStatMetric("活跃天数", stats.activeDays.toString(), Modifier.weight(1f))
+            AiStatMetric("最高单小时", "${stats.hours.maxOrNull() ?: 0L} 条", Modifier.weight(1f))
         }
         if (stats.unknownSenders > 0) AiSupportingText("另有 ${stats.unknownSenders} 条消息未识别发言者")
         AiSummaryBlockTitle("消息类型")

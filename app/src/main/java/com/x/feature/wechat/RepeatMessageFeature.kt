@@ -166,6 +166,34 @@ object RepeatLogic {
         return try { activity.startActivity(intent); true } catch (_: Exception) { false }
     }
 
+    /** 将本地视频交给微信的原会话通道，压缩、抽帧与上传都由宿主完成。 */
+    internal fun sendVideo(activity: Activity, talker: String, file: java.io.File): Boolean {
+        if (activity.isFinishing || activity.isDestroyed || talker.isBlank() || !file.isFile || file.length() <= 0) return false
+        val intent = sendIntent(activity, talker, 1).apply {
+            putExtra("Retr_File_Name", file.absolutePath)
+            putExtra("Retr_Compress_Type", 0)
+            putExtra("Retr_Scene", 1)
+            putExtra("Retr_MsgFromScene", 2)
+            putExtra("Retr_length", seconds(file))
+        }
+        return try { activity.startActivity(intent); true } catch (_: Exception) { false }
+    }
+
+    /** 读视频时长，单位秒；读不到给 0，由宿主自行解析。 */
+    private fun seconds(file: java.io.File): Int = try {
+        val retriever = android.media.MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(file.absolutePath)
+            val duration = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
+                    ?.toLongOrNull() ?: 0L
+            (duration / 1000L).toInt()
+        } finally {
+            runCatching { retriever.release() }
+        }
+    } catch (_: Throwable) {
+        0
+    }
+
     private fun sendIntent(activity: Activity, talker: String, type: Int): Intent = Intent().apply {
         setClassName(activity.packageName, MSG_RETRANSMIT_UI)
         addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)

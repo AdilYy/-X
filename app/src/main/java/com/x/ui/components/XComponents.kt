@@ -159,7 +159,7 @@ internal fun XBottomBar(
         if (progress != null) {
             Text(progress, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp), style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            top.yukonga.miuix.kmp.basic.LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp), height = 4.dp)
+            XProgressBar(null, Modifier.fillMaxWidth().padding(bottom = 8.dp), height = 4.dp)
         }
         TextButton(
                 text = primaryText,

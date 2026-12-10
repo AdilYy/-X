@@ -71,13 +71,14 @@ object XDiagnostics {
         Thread(task, "X-Diagnostics").apply { isDaemon = true }
     }
 
-    private data class PendingCounter(val id: String, val error: Boolean)
+    private data class PendingCounter(val id: String, val error: Boolean, val service: Boolean = false)
 
     private data class CounterSnapshot(
             val id: String,
             val hits: Long?,
             val failures: Long?,
-            val disabled: Boolean
+            val disabled: Boolean,
+            val service: Boolean
     )
 
     @Volatile
@@ -173,6 +174,11 @@ object XDiagnostics {
     /** 功能处理过程中出现异常或写入失败。 */
     fun fail(id: String) {
         bump(failureCounts, id, true)
+    }
+
+    /** 外部接口或服务返回失败：只累计失败次数与时长，功能状态保持原样。 */
+    fun serviceFailure(id: String) {
+        bump(failureCounts, id, true, true)
     }
 
     /** 本进程累计命中次数。 */
@@ -620,19 +626,26 @@ object XDiagnostics {
     fun checkedAt(): String =
             SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date())
 
-    private fun bump(counters: ConcurrentHashMap<String, AtomicLong>, id: String, error: Boolean) {
+    private fun bump(counters: ConcurrentHashMap<String, AtomicLong>, id: String, error: Boolean, service: Boolean = false) {
         val value: Long
         synchronized(counterLock) {
             value = counters.getOrPut(id) { AtomicLong() }.incrementAndGet()
             if ((value == 1L || value % FLUSH_INTERVAL == 0L) && preferences != null) {
                 val epoch = counterEpoch
-                pendingCounters.getOrPut(epoch) { LinkedHashSet() }.add(PendingCounter(id, error))
+                pendingCounters.getOrPut(epoch) { LinkedHashSet() }.add(PendingCounter(id, error, service))
                 if (scheduledCounterFlushes.add(epoch)) {
                     counterWriter.execute { flushCounters(epoch) }
                 }
             }
         }
-        if (value == 1L) XLog.i(TAG, (if (error) "首次失败：" else "首次命中：") + id)
+        if (value == 1L) {
+            val first = when {
+                service -> "首次接口失败："
+                error -> "首次失败："
+                else -> "首次命中："
+            }
+            XLog.i(TAG, first + id)
+        }
     }
 
     private fun flushCounters(epoch: Long) {
@@ -647,7 +660,8 @@ object XDiagnostics {
                             id,
                             hitCounts[id]?.get().takeIf { changes.any { !it.error } },
                             failureCounts[id]?.get().takeIf { changes.any { it.error } },
-                            id in disabledFeatures
+                            id in disabledFeatures,
+                            changes.all { it.service }
                     )
                 }
             }
@@ -663,9 +677,13 @@ object XDiagnostics {
                                 .putLong(lastSeenKey(counter.id), System.currentTimeMillis())
                     }
                     val previousState = current.getString(stateKey(counter.id), null)
-                    val state = if (counter.failures != null) HealthState.ERROR.name
-                        else if (previousState in setOf(HealthState.ERROR.name, HealthState.PARTIAL.name, HealthState.DEFERRED.name)) previousState!!
-                        else HealthState.TRIGGERED.name
+                    val state = when {
+                        counter.failures != null && !counter.service -> HealthState.ERROR.name
+                        counter.hits != null ->
+                            if (previousState in setOf(HealthState.ERROR.name, HealthState.PARTIAL.name, HealthState.DEFERRED.name)) previousState!!
+                            else HealthState.TRIGGERED.name
+                        else -> null
+                    }
                     val activeState = state.takeUnless { counter.disabled }
                     if (activeState != null) editor.putString(stateKey(counter.id), activeState)
                     updateProc(

@@ -15,6 +15,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.x.ui.components.XProgressCard
 
 /** 单张总结宽图的缩放与拖动预览。 */
 @Composable
@@ -43,7 +44,7 @@ internal fun AiReportImagePreview(image: AiReportImageFile, modifier: Modifier =
         Box(Modifier.fillMaxWidth().height(320.dp).onSizeChanged { viewport = it }.graphicsLayer { clip = true }.transformable(transform)) {
             preview?.let { Image(it, "完整聊天总结图片", Modifier.fillMaxSize().graphicsLayer {
                 scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y
-            }, contentScale = ContentScale.Fit) } ?: AiProgressPanel(error.ifBlank { "正在读取图片预览" })
+            }, contentScale = ContentScale.Fit) } ?: XProgressCard(error.ifBlank { "正在读取图片预览" })
         }
         AiSupportingText("单张完整图片，可双指缩放并拖动查看。")
     }

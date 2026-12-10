@@ -14,13 +14,15 @@ class AutoReplyCoordinatorTest {
         val batches = ArrayList<AiReplyBatch>()
         val sent = ArrayList<Long>()
         val states = HashMap<String, AiReplyState>()
+        val queued = HashMap<String, Int>()
         var beforeSend: () -> Unit = {}
         var submit = true
         val coordinator = AutoReplyCoordinator(account = { owner }, allowed = { _, _ -> allowed },
                 schedule = { delay, action -> schedules.add(delay to action); AiCancellation {} },
                 generate = { _, _, batch, callback -> batches.add(batch); callbacks.add(callback); AiCancellation {} },
                 send = { _, _, batch, _, valid -> beforeSend(); if (valid() && submit) { sent.add(batch.latest.id); true } else false },
-                ready = { ready }, clock = { now }, stateChanged = { _, talker, state -> states[talker] = state })
+                ready = { ready }, clock = { now },
+                stateChanged = { _, talker, state, size -> states[talker] = state; queued[talker] = size })
         fun receive(id: Long, talker: String = "friend") = coordinator.receive(owner, talker, id, now, false, text = "问题$id")
         fun mention(id: Long) = coordinator.receive(owner, "group@chatroom", id, now, false, mentioned = true, sender = "alice", text = "问题$id")
         fun start() { val scheduled = schedules[schedules.lastIndex]; now += scheduled.first; scheduled.second() }
@@ -40,6 +42,14 @@ class AutoReplyCoordinatorTest {
         assertEquals(listOf(1L, 2L, 3L), s.sent)
         assertEquals(listOf(1L, 2L, 3L), s.batches.map { it.latest.id })
         assertTrue(s.schedules.all { it.first == 0L })
+    }
+    @Test fun `排队中的会话状态带上剩余条数`() {
+        val s = Setup(); s.receive(1); s.start()
+        s.receive(2); s.receive(3)
+        assertEquals(3, s.queued["friend"])
+        s.complete()
+        assertEquals(AiReplyState.WAITING, s.states["friend"])
+        assertEquals(2, s.queued["friend"])
     }
     @Test fun `同一分钟超过六次并超过六十次仍逐条回复`() {
         val s = Setup()
@@ -103,6 +113,31 @@ class AutoReplyCoordinatorTest {
         s.callbacks[0](Result.failure(IllegalStateException()))
         s.start(); s.complete()
         assertEquals(listOf(2L), s.sent)
+    }
+
+    @Test fun `收到语音或视频不生成回复也不阻断后续文字`() {
+        val s = Setup()
+        assertEquals("问题", AiMessageContent.replyText(AiMessage(10, s.now, false, "问题"), false))
+        assertNotNull(AiMessageContent.replyText(AiMessage(11, s.now, false, "<img/>", 3), false))
+        for (type in listOf(34, 43, 62, 0x10000 or 34, 0x10000 or 43)) {
+            val message = AiMessage(type.toLong(), s.now, false, "<msg><title>媒体标题</title></msg>", type)
+            val text = AiMessageContent.replyText(message, false)
+            assertNull(text)
+            s.coordinator.receive(s.owner, "friend", message.id, message.at, false,
+                    trigger = text != null, text = text.orEmpty(), type = type)
+        }
+        assertTrue(s.schedules.isEmpty())
+        assertTrue(s.callbacks.isEmpty())
+        s.receive(1); s.start(); s.complete()
+        assertEquals(listOf(1L), s.sent)
+    }
+
+    @Test fun `本人发送语音仍取消正在生成的旧回复`() {
+        val s = Setup(); s.receive(1); s.start()
+        s.coordinator.receive(s.owner, "friend", 2, s.now, true, trigger = false, type = 34)
+        s.complete()
+        assertTrue(s.sent.isEmpty())
+        assertEquals(AiReplyState.CANCELED, s.states["friend"])
     }
     @Test fun `发送失败不阻塞后续消息`() {
         val s = Setup(); s.receive(1); s.receive(2); s.start(); s.submit = false; s.complete()

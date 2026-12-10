@@ -8,17 +8,21 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.x.ai.*
+import com.x.api.ApiProfile
+import com.x.core.XLog
 import com.x.core.XToast
+import com.x.feature.wechat.ApiMediaRuntime
 import com.x.feature.wechat.UiSupport
 import com.x.ui.components.*
 import java.io.File
 import java.time.LocalDateTime
+import java.time.YearMonth
 import java.time.ZoneId
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
-private enum class AiDialogStep { ACTIONS, RANGE, DATE, GENERATING, FAILED, RESULT, RENDERING, SAVING, SENDING, SENT, UNKNOWN }
+private enum class AiDialogStep { ACTIONS, API, RANGE, DATE, GENERATING, FAILED, RESULT, RENDERING, SAVING, SENDING, SENT, UNKNOWN }
 private enum class AiResultStyle(val title: String) { TEXT("文字"), IMAGE("图片") }
 
 /** 聊天快捷、范围选择与同一份总结的文字和图片结果。 */
@@ -26,12 +30,17 @@ private enum class AiResultStyle(val title: String) { TEXT("文字"), IMAGE("图
 internal fun AiConversationDialog(
         show: Boolean, initialTask: AiTask?, conversation: String,
         summaryEnabled: Boolean, replyEnabled: Boolean, replySelected: Boolean, group: Boolean,
-        observe: ((AiReplyState?) -> Unit) -> AiCancellation,
-        generate: (AiTask, AiTimeRange?, AiSummaryStyle, (String) -> Unit, (Result<AiSummaryResult>) -> Unit) -> AiCancellation,
+        observe: ((AiReplyStatus?) -> Unit) -> AiCancellation,
+        generate: (AiTask, AiTimeRange?, (String) -> Unit, (Result<AiSummaryResult>) -> Unit) -> AiCancellation,
         send: (String, (Result<Boolean>) -> Unit) -> AiCancellation,
         toggleReply: (Boolean, (Result<Boolean>) -> Unit) -> AiCancellation,
         onDismiss: () -> Unit, onDismissFinished: () -> Unit,
         conversationReady: Boolean = true,
+        talker: String = "",
+        apiEnabled: Boolean = false,
+        sendText: (String, (Result<Boolean>) -> Unit) -> AiCancellation = { _, callback ->
+            callback(Result.failure(IllegalStateException("文字发送通道未就绪"))); AiCancellation {}
+        },
         sendImage: (File, (Result<Boolean>) -> Unit) -> AiCancellation = { _, callback ->
             callback(Result.failure(IllegalStateException("图片发送通道未就绪"))); AiCancellation {}
         }, clearReplyContext: (((Result<Unit>) -> Unit) -> AiCancellation)? = null
@@ -41,9 +50,8 @@ internal fun AiConversationDialog(
     var step by remember { mutableStateOf(if (initialTask == null) AiDialogStep.ACTIONS else AiDialogStep.RANGE) }
     var task by remember { mutableStateOf(initialTask ?: AiTask.SUMMARY) }
     var selected by remember { mutableStateOf(replySelected) }
-    var replyState by remember { mutableStateOf<AiReplyState?>(null) }
+    var replyState by remember { mutableStateOf<AiReplyStatus?>(null) }
     var preset by remember { mutableIntStateOf(0) }
-    var style by remember { mutableStateOf(AiSummaryStyle.SMART) }
     var output by remember { mutableStateOf(AiResultStyle.TEXT) }
     var range by remember { mutableStateOf(AiTimeRange.recent(1)) }
     var generatedRange by remember { mutableStateOf<AiTimeRange?>(null) }
@@ -54,8 +62,18 @@ internal fun AiConversationDialog(
     var progress by remember { mutableStateOf("") }
     var editStart by remember { mutableStateOf(true) }
     var date by remember { mutableStateOf(LocalDateTime.now()) }
-    val hours = listOf(1, 6, 12, 24, 168)
-    val labels = listOf("最近1小时", "最近6小时", "最近12小时", "最近24小时", "最近7天", "自定义")
+    val apiChannel = remember { ApiMediaRuntime.current }
+    var apiSnapshot by remember { mutableStateOf<Pair<List<ApiProfile>, String>?>(null) }
+    var apiCall by remember { mutableStateOf<AiCancellation?>(null) }
+    // 今天与三个常用跨度，再留自定义；6 小时、12 小时与 24 小时重叠，已删掉。
+    val presets = listOf("今天", "最近1小时", "最近24小时", "最近7天")
+    val labels = presets + "自定义"
+    fun presetRange(index: Int): AiTimeRange = when (index) {
+        0 -> AiTimeRange.today()
+        1 -> AiTimeRange.recent(1)
+        2 -> AiTimeRange.recent(24)
+        else -> AiTimeRange.recent(168)
+    }
     val colors = MiuixTheme.colorScheme
     val imageColors = AiReportColors(colors.surface.toArgb(), colors.surfaceContainer.toArgb(), colors.onSurface.toArgb(),
             colors.onSurfaceVariantSummary.toArgb(), colors.primary.toArgb())
@@ -63,6 +81,7 @@ internal fun AiConversationDialog(
     fun back() {
         operation.cancel(); message = ""
         step = when {
+            step == AiDialogStep.API -> AiDialogStep.ACTIONS
             step == AiDialogStep.RENDERING && document != null -> { output = AiResultStyle.TEXT; AiDialogStep.RESULT }
             step == AiDialogStep.DATE -> AiDialogStep.RANGE
             task == AiTask.SUMMARY && step in listOf(AiDialogStep.GENERATING, AiDialogStep.FAILED, AiDialogStep.RESULT) -> AiDialogStep.RANGE
@@ -87,7 +106,9 @@ internal fun AiConversationDialog(
         if (image != null) { step = AiDialogStep.RESULT; return }
         step = AiDialogStep.RENDERING; message = ""
         val call = AiCall()
+        val started = System.nanoTime()
         operation.run("正在生成图片", call, { AiReportImage.generate(context, content, imageColors, call::check) }) { response ->
+            XLog.trace("X/AI-Report", "renderMs=${(System.nanoTime() - started) / 1_000_000} ok=${response.isSuccess}")
             response.onSuccess { image = it }
                     .onFailure { output = AiResultStyle.TEXT; message = it.message ?: "图片生成失败，文字结果已保留" }
             step = AiDialogStep.RESULT
@@ -96,25 +117,32 @@ internal fun AiConversationDialog(
     fun begin() {
         if (task == AiTask.SUMMARY && !conversationReady) { message = "会话尚未就绪，请稍候或返回重试"; return }
         val chosen = if (task == AiTask.SUMMARY) runCatching {
-            (if (preset == hours.size) range else AiTimeRange.recent(hours[preset])).also { it.validate() }
+            (if (preset >= presets.size) range else presetRange(preset)).also { it.validate() }
         }.getOrElse { message = "请选择有效起止时间，最长30天"; return } else null
-        val chosenStyle = style
         val chosenConversation = conversation
         generatedRange = chosen
         image?.let { old -> AiUiWork.run(block = { old.file.delete() }, callback = {}) }; image = null
         document = null; result = ""; step = AiDialogStep.GENERATING; message = ""
         progress = "正在读取并整理文字…"
-        operation.start("正在生成", { callback -> generate(task, chosen, chosenStyle,
+        operation.start("正在生成", { callback -> generate(task, chosen,
                 { if (show && step == AiDialogStep.GENERATING) progress = it }, callback) }) { response ->
             response.onSuccess { value ->
                 result = value.text
                 if (task == AiTask.READ) step = AiDialogStep.RESULT
-                else { progress = "正在排版"; operation.run("正在排版", block = {
-                    AiSummaryReport(chosenConversation, chosen, chosenStyle.title, value.text, value.stats).document()
-                }) { prepared ->
-                    prepared.onSuccess { document = it; if (output == AiResultStyle.IMAGE) renderImage() else step = AiDialogStep.RESULT }
-                            .onFailure { message = it.message ?: "结果排版失败"; step = AiDialogStep.FAILED }
-                } }
+                else {
+                    progress = "正在排版"
+                    val layoutStarted = System.nanoTime()
+                    operation.run("正在排版", block = {
+                        AiSummaryReport(chosenConversation, chosen, value.text, value.stats, group).document()
+                    }) { prepared ->
+                        prepared.onSuccess {
+                            XLog.trace("X/AI-Report", "layoutMs=${(System.nanoTime() - layoutStarted) / 1_000_000} " +
+                                    "textChars=${value.text.length}")
+                            document = it
+                            if (output == AiResultStyle.IMAGE) renderImage() else step = AiDialogStep.RESULT
+                        }.onFailure { message = it.message ?: "结果排版失败"; step = AiDialogStep.FAILED }
+                    }
+                }
             }.onFailure { message = it.message ?: "生成失败"; step = AiDialogStep.FAILED }
         }
     }
@@ -162,21 +190,35 @@ internal fun AiConversationDialog(
     DisposableEffect(Unit) {
         val subscription = observe { replyState = it }
         onDispose {
-            subscription.cancel(); operation.cancel(); HostResultBridge.cancel(0x58414905)
+            subscription.cancel(); operation.cancel(); apiCall?.cancel(); HostResultBridge.cancel(0x58414905)
             image?.let { old -> AiUiWork.run(block = { old.file.delete() }, callback = {}) }
         }
     }
     LaunchedEffect(Unit) { if (initialTask == AiTask.READ) begin() }
     LaunchedEffect(show) { if (!show) operation.cancel() }
+    LaunchedEffect(apiEnabled) {
+        val channel = apiChannel ?: return@LaunchedEffect
+        if (!apiEnabled || apiSnapshot != null) return@LaunchedEffect
+        apiCall = channel.profiles { result -> result.onSuccess { apiSnapshot = it } }
+    }
     WindowDialog(show = show, title = when (step) {
-        AiDialogStep.ACTIONS -> "AI 助手"
+        AiDialogStep.ACTIONS -> "智能助手"
+        AiDialogStep.API -> "API"
         AiDialogStep.DATE -> if (editStart) "开始时间" else "结束时间"
         AiDialogStep.RESULT, AiDialogStep.SENT, AiDialogStep.UNKNOWN -> "${task.title}结果"
         else -> task.title
     }, summary = conversation, onDismissRequest = { dismissByGesture() }, onDismissFinished = onDismissFinished) {
         val actions: @Composable ColumnScope.() -> Unit = {
             when (step) {
-                AiDialogStep.ACTIONS -> XDialogSingleAction("完成", enabled = !operation.busy, onClick = ::close)
+                AiDialogStep.ACTIONS -> if (clearReplyContext == null) {
+                    XDialogSingleAction("完成", enabled = !operation.busy, onClick = ::close)
+                } else XDialogActions("完成", onPrimary = ::close, closeText = "清空上下文", onClose = {
+                    operation.start("正在清空上下文", clearReplyContext) { response ->
+                        XToast.show(context, response.fold({ "已清空本会话回复上下文" }, { it.message ?: "清空失败" }))
+                        message = ""
+                    }
+                }, enabled = !operation.busy)
+                AiDialogStep.API -> Unit
                 AiDialogStep.RANGE -> XDialogActions("生成", onPrimary = ::begin, onClose = ::back,
                         closeText = if (initialTask == null) "返回" else "取消")
                 AiDialogStep.DATE -> XDialogActions("确定", onPrimary = {
@@ -204,11 +246,13 @@ internal fun AiConversationDialog(
                 if (message.isNotBlank()) AiSupportingText(message)
                 actions()
             }
-        } else XDialogForm(actionsSpacing = 16.dp, actions = actions) {
+        } else XDialogForm(actionsSpacing = if (step == AiDialogStep.API) 0.dp else 16.dp, actions = actions) {
             when (step) {
                 AiDialogStep.ACTIONS -> {
                     XArrowRow("聊天总结", if (summaryEnabled) "选择时间，整理聊天" else "请先在设置中开启", icon = XIcons.Notes,
                             enabled = summaryEnabled && !operation.busy, onClick = { task = AiTask.SUMMARY; step = AiDialogStep.RANGE; message = "" })
+                    XArrowRow("调用 API", if (apiEnabled) "选择接口生成结果" else "请先在设置中开启", icon = XIcons.Link,
+                            enabled = apiEnabled && !operation.busy, onClick = { step = AiDialogStep.API; message = "" })
                     XSwitchRow("自动回复", if (!replyEnabled) "请先在设置中开启" else if (group) "本群仅 @我时回复" else "回复此好友的新文字",
                             icon = XIcons.Members, checked = selected, enabled = replyEnabled && !operation.busy, onCheckedChange = { value ->
                                 operation.start("正在保存", { callback -> toggleReply(value, callback) }) { response ->
@@ -216,21 +260,16 @@ internal fun AiConversationDialog(
                                             .onFailure { message = it.message ?: "保存失败" }
                                 }
                             })
-                    if (selected && replyEnabled) AiSupportingText(replyState?.label ?: "等待新消息")
-                    if (clearReplyContext != null) TextButton("清空上下文", modifier = Modifier.fillMaxWidth(),
-                            enabled = !operation.busy, onClick = {
-                                operation.start("正在清空上下文", clearReplyContext) { response ->
-                                    XToast.show(context, response.fold({ "已清空本会话回复上下文" }, { it.message ?: "清空失败" }))
-                                    message = ""
-                                }
-                            })
-                    if (operation.busy && operation.label != "正在清空上下文") AiProgressPanel(operation.label)
+                    if (selected && replyEnabled) AiSupportingText(replyState?.let(::replyStatusText) ?: "等待新消息")
+                    if (operation.busy && operation.label != "正在清空上下文") XProgressCard(operation.label)
                 }
+                AiDialogStep.API -> ApiQuickPanel(talker = talker, enabled = apiEnabled && !operation.busy,
+                        sendText = sendText, onClose = ::back, initial = apiSnapshot, onLoaded = { apiSnapshot = it })
                 AiDialogStep.RANGE -> if (task == AiTask.SUMMARY) {
                     XDropdownRow("时间范围", items = labels, selectedIndex = preset, onSelectedIndexChange = {
-                        preset = it; message = ""; if (it < hours.size) range = AiTimeRange.recent(hours[it])
+                        preset = it; message = ""; if (it < presets.size) range = presetRange(it)
                     })
-                    if (preset == hours.size) {
+                    if (preset >= presets.size) {
                         XArrowRow("开始", AiTimeRange.format(range.start), icon = XIcons.Clock, onClick = {
                             editStart = true; date = LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(range.start), ZoneId.systemDefault()); step = AiDialogStep.DATE
                         })
@@ -238,18 +277,21 @@ internal fun AiConversationDialog(
                             editStart = false; date = LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(range.end), ZoneId.systemDefault()); step = AiDialogStep.DATE
                         })
                     }
-                    XDropdownRow("摘要形式", items = AiSummaryStyle.entries.map { it.title }, selectedIndex = style.ordinal,
-                            onSelectedIndexChange = { style = AiSummaryStyle.entries[it] })
-                    AiSupportingText("${style.hint}会统计所选时段内全部消息；媒体不读取内容。")
+                    AiSupportingText("按聊天总结设置里的「总结要求」生成，会统计所选时段内全部消息；媒体不读取内容。")
                     XTabs(AiResultStyle.entries.map { it.title }, output.ordinal,
                             onSelected = { output = AiResultStyle.entries[it] }, horizontalPadding = 0.dp)
                     AiSupportingText("最长30天；文字和图片使用同一份总结结果。")
                 } else AiSupportingText("将这条消息整理为简短要点。")
                 AiDialogStep.DATE -> AiDateTimePicker(date) { date = it }
-                AiDialogStep.GENERATING -> AiProgressPanel(progress, "正在读取消息并整理文字，完成后显示结果。", AiProgress.fraction(progress))
-                AiDialogStep.RENDERING -> AiProgressPanel("正在绘制完整总结图片", "单张多栏排版，在本机生成。")
-                AiDialogStep.SAVING -> AiProgressPanel("正在保存总结图片")
-                AiDialogStep.SENDING -> AiProgressPanel("正在发送", "处理完成后请在原会话核对。")
+                AiDialogStep.GENERATING, AiDialogStep.RENDERING, AiDialogStep.SAVING, AiDialogStep.SENDING -> {
+                    val shown = when (step) {
+                        AiDialogStep.GENERATING -> Triple(progress, AiProgress.hint(progress), AiProgress.fraction(progress))
+                        AiDialogStep.RENDERING -> Triple("正在绘制完整总结图片", "单张多栏排版，在本机生成。", AiProgress.fraction("正在排版"))
+                        AiDialogStep.SAVING -> Triple("正在保存总结图片", "写入相册后即可查看。", .97f)
+                        else -> Triple("正在发送", "处理完成后请在原会话核对。", 1f)
+                    }
+                    XProgressCard(shown.first, shown.second, shown.third)
+                }
                 AiDialogStep.FAILED -> {
                     Text(if (message.contains("没有") && message.contains("消息")) "所选时间段没有文字消息" else "本次未能生成", style = MiuixTheme.textStyles.headline2)
                     AiSupportingText(message); generatedRange?.let { AiSupportingText(it.label()) }
@@ -274,15 +316,20 @@ internal fun android.content.Context.reportActivity(): android.app.Activity? {
 @Composable
 private fun AiDateTimePicker(value: LocalDateTime, onChange: (LocalDateTime) -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
+    // 换年或换月时先把日收敛到目标月的合法范围内，避免 31 日进入只有 28 天的月份。
+    val resized = { year: Int, month: Int ->
+        val length = YearMonth.of(year, month).lengthOfMonth()
+        value.withDayOfMonth(1).withYear(year).withMonth(month).withDayOfMonth(minOf(value.dayOfMonth, length))
+    }
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         XTabs(listOf("日期", "时间"), tab, { tab = it }, horizontalPadding = 0.dp)
         Row(Modifier.fillMaxWidth()) {
             if (tab == 0) {
-                NumberPicker(value.year, { onChange(value.withYear(it)) }, Modifier.weight(1f), range = 2011..LocalDateTime.now().year + 1,
+                NumberPicker(value.year, { onChange(resized(it, value.monthValue)) }, Modifier.weight(1f), range = 2011..LocalDateTime.now().year + 1,
                         visibleItemCount = 3, textStyle = MiuixTheme.textStyles.main)
-                NumberPicker(value.monthValue, { onChange(value.withMonth(it)) }, Modifier.weight(1f), range = 1..12, label = { "${it}月" },
+                NumberPicker(value.monthValue, { onChange(resized(value.year, it)) }, Modifier.weight(1f), range = 1..12, label = { "${it}月" },
                         visibleItemCount = 3, textStyle = MiuixTheme.textStyles.main)
-                NumberPicker(value.dayOfMonth, { onChange(value.withDayOfMonth(it)) }, Modifier.weight(1f), range = 1..value.toLocalDate().lengthOfMonth(),
+                NumberPicker(value.dayOfMonth, { onChange(value.withDayOfMonth(it)) }, Modifier.weight(1f), range = 1..YearMonth.of(value.year, value.month).lengthOfMonth(),
                         label = { "${it}日" }, visibleItemCount = 3, textStyle = MiuixTheme.textStyles.main)
             } else {
                 NumberPicker(value.hour, { onChange(value.withHour(it)) }, Modifier.weight(1f), range = 0..23, label = { "${it}时" }, visibleItemCount = 3)

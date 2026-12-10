@@ -30,9 +30,12 @@ internal class PaymentEngine(private val context: FeatureContext, private val sp
     private val epoch = AtomicLong()
     private val active = HashMap<String, PaymentTask>()
     private val delayed = HashMap<PaymentTask, ScheduledFuture<*>>()
+    private var statusWrite: ScheduledFuture<*>? = null
     private val account = AtomicReference(SelfAccount.wxid(app))
-    private data class Pending(val task: PaymentTask, val stage: String, val started: Long,
-                               val done: (Int, JSONObject?) -> Unit)
+    private class Pending(val task: PaymentTask, val stage: String, val started: Long,
+                          val done: (Int, JSONObject?) -> Unit) {
+        @Volatile var timeout: ScheduledFuture<*>? = null
+    }
     private val pending = IdentityHashMap<Any, Pending>()
 
     init {
@@ -43,7 +46,11 @@ internal class PaymentEngine(private val context: FeatureContext, private val sp
                 cancelWaiting()
                 worker.execute {
                     active.entries.removeAll { it.value.owner != owner }
-                    synchronized(pending) { pending.entries.removeAll { it.value.task.owner != owner } }
+                    synchronized(pending) {
+                        pending.entries.removeAll {
+                            (it.value.task.owner != owner).also { stale -> if (stale) it.value.timeout?.cancel(false) }
+                        }
+                    }
                 }
             }
         }
@@ -58,7 +65,7 @@ internal class PaymentEngine(private val context: FeatureContext, private val sp
 
     fun enqueue(id: String, message: ChatBinding.MessageInfo, sender: String, owner: String = SelfAccount.wxid(app), action: (PaymentTask) -> Unit) {
         val task = PaymentTask(owner, id, message.talker.orEmpty(), sender, SystemClock.elapsedRealtime(),
-                message.createTimeSeconds.takeIf { it > 0 }?.let { (System.currentTimeMillis() - it * 1000L).coerceAtLeast(0) }, epoch.get())
+                message.createTimeMillis.takeIf { it > 0 }?.let { (System.currentTimeMillis() - it).coerceAtLeast(0) }, epoch.get())
         worker.execute {
             if (task.owner.isBlank() || !allowed(task) || active.containsKey(key(task))) return@execute
             if (runCatching { ledger.contains(task.owner, kind, task.id) }.getOrElse {
@@ -67,7 +74,9 @@ internal class PaymentEngine(private val context: FeatureContext, private val sp
             active[key(task)] = task
             val delay = PaymentPolicy.delay(context.config.getString(kind.delay, "0"))
             report(task, "消息已入库；自定义延迟 ${delay}ms")
-            delayed[task] = worker.schedule({ delayed.remove(task); guarded(task) { action(task) } }, delay, TimeUnit.MILLISECONDS)
+            val remaining = PaymentPolicy.remainingDelay(delay, SystemClock.elapsedRealtime() - task.arrived)
+            if (remaining == 0L) guarded(task) { action(task) }
+            else delayed[task] = worker.schedule({ delayed.remove(task); guarded(task) { action(task) } }, remaining, TimeUnit.MILLISECONDS)
         }
     }
 
@@ -78,6 +87,7 @@ internal class PaymentEngine(private val context: FeatureContext, private val sp
             val result = chain.proceed()
             val callback = synchronized(pending) { pending.remove(request) }
             if (callback != null) {
+                callback.timeout?.cancel(false)
                 val args = chain.getArgs()
                 val code = (args.getOrNull(0) as? Number)?.toInt() ?: -1
                 val json = (args.getOrNull(2) as? JSONObject)?.let { runCatching { JSONObject(it.toString()) }.getOrNull() }
@@ -100,21 +110,27 @@ internal class PaymentEngine(private val context: FeatureContext, private val sp
             guarded(task) {
                 if (!WeChatNetQueue.ready()) {
                     if (SystemClock.elapsedRealtime() >= deadline) fail(task, "$stage：网络队列未就绪")
-                    else worker.schedule({ dispatch() }, 100, TimeUnit.MILLISECONDS)
+                    else delayed[task] = worker.schedule({ delayed.remove(task); dispatch() }, 100, TimeUnit.MILLISECONDS)
                     return@guarded
                 }
                 val callback = Pending(task, stage, SystemClock.elapsedRealtime(), done)
                 synchronized(pending) { pending[request] = callback }
-                val submitted = VoiceHostSend.onHost { allowed(task) && WeChatNetQueue.send(request) }
+                val submitted = try { VoiceHostSend.onHost { allowed(task) && WeChatNetQueue.send(request) } }
+                catch (error: Exception) {
+                    synchronized(pending) { pending.remove(request) }
+                    throw error
+                }
                 if (!submitted) {
                     synchronized(pending) { pending.remove(request) }
-                    fail(task, "$stage：请求未提交")
+                    fail(task, "$stage：请求未提交", confirmed = allowed(task))
                 } else {
                     report(task, "${stage}已提交，模块耗时 ${SystemClock.elapsedRealtime() - task.arrived}ms")
-                    worker.schedule({
-                        val expired = synchronized(pending) { if (pending[request] === callback) pending.remove(request) else null }
-                        if (expired != null) fail(task, "$stage：30秒未确认结果，请在微信核对", confirmed = false)
-                    }, 30, TimeUnit.SECONDS)
+                    synchronized(pending) {
+                        if (pending[request] === callback) callback.timeout = worker.schedule({
+                            val expired = synchronized(pending) { if (pending[request] === callback) pending.remove(request) else null }
+                            if (expired != null) fail(task, "$stage：30秒未确认结果，请在微信核对", confirmed = false)
+                        }, 30, TimeUnit.SECONDS)
+                    }
                 }
             }
         }
@@ -122,7 +138,8 @@ internal class PaymentEngine(private val context: FeatureContext, private val sp
     }
 
     fun success(task: PaymentTask, fen: Long) {
-        if (!current(task) || fen <= 0) return
+        if (!current(task)) return
+        if (fen <= 0) { fail(task, "收款响应金额无效"); return }
         try {
             if (ledger.record(task.owner, kind, task.id, fen)) XDiagnostics.hit(context.diagnostics, spec.id)
             report(task, "领取成功，模块总耗时 ${SystemClock.elapsedRealtime() - task.arrived}ms")
@@ -140,9 +157,10 @@ internal class PaymentEngine(private val context: FeatureContext, private val sp
         }
     }
 
-    fun allowed(task: PaymentTask): Boolean = task.epoch == epoch.get() && task.owner.isNotBlank() &&
-            task.owner == SelfAccount.wxid(app) && FeatureSwitch.on(context.config, spec.configKey, false) &&
-            PaymentPolicy.allows(context.config, kind, task.talker, task.sender)
+    fun allowed(task: PaymentTask): Boolean = PaymentPolicy.mayComplete(
+            task.owner, task.epoch, SelfAccount.wxid(app), epoch.get(),
+            FeatureSwitch.on(context.config, spec.configKey, false),
+            PaymentPolicy.allows(context.config, kind, task.talker, task.sender))
 
     fun cancelWaiting() {
         epoch.incrementAndGet()
@@ -162,7 +180,10 @@ internal class PaymentEngine(private val context: FeatureContext, private val sp
     private fun report(task: PaymentTask, value: String) {
         val text = value + (task.arrivalLag?.let { "；消息到入库间隔 ${it}ms" } ?: "")
         XLog.i("X/Payment/${kind.name}", text)
-        try { ledger.status(task.owner, kind, text) }
-        catch (_: Exception) { XLog.w("X/Payment", "运行记录保存失败") }
+        statusWrite?.cancel(false)
+        statusWrite = worker.schedule({
+            try { ledger.status(task.owner, kind, text) }
+            catch (_: Exception) { XLog.w("X/Payment", "运行记录保存失败") }
+        }, 150, TimeUnit.MILLISECONDS)
     }
 }

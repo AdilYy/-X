@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import com.x.config.XConfig
 import com.x.config.XSettings
+import com.x.core.CachePrune
 import com.x.core.Reflect
 import com.x.core.XLog
 import com.x.diagnostics.XDiagnostics
@@ -43,6 +44,11 @@ class FavoriteVoiceFeature {
 
     /** 安装收藏语音四个 Hook。 */
     fun install(context: FeatureContext) {
+        if (context.isMainProcess) {
+            context.appContext?.applicationContext?.let { app ->
+                CachePrune.run(File(app.cacheDir, CACHE_DIRECTORY), CACHE_MAX_BYTES, CACHE_MAX_AGE_MS)
+            }
+        }
         val targets = FavoriteTargets.from(context)
         if (targets === FavoriteTargets.EMPTY) {
             XLog.w(TAG, "宿主内部 API 未解析，跳过收藏语音")
@@ -386,7 +392,7 @@ class FavoriteVoiceFeature {
         return try {
             val input = openVfs(rawPath, vfsOpen) ?: return null
             input.use { stream ->
-                val dir = File(context.cacheDir, "X_favorite_voice")
+                val dir = File(context.cacheDir, CACHE_DIRECTORY)
                 if (!dir.isDirectory && !dir.mkdirs()) {
                     null
                 } else {
@@ -509,6 +515,12 @@ class FavoriteVoiceFeature {
             com.x.core.XToast.show(context, text)
         } catch (_: Throwable) {
         }
+    }
+
+    companion object {
+        const val CACHE_DIRECTORY = "X_favorite_voice"
+        const val CACHE_MAX_BYTES = 32L * 1024 * 1024
+        const val CACHE_MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000
     }
 }
 

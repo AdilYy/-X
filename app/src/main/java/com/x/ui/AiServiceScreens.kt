@@ -24,15 +24,9 @@ private fun parseRouteKey(value: String): AiModelRoute? {
     return AiModelRoute(value.substring(0, separator), value.substring(separator + 1))
 }
 private fun modelStatus(model: AiModel): String {
-    val declared = model.declaredCapabilities
-    val verified = model.verifiedCapabilities.intersect(declared)
+    val verified = model.verifiedCapabilities
     fun names(values: Set<AiCapability>) = values.sortedBy { it.ordinal }.joinToString("、") { it.title }
-    return when {
-        declared.isEmpty() -> "未声明支持的能力"
-        verified.isEmpty() -> "已声明 ${names(declared)} · 尚未测试"
-        verified.containsAll(declared) -> "已声明 ${names(declared)} · 均已测试"
-        else -> "已声明 ${names(declared)} · 已测试 ${names(verified)}"
-    }
+    return if (verified.isEmpty()) "能力以实际请求为准 · 尚未测试" else "已测试 ${names(verified)} · 其它能力以实际请求为准"
 }
 
 @Composable
@@ -146,19 +140,31 @@ internal fun AiConfigScreen(
                 if (candidate.id == active?.id) candidate.copy(models = models, defaultModelId = modelId) else candidate
             }
             val fallback = models.firstOrNull { it.id == modelId && it.enabled }
-            listOf(AiCapability.CHAT to "AI 自动回复", AiCapability.SUMMARY to "聊天总结与速读").forEach { (capability, title) ->
-                val choices = candidates.flatMap { provider -> provider.models.filter { it.enabled && capability in it.declaredCapabilities }
-                        .map { model -> XChoiceOverlay.Choice(routeKey(AiModelRoute(provider.id, model.id)), model.displayName,
-                                "${provider.name} · ${modelStatus(model)}") } }
+            listOf(AiCapability.CHAT, AiCapability.SUMMARY, AiCapability.IMAGE_GENERATION).forEach { capability ->
+                val title = capability.title
+                // /models 不返回能力元数据，生图模型由用户直接指定，不按声明过滤。
+                val image = capability !in setOf(AiCapability.CHAT, AiCapability.SUMMARY)
+                val pool = candidates.flatMap { provider ->
+                    provider.models.filter { it.enabled }
+                            .map { model -> provider to model }
+                }
+                val choices = pool.map { (provider, model) ->
+                    XChoiceOverlay.Choice(routeKey(AiModelRoute(provider.id, model.id)), model.displayName,
+                            "${provider.name} · ${modelStatus(model)}")
+                }
                 val route = routes[capability]
                 val label = route?.let { selected -> candidates.firstOrNull { it.id == selected.providerId }
                         ?.let { provider -> provider.models.firstOrNull { it.id == selected.modelId }?.let { "${provider.name} · ${it.displayName}" } } }
                 XArrowRow(title, icon = XIcons.Ai,
-                        summary = if (route == null) "未单独指定时使用默认模型" else "已单独指定，优先于默认模型",
-                        value = label ?: fallback?.let { "默认 · ${it.displayName}" } ?: "尚未配置",
+                        summary = when {
+                            route != null -> "已单独指定，优先于默认模型"
+                            image -> "按服务实际支持的模型指定，未配置时不调用"
+                            else -> "未单独指定时使用默认模型"
+                        },
+                        value = label ?: if (image) "未启用" else fallback?.let { "默认 · ${it.displayName}" } ?: "尚未配置",
                         enabled = !busy && choices.isNotEmpty()) {
                     val follow = if (route == null) emptyList() else listOf(
-                            XChoiceOverlay.Choice("", "跟随默认模型", "清除该能力的单独指定"))
+                            XChoiceOverlay.Choice("", if (image) "不启用" else "跟随默认模型", "清除该能力的单独指定"))
                     dialogs.choose(title, choices + follow, route?.let(::routeKey).orEmpty()) { chosen ->
                         routes = if (chosen.isBlank()) routes - capability
                         else parseRouteKey(chosen)?.let { routes + (capability to it) } ?: routes
@@ -243,7 +249,7 @@ internal fun AiServiceScreen(
             XTextFieldRow("服务地址", icon = XIcons.Link, value = options.address, placeholder = "https://api.example.com",
                     enabled = !busy, keyboardType = KeyboardType.Uri,
                     onValueChange = { options = options.copy(address = it) })
-            XTextFieldRow("API Key", icon = XIcons.Lock, value = options.key, placeholder = "填写密钥", secret = true,
+            XTextFieldRow("API Key", icon = XIcons.Lock, value = options.key, placeholder = "服务需要时填写密钥", secret = true,
                     enabled = !busy, keyboardType = KeyboardType.Password,
                     onValueChange = { options = options.copy(key = it) })
             XDropdownRow("请求格式", items = AiFormat.entries.map { it.title },
@@ -280,7 +286,7 @@ internal fun AiServiceScreen(
     connection?.let { request -> key(request) {
         AiConnectionDialog(show = connectionVisible, request = request, persist = false,
                 onModelsLoaded = { ids ->
-                    models = ids.distinct().map { modelId -> models.firstOrNull { it.id == modelId } ?: AiModel(modelId) }
+                    models = (ids.distinct().map { modelId -> models.firstOrNull { it.id == modelId } ?: AiModel(modelId) } + models).distinctBy { it.id }
                 },
                 onConnectionTested = {
                     models = models.map { model -> if (model.id == options.model)
@@ -290,12 +296,12 @@ internal fun AiServiceScreen(
                 onDismiss = { connectionVisible = false },
                 onDismissFinished = { if (connection === request && !connectionVisible) connection = null })
     } }
-    WindowDialog(show = confirmingDelete, title = "删除 AI 服务",
+    WindowDialog(show = confirmingDelete, title = "删除服务",
             onDismissRequest = { if (!busy) confirmingDelete = false },
             onDismissFinished = { if (!confirmingDelete && deleteFinished) onBack() }) {
         XDialogForm(actions = {
-            XDialogActions("确认删除", enabled = !busy, onPrimary = ::delete,
-                    onClose = { confirmingDelete = false }, closeText = "返回")
+            XDialogActions("删除", enabled = !busy, onPrimary = ::delete,
+                    onClose = { confirmingDelete = false })
         }) {
             XDialogHint("删除后会清除此服务关联的能力路由，且无法撤销。")
         }

@@ -3,9 +3,15 @@ package com.x.ai
 import com.x.feature.wechat.MessageXml
 
 internal enum class AiMessageKind(val title: String) {
-    TEXT("文字"), IMAGE("图片"), VIDEO("视频"), STICKER("表情"), VOICE("语音"),
-    RED_PACKET("红包"), TRANSFER("转账"), FILE("文件"), LINK("链接"),
-    QUOTE("引用"), CHAT_RECORD("聊天记录"), MINI_PROGRAM("小程序"), CALL("通话"), OTHER("其他")
+    TEXT("文字"), IMAGE("图片"), VIDEO("视频"), VOICE("语音"), STICKER("表情"),
+    FILE("文件"), LINK("链接"), MINI_PROGRAM("小程序"), QUOTE("引用"), CHAT_RECORD("聊天记录"),
+    RED_PACKET("红包"), TRANSFER("转账"), CALL("通话"), LOCATION("位置"), CARD("名片"),
+    MUSIC("音乐"), OTHER("其他");
+
+    companion object {
+        /** 海报图例优先保留的常用类型，数量少时也不折叠进「其他」。 */
+        val COMMON = listOf(TEXT, IMAGE, VIDEO, VOICE, STICKER, FILE)
+    }
 }
 
 /** 聊天消息的内容分类、发送者与可读文字。 */
@@ -16,9 +22,12 @@ internal object AiMessageContent {
         3 -> AiMessageKind.IMAGE
         34 -> AiMessageKind.VOICE
         43, 62 -> AiMessageKind.VIDEO
+        42 -> AiMessageKind.CARD
         47 -> AiMessageKind.STICKER
+        48 -> AiMessageKind.LOCATION
         50 -> AiMessageKind.CALL
         49 -> when (MessageXml.appMsgSubtype(message.text)) {
+            3 -> AiMessageKind.MUSIC
             4, 51, 52, 53, 54 -> AiMessageKind.VIDEO
             5 -> AiMessageKind.LINK
             6 -> AiMessageKind.FILE
@@ -43,6 +52,9 @@ internal object AiMessageContent {
 
     fun body(message: AiMessage, group: Boolean): String = if (group && !message.outgoing &&
             AiText.singleChat(message.text.substringBefore(":\n", ""))) message.text.substringAfter(":\n") else message.text
+
+    fun replyText(message: AiMessage, group: Boolean): String? = readable(message, group).takeIf(String::isNotBlank)
+            ?: if (kind(message) == AiMessageKind.IMAGE) "请理解并回复这张图片" else null
 
     fun readable(message: AiMessage, group: Boolean): String {
         val body = body(message, group)

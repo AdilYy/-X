@@ -85,6 +85,13 @@ object VoicePathSupport {
         return HostPaths(provider, context, type(WeChatSymbols.VFS_PATH), type(WeChatSymbols.VFS_CONTEXT))
     }
 
+    internal fun fileService(loader: ClassLoader): Any {
+        val service = requireNotNull(Reflect.classOf(WeChatSymbols.VFS_SERVICE, loader))
+        val getter = requireNotNull(Reflect.methodUp(Reflect.classOf(WeChatSymbols.VFS_PROVIDER, loader), "c", Class::class.java))
+        check(Modifier.isStatic(getter.modifiers))
+        return requireNotNull(getter.invoke(null, service)) { "宿主文件服务尚未就绪" }
+    }
+
     /** 宿主语音源路径和目标路径。 */
     internal class HostPaths(
             private val provider: Any,

@@ -78,7 +78,7 @@ internal const val TAB_AI = "tab:ai"
 private val XNAV_ITEMS = listOf(
         XNavItem(TAB_HOME, "主页", XIcons.Home),
         XNavItem(TAB_FEATURES, "功能", XIcons.GridView),
-        XNavItem(TAB_AI, "AI", XIcons.Ai),
+        XNavItem(TAB_AI, "智能", XIcons.Assistant),
         XNavItem(TAB_SETTINGS, "设置", XIcons.Settings)
 )
 
@@ -98,6 +98,8 @@ internal const val ROUTE_CHANGELOG = "changelog"
 internal const val ROUTE_AVAILABILITY = "availability"
 internal const val ROUTE_AI = "ai_config"
 internal const val ROUTE_AI_SERVICE = "ai_service"
+internal const val ROUTE_API = "api_config"
+internal const val ROUTE_API_SERVICE = "api_service"
 private const val AI_SERVICE_NEW = "new"
 
 @Serializable
@@ -288,6 +290,8 @@ internal fun XApp(
                                 onOpenAiService = { id ->
                                     navController.push(XNavRoute.Detail(ROUTE_AI_SERVICE + "/" + (id ?: AI_SERVICE_NEW)))
                                 },
+                                onOpenApiService = { id -> navController.push(XNavRoute.Detail(ROUTE_API_SERVICE + "/" + (id ?: AI_SERVICE_NEW))) },
+                                onOpenApi = { navController.push(XNavRoute.Detail(ROUTE_API)) },
                                 hostVersion = hostVersion,
                                 hostAdapter = hostAdapter,
                                 diagnostics = diagnostics,
@@ -413,10 +417,10 @@ private fun MainTabs(
                 Scaffold(
                         topBar = { XTopBar(item.label, aiScrollBehavior) }
                 ) { pagePadding ->
-                    AiHomeScreen(features.filter { it.kind == FeatureKind.AI }, aiScrollBehavior,
+                    AiHomeScreen(features, aiScrollBehavior,
                             pagePadding.calculateTopPadding(), contentBottomPadding,
                             onOpen = { onOpenDetail(FEATURE_PREFIX + it.id) },
-                            onOpenSettings = { onOpenDetail(ROUTE_AI) }, onToggle = onToggleFeature,
+                            onOpenSettings = { onOpenDetail(ROUTE_AI) }, onOpenApi = { onOpenDetail(ROUTE_API) }, onToggle = onToggleFeature,
                             active = pagerState.currentPage == page)
                 }
             } else if (item.tab == TAB_SETTINGS) {
@@ -581,6 +585,8 @@ private fun XDestinationContent(
         onOpenRestart: () -> Unit,
         onOpenData: () -> Unit,
         onOpenAiService: (String?) -> Unit,
+        onOpenApiService: (String?) -> Unit,
+        onOpenApi: () -> Unit,
         hostVersion: HostVersion?,
         hostAdapter: HostAdapter?,
         diagnostics: DiagnosticsSnapshot?,
@@ -621,8 +627,13 @@ private fun XDestinationContent(
                 onPickLocation = onPickLocation,
                 onOpenFeature = onOpenFeature,
                 onOpenAvailability = onOpenAvailability,
+                onOpenApi = onOpenApi,
                 onBack = onBack
         )
+
+        settingsRoute != null && settingsRoute.startsWith(ROUTE_API_SERVICE) -> ApiServiceScreen(
+                settingsRoute.removePrefix(ROUTE_API_SERVICE).trimStart('/').takeIf { it.isNotBlank() && it != AI_SERVICE_NEW },
+                scrollBehavior, topInset, contentBottomPadding, onBack)
 
         settingsRoute != null && settingsRoute.startsWith(ROUTE_AI_SERVICE) -> AiServiceScreen(
                 profileId = settingsRoute.removePrefix(ROUTE_AI_SERVICE).trimStart('/')
@@ -634,6 +645,12 @@ private fun XDestinationContent(
         )
 
         settingsRoute != null -> when (settingsRoute) {
+            ROUTE_API -> ApiConfigScreen(
+                    scrollBehavior = scrollBehavior,
+                    topInset = topInset,
+                    contentBottomPadding = contentBottomPadding,
+                    onOpenService = onOpenApiService
+            )
             ROUTE_AI -> AiConfigScreen(scrollBehavior, topInset, contentBottomPadding, onOpenAiService, onBack)
             ROUTE_THEME -> ThemeConfigScreen(
                     navPrefs = navPrefs,
@@ -714,9 +731,11 @@ private fun FeatureDetailContent(
         onPickLocation: () -> Unit,
         onOpenFeature: (String) -> Unit,
         onOpenAvailability: () -> Unit,
+        onOpenApi: () -> Unit,
         onBack: () -> Unit
 ) {
     when (feature.kind) {
+        FeatureKind.API -> Unit
         FeatureKind.AI -> AiFeatureScreen(
                 feature, scrollBehavior, topInset, contentBottomPadding,
                 { onToggleFeature(feature.id, it) }, onBack
@@ -883,16 +902,18 @@ private fun FeatureDetailContent(
 }
 
 private fun isSettingsRoute(route: String): Boolean =
-        route.startsWith(ROUTE_AI_SERVICE) || when (route) {
+        route.startsWith(ROUTE_AI_SERVICE) || route.startsWith(ROUTE_API_SERVICE) || when (route) {
             ROUTE_THEME, ROUTE_DATA, ROUTE_COMPATIBILITY, ROUTE_OPEN_SOURCE, ROUTE_CHANGELOG, ROUTE_AI,
-            ROUTE_AVAILABILITY -> true
+            ROUTE_AVAILABILITY, ROUTE_API -> true
             else -> false
         }
 
 private fun settingsRouteTitle(route: String): String = when {
+    route.startsWith(ROUTE_API_SERVICE) -> "编辑接口"
     route.startsWith(ROUTE_AI_SERVICE) -> "AI 服务"
     else -> when (route) {
         ROUTE_AI -> "AI 接口配置"
+        ROUTE_API -> "API"
         ROUTE_THEME -> "个性化"
         ROUTE_DATA -> "数据管理"
         ROUTE_COMPATIBILITY -> "版本适配"

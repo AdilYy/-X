@@ -474,7 +474,14 @@ object WeChatFeatures {
             id = "ai_auto_reply", label = "自动回复", summary = "好友私聊与群内 @我",
             defaultEnabled = false, hostId = HOST_ID, group = "AI", configKey = "feature_ai_auto_reply_enabled",
             requiredTargets = listOf("message_identity", "ai_message_insert", "net_scene_queue", "ai_text_scene", "ai_message_mentions", "ai_contact_exclusions", "ai_contact_invisible", "ai_account_ready", "ai_account_release"),
-            optionalTargets = listOf("ai_chat_plus_bind", "ai_chat_talker", "display_name")
+            optionalTargets = listOf("ai_chat_plus_bind", "ai_chat_talker", "display_name", "voice_info_remove", "voice_send_fail",
+                    "ai_image_thumbnail_path", "ai_image_original_path")
+    )
+
+    val API_MESSAGE = FeatureSpec(
+            id = "api_message", label = "接口调用", summary = "在聊天加号里调用自定义接口",
+            defaultEnabled = false, hostId = HOST_ID, group = "CHAT", configKey = "feature_api_message_enabled",
+            optionalTargets = listOf("voice_info_remove", "voice_send_fail")
     )
 
     /** 全部功能。 */
@@ -493,7 +500,7 @@ object WeChatFeatures {
             FAKE_BALANCE, RED_PACKET_DETAILS, AUTO_RED_PACKET, AUTO_RECEIVE_TRANSFER,
             FAKE_SCAN_CAMERA, DISABLE_HOT_UPDATE,
             AUTO_ORIGINAL_IMAGE,
-            PLUS_MENU, SETTINGS_ENTRY, AI_SUMMARY, AI_REPLY
+            PLUS_MENU, SETTINGS_ENTRY, AI_SUMMARY, AI_REPLY, API_MESSAGE
     )
 
     init {

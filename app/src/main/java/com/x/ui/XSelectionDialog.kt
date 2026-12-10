@@ -55,7 +55,7 @@ internal fun XSelectionContent(
     }
     fun close() { keyboard?.hide(); onDismiss() }
     Column(Modifier.heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (multiple) XDialogSummary("已选择 ${draft.size} / $limit")
+        if (multiple) XDialogSummary(if (limit == Int.MAX_VALUE) "已选择 ${draft.size} 项" else "已选择 ${draft.size} / $limit")
         if (searchable) XSearchInput(query = query, onQueryChange = { query = it }, label = "搜索",
                 expanded = focused, onExpandedChange = { focused = it }, onSearch = { keyboard?.hide() })
         if (categorized) XTabs(categories, categories.indexOf(category),

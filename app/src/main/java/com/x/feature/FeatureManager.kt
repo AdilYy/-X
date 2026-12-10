@@ -312,7 +312,8 @@ class FeatureManager(
                     SettingsEntryFeature(),
                     PlusMenuFeature(),
                     AiTextFeature(),
-                    AiAutoReplyFeature()
+                    AiAutoReplyFeature(),
+                    com.x.feature.wechat.ApiMessageFeature()
             )
             else -> emptyList()
         }

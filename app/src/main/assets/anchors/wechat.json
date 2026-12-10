@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "hostId": "wechat",
-  "rulesVersion": 81,
+  "rulesVersion": 83,
   "signature": "",
   "rules": [
     {
@@ -685,6 +685,24 @@
       "exactStrings": true,
       "paramCount": 0,
       "returnType": "void",
+      "minVersionCode": 3220
+    },
+    {
+      "id": "ai_image_thumbnail_path",
+      "name": "AI 微信图片缩略图路径",
+      "strings": ["THUMBNAIL_DIRPATH://", "THUMBNAIL_APPMSG_DIR://", "getBigImgPath(...)"],
+      "exactStrings": true,
+      "paramTypes": ["java.lang.String"],
+      "returnType": "java.lang.String",
+      "minVersionCode": 3220
+    },
+    {
+      "id": "ai_image_original_path",
+      "name": "AI 微信图片原图路径",
+      "strings": ["THUMBNAIL://", "THUMBNAIL_DIRPATH://"],
+      "exactStrings": true,
+      "paramTypes": ["java.lang.String", "boolean"],
+      "returnType": "java.lang.String",
       "minVersionCode": 3220
     },
     {

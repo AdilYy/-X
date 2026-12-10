@@ -27,6 +27,7 @@ internal object AiResultOverlay {
         current = session
         val service = AiRuntime.current
         val owner = service?.account().orEmpty()
+        val apiEnabled = com.x.feature.wechat.ApiMediaRuntime.current?.enabled() == true
         mount.attach()
         session.loading = service?.conversation(talker) { response ->
             if (current === session && session.show) response.onSuccess { session.conversation = it }
@@ -35,24 +36,35 @@ internal object AiResultOverlay {
         mount.setThemedContent(activity) {
             val info = session.conversation
             AiConversationDialog(show = session.show, initialTask = task,
-                    conversation = info?.name ?: session.error.ifBlank { if (service == null) "AI 通道未就绪" else "正在读取会话…" },
+                    conversation = info?.name ?: session.error.ifBlank {
+                        when {
+                            service != null -> "正在读取会话…"
+                            apiEnabled -> talker
+                            else -> "AI 通道未就绪"
+                        }
+                    },
                     summaryEnabled = info?.allowed == true && service?.enabled(AiTask.SUMMARY) == true,
                     replyEnabled = info?.allowed == true && service?.enabled(AiTask.REPLY) == true,
                     replySelected = info?.replySelected == true,
                     group = AiText.groupChat(talker),
                     observe = { callback -> service?.observeReplies(owner) { callback(it[talker]) } ?: AiCancellation {} },
-                    generate = { selectedTask, range, style, progress, callback ->
+                    generate = { selectedTask, range, progress, callback ->
                         if (service == null || service.account() != owner) {
                             callback(Result.failure(IllegalStateException("账号或 AI 通道已变化，请重新打开")))
                             AiCancellation {}
                         } else {
                             var stats: AiSummaryStats? = null
-                            service.generate(selectedTask, talker, text, range, style = style, progress = progress,
+                            service.generate(selectedTask, talker, text, range, progress = progress,
                                     statistics = { stats = it }) { response -> callback(response.map { AiSummaryResult(it, stats) }) }
                         }
                     },
                     send = { body, callback ->
                         service?.sendResult(owner, talker, body, callback) ?: run {
+                            callback(Result.failure(IllegalStateException("AI 通道未就绪"))); AiCancellation {}
+                        }
+                    },
+                    sendText = { body, callback ->
+                        service?.sendText(owner, talker, body, null, callback) ?: run {
                             callback(Result.failure(IllegalStateException("AI 通道未就绪"))); AiCancellation {}
                         }
                     },
@@ -72,6 +84,8 @@ internal object AiResultOverlay {
                         }
                     },
                     conversationReady = info != null && (task == AiTask.READ || info.allowed),
+                    talker = talker,
+                    apiEnabled = apiEnabled,
                     onDismiss = { session.loading?.cancel(); session.show = false }, onDismissFinished = {
                         if (current === session && !session.show) {
                             mount.postAfterDetach {

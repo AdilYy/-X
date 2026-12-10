@@ -12,6 +12,10 @@ internal enum class PaymentKind(val mode: String, val whitelist: String, val bla
 }
 
 internal object PaymentPolicy {
+    fun mayComplete(owner: String, taskEpoch: Long, currentOwner: String, currentEpoch: Long,
+                    enabled: Boolean, allowed: Boolean): Boolean =
+            owner.isNotBlank() && owner == currentOwner && taskEpoch == currentEpoch && enabled && allowed
+
     fun incomingCard(type: Int, isSend: Int): Boolean = isSend == 0 && type and 0xFFFF == 49
 
     fun tokens(value: String): Set<String> = value.split('|', ',', '，', '\n', '\r')
@@ -34,4 +38,7 @@ internal object PaymentPolicy {
 
     fun delay(value: String): Long = value.trim().toLongOrNull()
             ?.coerceIn(0L, XSettings.MAX_PAYMENT_DELAY_MS.toLong()) ?: 0L
+
+    fun remainingDelay(configured: Long, elapsed: Long): Long =
+            (configured - elapsed.coerceAtLeast(0)).coerceAtLeast(0)
 }

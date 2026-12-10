@@ -2,6 +2,8 @@ package com.x.ai
 
 import android.content.Context
 import kotlinx.serialization.json.*
+import com.x.feature.wechat.ApiMediaService
+import com.x.feature.wechat.FavoriteVoiceFeature
 import com.x.host.SelfAccount
 import java.security.MessageDigest
 
@@ -9,6 +11,8 @@ import java.security.MessageDigest
 internal class AiStore(context: Context, private val credentials: AiCredentialCipher = AndroidKeyStoreAiCredentialCipher()) : AiRouteRepository {
     private val app = context.applicationContext
     private val preferences = app.getSharedPreferences("x_ai_private", Context.MODE_PRIVATE)
+    private val cacheDirectories = listOf("x-summary-images", "x-summary-send", "x-ai-image", "x-ai-replies",
+            ApiMediaService.CACHE_DIRECTORY, FavoriteVoiceFeature.CACHE_DIRECTORY)
 
     fun load(): AiOptions = activeProfile()?.let { it.settings.request(it.defaultModelId) } ?: AiOptions()
 
@@ -44,8 +48,11 @@ internal class AiStore(context: Context, private val credentials: AiCredentialCi
         require(id.matches(Regex("[a-zA-Z0-9_-]{1,64}")))
         val current = profiles()
         require(id in current.map { it.id } || current.size < 10) { "最多保存 10 个 AI 接口" }
+        require(current.none { it.id != id && it.name.trim().equals(name.trim(), ignoreCase = true) }) {
+            "已有同名 AI 接口「${name.trim()}」，请换一个名称"
+        }
         val previous = current.firstOrNull { it.id == id }
-        val catalog = models.distinctBy { it.id }
+        val catalog = (models + options.model.trim().takeIf(String::isNotBlank)?.let { listOf(AiModel(it)) }.orEmpty()).distinctBy { it.id }
         val defaultModel = options.model.trim().takeIf { id -> catalog.any { it.id == id && it.enabled } }
                 ?: previous?.defaultModelId.orEmpty().takeIf { old -> catalog.any { it.id == old && it.enabled } }
                 ?: catalog.firstOrNull { it.enabled }?.id.orEmpty()
@@ -119,7 +126,6 @@ internal class AiStore(context: Context, private val credentials: AiCredentialCi
             require(provider) { "${profile.name} 不支持${capability.title}" }
             val model = profile.models.firstOrNull { it.id == route.modelId && it.enabled }
                     ?: error("${capability.title} 路由模型不存在或已停用")
-            require(model.status(capability) != AiCapabilityStatus.UNSUPPORTED) { "${model.displayName} 不支持${capability.title}" }
         }
         check(preferences.edit().putString("capability_routes", encodeRoutes(routes)).commit()) { "AI 能力路由保存失败" }
     }
@@ -152,6 +158,8 @@ internal class AiStore(context: Context, private val credentials: AiCredentialCi
 
     override fun resolve(capability: AiCapability): AiResolvedRoute {
         val route = routes()[capability]
+        // 生图模型不与文本模型通用，没有显式指定就按未启用处理，不能回落到默认模型。
+        if (capability !in setOf(AiCapability.CHAT, AiCapability.SUMMARY) && route == null) error("未配置${capability.title}模型")
         val available = profiles()
         val providerId = route?.providerId ?: activeProfile()?.id ?: available.firstOrNull()?.id
                 ?: error("请先配置 AI Provider")
@@ -164,20 +172,19 @@ internal class AiStore(context: Context, private val credentials: AiCredentialCi
                 ?: error("请为${capability.title}选择已启用模型")
         val provider = AiProviderRouter()
         require(provider.supports(profile.kind, capability)) { "${profile.name} 不支持${capability.title}" }
-        require(model.status(capability) != AiCapabilityStatus.UNSUPPORTED) { "${model.displayName} 不支持${capability.title}" }
+        // /models 不返回能力元数据，生图模型由用户显式指定，不能要求模型列表里声明过。
         return AiResolvedRoute(profile, model, AiModelRoute(providerId, modelId))
     }
 
-    fun cacheFiles(): List<java.io.File> = listOf("x-summary-images", "x-summary-send").flatMap { name ->
+    fun cacheFiles(): List<java.io.File> = cacheDirectories.flatMap { name ->
         java.io.File(app.cacheDir, name).walkTopDown().filter { it.isFile }.toList()
     }
 
     fun cacheBytes(): Long = cacheFiles().sumOf { it.length() }
 
     fun clearCache(): Long {
-        val names = listOf("x-summary-images", "x-summary-send")
         val bytes = cacheBytes()
-        names.forEach { name ->
+        cacheDirectories.forEach { name ->
             val directory = java.io.File(app.cacheDir, name)
             if (directory.exists()) check(directory.deleteRecursively() && !directory.exists()) { "AI 缓存清除失败" }
         }
@@ -254,11 +261,22 @@ internal class AiStore(context: Context, private val credentials: AiCredentialCi
 
     fun setContacts(account: String, values: Set<String>) {
         require(account.isNotBlank() && account == SelfAccount.wxid(app)) { "当前登录账号已变化" }
-        require(values.size <= 50 && values.all(AiText::conversation)) { "请选择最多 50 个联系人或群聊" }
+        require(values.all(AiText::conversation)) { "请选择有效的联系人或群聊" }
         check(preferences.edit().putStringSet("contacts_" + digest(account), values.toSet()).commit()) { "联系人保存失败" }
     }
 
     fun prompt(): String = preferences.getString("reply_prompt", "").orEmpty()
+
+    fun apiTools(): Boolean = preferences.getBoolean("api_tools", false)
+    fun saveApiTools(enabled: Boolean) {
+        check(preferences.edit().putBoolean("api_tools", enabled).commit()) { "接口工具设置保存失败" }
+    }
+
+    fun summaryPrompt(): String = preferences.getString("summary_prompt", "").orEmpty()
+    fun saveSummaryPrompt(prompt: String) {
+        require(prompt.length <= 4_000) { "总结要求过长" }
+        check(preferences.edit().putString("summary_prompt", prompt.trim()).commit()) { "总结要求保存失败" }
+    }
     fun replyContext(): Int = preferences.getInt("reply_context", 100).coerceAtLeast(1)
     fun contextSince(account: String, talker: String): Long = maxOf(
             preferences.getLong("context_start_" + digest(account), 0),
@@ -270,7 +288,7 @@ internal class AiStore(context: Context, private val credentials: AiCredentialCi
     }
     fun saveReply(account: String, contacts: Set<String>, prompt: String, context: Int) {
         require(account.isNotBlank() && account == SelfAccount.wxid(app)) { "当前登录账号已变化" }
-        require(contacts.size <= 50 && contacts.all(AiText::conversation)) { "请选择最多 50 个联系人或群聊" }
+        require(contacts.all(AiText::conversation)) { "请选择有效的联系人或群聊" }
         require(context > 0) { "上下文条数必须为正整数" }
         check(preferences.edit().putStringSet("contacts_" + digest(account), contacts.toSet())
                 .putString("reply_prompt", prompt).putInt("reply_context", context).commit()) { "回复设置保存失败" }

@@ -116,19 +116,27 @@ class AiSummaryProcessorTest {
         })
         assertEquals("结果", processor.summarize(sequenceOf(input), "最终"))
         assertEquals(input, raw.joinToString(""))
-        assertEquals(4, calls)
+        assertEquals(5, calls)
     }
 
-    @Test fun `单片段超出最终预算先整理再进入最终阶段`() {
+    @Test fun `单片段直接进入最终阶段不再预压缩`() {
         val instructions = ArrayList<String>()
-        val processor = AiSummaryProcessor({ _, instruction ->
-            instructions.add(instruction)
-            if (instruction == "最终") "最终摘要" else "压缩后事实"
-        })
+        val processor = AiSummaryProcessor({ _, instruction -> instructions.add(instruction); "最终摘要" })
         assertEquals("最终摘要", processor.summarize(sequenceOf("原文".repeat(6_000)), "最终"))
-        assertEquals(2, instructions.size)
-        assertTrue(instructions[0].contains("提取这部分素材"))
-        assertEquals("最终", instructions[1])
+        assertEquals(listOf("最终"), instructions)
+    }
+
+    @Test fun `单片段被服务拒绝后回退到分段整理`() {
+        val instructions = ArrayList<String>()
+        val processor = AiSummaryProcessor({ text, instruction ->
+            instructions.add(instruction)
+            if (text.length > 8_000) throw AiContextLimitException()
+            "摘要"
+        })
+        assertEquals("摘要", processor.summarize(sequenceOf("字".repeat(40_000)), "最终"))
+        assertTrue(instructions.size > 1)
+        assertTrue(instructions.any { it.contains("提取这部分素材") })
+        assertEquals("最终", instructions.last())
     }
 
     @Test fun `多片段只整理一次并合并一次避免逐对重复请求`() {
@@ -144,6 +152,35 @@ class AiSummaryProcessorTest {
         assertEquals(8, calls)
         assertEquals(1, finalCalls)
         assertTrue(progress.last().contains("最终"))
+    }
+
+    @Test fun `模型重写而不压缩时不再重复分层请求`() {
+        var merges = 0
+        var finals = 0
+        val processor = AiSummaryProcessor({ input, instruction ->
+            if (instruction == "最终") {
+                finals++
+                "最终"
+            } else {
+                if (input.length > 20_000) merges++
+                "字".repeat(30_000)
+            }
+        }, chunkCharacters = 10_000)
+        assertEquals("最终", processor.summarize(sequenceOf("字".repeat(40_000)), "最终"))
+        assertEquals(1, finals)
+        assertEquals(4, merges)
+    }
+
+    @Test fun `多片段同时进入模型请求而非逐段等待`() {
+        val concurrent = java.util.concurrent.CountDownLatch(2)
+        val processor = AiSummaryProcessor({ _, instruction ->
+            if (instruction != "最终") {
+                concurrent.countDown()
+                assertTrue("片段未并行请求", concurrent.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            }
+            "摘要"
+        }, chunkCharacters = 10, parallel = 4)
+        assertEquals("摘要", processor.summarize(sequenceOf("字".repeat(30)), "最终"))
     }
 
     @Test fun `摘要缓存复用整理片段并按摘要形式隔离最终结果`() {

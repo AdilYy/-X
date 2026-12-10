@@ -18,9 +18,9 @@ import com.x.ui.components.XDialogForm
 import com.x.ui.components.XDialogHint
 import com.x.ui.components.XInfoRow
 import com.x.ui.components.XPage
+import com.x.ui.components.XProgressBar
 import com.x.ui.components.XTextRow
 import com.x.ui.components.group
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.window.WindowDialog
 
@@ -91,7 +91,7 @@ internal enum class ClearTarget(val title: String, val message: String, val conf
     ),
     AI_CACHE(
             "清除 AI 缓存",
-            "清除临时总结图片和待发送副本，正在查看的缓存图片可能需要重新生成。不会删除聊天、相册、接口配置或 Token 统计。",
+            "清除临时总结图片、待发送副本、接口下载与转码的媒体文件、收藏语音转存，正在查看的缓存图片可能需要重新生成。不会删除聊天、相册、接口配置或 Token 统计。",
             "清除"
     ),
     FAKE_LIKES(
@@ -197,7 +197,7 @@ internal fun DataDetailScreen(
 internal fun DataOperationFeedback(data: DataUi) {
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
         XTextRow(title = data.operation, summary = "完成后会自动刷新统计")
-        LinearProgressIndicator()
+        XProgressBar(null)
     }
 }
 

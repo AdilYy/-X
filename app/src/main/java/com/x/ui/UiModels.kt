@@ -35,11 +35,12 @@ internal enum class FeatureGroup(val title: String, val summary: String) {
     ADS("广告", "朋友圈、小程序与公众号广告"),
     PAYMENT("支付", "收款、红包详情与零钱显示"),
     OTHER("其他", "资料查询、登录环境与趣味工具"),
-    AI("AI 助手", "接口配置、聊天总结、速读与自动回复")
+    AI("智能", "AI 对话、总结与通用接口配置")
 }
 
 internal enum class FeatureKind {
     AI,
+    API,
     ANTI_REVOKE,
     MESSAGE_TIME,
     MOMENTS_BOTTOM_DETAIL,
@@ -109,7 +110,8 @@ internal fun FeatureUi.matchesSearch(query: String): Boolean {
     return terms.all(content::contains)
 }
 
-internal fun FeatureUi.onFeatureTab(): Boolean = kind != FeatureKind.AI && kind != FeatureKind.DIAGNOSTICS
+internal fun FeatureUi.onFeatureTab(): Boolean =
+        kind != FeatureKind.AI && kind != FeatureKind.API && kind != FeatureKind.DIAGNOSTICS
 
 internal fun featureTabItems(features: List<FeatureUi>): List<FeatureUi> =
         features.filter(FeatureUi::onFeatureTab)

@@ -408,4 +408,29 @@ class AiClientTest {
             assertTrue(records.isEmpty())
         }
     }
+
+    @Test fun `正文伪调用转为工具回填而不是原样发送`() {
+        val round = AtomicInteger()
+        val bodies = java.util.Collections.synchronizedList(mutableListOf<String>())
+        withServer({ exchange ->
+            bodies += exchange.requestBody.readBytes().toString(Charsets.UTF_8)
+            if (round.incrementAndGet() == 1) exchange.respond(response(
+                    """
+                    <｜DSML｜ calls>
+                    <｜DSML｜ invoke name="read_url">
+                    <｜DSML｜ parameter name="url" string="true">http://127.0.0.1/x</｜DSML｜ parameter>
+                    </｜DSML｜ invoke>
+                    </｜DSML｜ calls>
+                    """.trimIndent()))
+            else exchange.respond(response("没有查到可用的数据。"))
+        }) { address ->
+            val text = AiCall().generate(AiOptions(address, "key", "model"), AiTask.REPLY, "查一下公告", tools = true)
+            assertEquals("没有查到可用的数据。", text)
+        }
+        assertEquals(2, bodies.size)
+        assertTrue(bodies[1].contains("\"tool_calls\""))
+        assertTrue(bodies[1].contains("\"role\":\"tool\""))
+        assertTrue(bodies[1].contains("只能读取公网网页"))
+        assertFalse(bodies[1].contains("DSML"))
+    }
 }

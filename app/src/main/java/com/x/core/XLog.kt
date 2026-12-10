@@ -100,7 +100,7 @@ object XLog {
         minPriority = level.minPriority
     }
 
-    private fun write(priority: Int, tag: String, message: String, throwable: Throwable?) {
+    private fun write(priority: Int, tag: String, message: String, throwable: Throwable?, mirror: Boolean = false) {
         if (priority < minPriority) return
         val body = redact(message)
         val safeMessage = if (throwable == null) body else
@@ -110,7 +110,7 @@ object XLog {
         if (target != null) {
             try {
                 target(priority, tag, safeMessage, null)
-                return
+                if (!mirror) return
             } catch (_: Throwable) {
             }
         }
@@ -122,6 +122,9 @@ object XLog {
     }
 
     fun i(tag: String, message: String) = write(Log.INFO, tag, message, null)
+
+    /** 同时写入 sink 与 logcat 的信息日志。 */
+    fun trace(tag: String, message: String) = write(Log.INFO, tag, message, null, mirror = true)
 
     fun w(tag: String, message: String) = write(Log.WARN, tag, message, null)
 

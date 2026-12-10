@@ -34,7 +34,7 @@ internal class XUiDialogs {
     fun choose(title: String, choices: List<XChoiceOverlay.Choice>, selected: String, searchable: Boolean = true, done: (String) -> Unit) =
             open(Request.Selection(title, choices, setOf(selected), false, searchable, 1) { it.firstOrNull()?.let(done) })
     fun recipients(choices: List<XChoiceOverlay.Choice>, selected: Set<String>, done: (Set<String>) -> Unit) =
-            selectMany("回复对象", choices, selected, 50, done)
+            selectMany("回复对象", choices, selected, Int.MAX_VALUE, done)
     fun selectMany(title: String, choices: List<XChoiceOverlay.Choice>, selected: Set<String>, limit: Int = Int.MAX_VALUE,
                    done: (Set<String>) -> Unit) = open(Request.Selection(title, choices, selected, true, true, limit, done))
     fun information(title: String, text: String) = open(Request.Information(title, text))
@@ -63,8 +63,8 @@ internal class XUiDialogs {
 
 /** AI界面的完整辅助说明。 */
 @Composable
-internal fun AiSupportingText(value: String) {
-    if (value.isNotBlank()) Text(value, modifier = Modifier.fillMaxWidth(), style = MiuixTheme.textStyles.footnote1,
+internal fun AiSupportingText(value: String, modifier: Modifier = Modifier) {
+    if (value.isNotBlank()) Text(value, modifier = modifier.fillMaxWidth(), style = MiuixTheme.textStyles.footnote1,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
 }
 

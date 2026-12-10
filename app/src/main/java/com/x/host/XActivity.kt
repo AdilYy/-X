@@ -279,6 +279,22 @@ object XActivity {
         return fromActivityThread()
     }
 
+    /**
+     * 已暂停但未销毁的页面，供后台收消息时发起会话内动作。
+     *
+     * <p>微信退到后台后 [current] 会返回 null，但页面通常还在，`startActivity` 仍可调用；
+     * Android 10 起后台启动 Activity 可能被系统拦截，调用方要自己记日志分辨。</p>
+     */
+    fun anyAlive(): Activity? {
+        synchronized(activities) {
+            activities.asReversed().forEach { record ->
+                val activity = record.activity.get()
+                if (alive(activity)) return activity!!
+            }
+        }
+        return fromActivityThread()
+    }
+
     private fun alive(activity: Activity?): Boolean =
             activity != null && !activity.isFinishing && !activity.isDestroyed
 

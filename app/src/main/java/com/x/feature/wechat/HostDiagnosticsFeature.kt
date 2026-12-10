@@ -34,7 +34,7 @@ class HostDiagnosticsFeature(
         val summary = StringBuilder()
         for (entry in FeatureRegistry.of(spec.hostId)) {
             summary.append(entry.id).append('=').append(XDiagnostics.hits(entry.id)).append(' ')
-            val missing = entry.requiredTargets.filter { context.target(it) == null }
+            val missing = entry.requiredTargets.filter { !context.has(it) }
             if (missing.isNotEmpty()) {
                 XLog.w(TAG, "功能 ${entry.id} 缺锚点：$missing")
             }

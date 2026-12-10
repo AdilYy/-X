@@ -493,8 +493,7 @@ class HostWriteApi internal constructor(private val context: FeatureContext,
                     val id = it.getLong(0)
                     val target = batch.targets.firstOrNull { item -> item.id == id } ?: return false
                     val at = aiTime(it.getLong(1))
-                    if (it.getInt(2) != 1 || it.getInt(3) != 0 || at / 1000 != target.at / 1000 ||
-                            it.getString(4).orEmpty() != (if (group) "${target.sender}:\n${target.text}" else target.text)) return false
+                    if (!target.matches(at, it.getInt(2), it.getInt(3) != 0, it.getString(4).orEmpty(), group)) return false
                     found.add(id)
                 }
             }
@@ -602,7 +601,7 @@ class HostWriteApi internal constructor(private val context: FeatureContext,
             while (accepted < count) {
                 check(editAccount() == account) { "当前登录账号已变化" }
                 val args = arrayListOf(talker, target.at.toString(), target.at.toString(), target.id.toString())
-                var sql = "SELECT msgId,createTime,isSend,content,type FROM $table WHERE talker=? AND (type & 65535) IN (1,49) AND (createTime<? OR (createTime<=? AND msgId<=?))"
+                var sql = "SELECT msgId,createTime,isSend,content,type,imgPath FROM $table WHERE talker=? AND (type & 65535) IN (1,3,49) AND (createTime<? OR (createTime<=? AND msgId<=?))"
                 if (since > 0) { sql += " AND createTime>=?"; args.add(since.toString()) }
                 before?.let { (at, id) ->
                     sql += " AND (createTime<? OR (createTime=? AND msgId<?))"
@@ -615,9 +614,14 @@ class HostWriteApi internal constructor(private val context: FeatureContext,
                     while (accepted < count && it.moveToNext()) {
                         read++
                         val rawTime = it.getLong(1)
-                        val message = AiMessage(it.getLong(0), aiTime(rawTime), it.getInt(2) == 1, it.getString(3).orEmpty(), it.getInt(4))
+                        val message = AiMessage(it.getLong(0), aiTime(rawTime), it.getInt(2) == 1,
+                                it.getString(3).orEmpty(), it.getInt(4), it.getString(5).orEmpty())
                         before = rawTime to message.id
-                        if (AiMessageContent.readable(message, AiText.groupChat(talker)).isNotBlank()) { rows.add(message); accepted++ }
+                        // 图片没有可读文字，但正文里的 md5 能定位本地文件，照样收进上下文。
+                        val readable = AiMessageContent.readable(message, AiText.groupChat(talker))
+                        if (readable.isNotBlank() || AiMessageContent.kind(message) == AiMessageKind.IMAGE) {
+                            rows.add(message); accepted++
+                        }
                     }
                 }
                 if (read < 256) break

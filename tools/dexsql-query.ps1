@@ -9,15 +9,13 @@ Each rules file takes one check per line: rule_id|SQL|versions|required_or_optio
 SQL must return one column named hits and exactly one row with a nonnegative count.
 Versions defaults to * and accepts codes, comma-separated codes and inclusive ranges.
 Priority defaults to required. Lines starting with # are ignored.
--ReplayReport takes a previously generated CSV (also accepts historical fixture CSVs)
-without invoking DexSQL. -Baseline accepts the same format. Hits 0 and >1 distinguish
+-ReplayReport takes a previously generated CSV without invoking DexSQL. -Baseline accepts
+the same format. Hits 0 and >1 distinguish
 missing and ambiguous checks; an absent count is an error. Checks expect one hit.
 Exit 1 for failing required checks or removal of a required baseline check; optional
 failures and other baseline changes are reported without independently failing the run.
 .EXAMPLE
 .\tools\dexsql-query.ps1 -MatrixFile .\build\anchor-inputs.csv -Report .\build\anchor-report.csv
-.EXAMPLE
-.\tools\dexsql-query.ps1 -ReplayReport .\tools\fixtures\anchor-report-e2e.csv -Baseline .\tools\fixtures\anchor-report-green.csv
 #>
 [CmdletBinding(DefaultParameterSetName = 'Query')]
 param(

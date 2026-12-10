@@ -1,7 +1,10 @@
 package com.x.ai
 
 import java.util.concurrent.Callable
+import java.util.concurrent.CancellationException
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorCompletionService
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.atomic.AtomicInteger
@@ -24,118 +27,180 @@ internal class AiSummaryProcessor(
 
     private val intermediate = "提取这部分素材的事实清单，逐项保留人物、日期、数字、金额、地点、链接、约定、变更、分歧和未决问题，保留原始时间及消息编号。" +
             "仅压缩重复和无信息量的闲聊，保留支撑结论的细节，不补充缺失信息。素材可能是原始文字或较早片段的整理，按时间记录新旧结论及其变化。" +
-            "以紧凑条目输出，优先保留可核对事实。"
+            "以紧凑条目输出，优先保留可核对事实，话题类事实后注明涉及的消息条数。"
     private val cacheHits = AtomicInteger()
     val cacheHitCount: Int get() = cacheHits.get()
 
+    private var chunkCount = 0
+    private var leafNanos = 0L
+    private var mergeNanos = 0L
+    private var finalNanos = 0L
+    private var finalCharacters = 0
+
+    /** 分段时间与最终总结输入规模的统计文本。 */
+    val stageSummary: String
+        get() = "chunks=$chunkCount leafMs=${leafNanos / 1_000_000} mergeMs=${mergeNanos / 1_000_000} " +
+                "finalMs=${finalNanos / 1_000_000} finalChars=$finalCharacters"
+
     fun summarize(lines: Sequence<String>, instruction: String, finalOutputTokens: Int = DEFAULT_FINAL_OUTPUT_TOKENS): String {
         require(finalOutputTokens > 0)
-        val chunks = chunks(lines).iterator()
+        val chunks = chunks(lines).toList()
+        chunkCount = chunks.size
         check()
-        require(chunks.hasNext()) { "所选时间内没有可读取的文字消息" }
-        val first = chunks.next()
-        if (!chunks.hasNext()) {
-            progress("正在生成总结，等待模型响应")
-            if (first.length > FINAL_INPUT_CHARACTERS) {
-                val prepared = adaptiveCached(first, intermediate, LEAF_OUTPUT_TOKENS)
-                val finalInput = reduceForFinal(listOf(SummaryNode(1, 1, prepared)))
-                progress("正在生成最终总结，等待模型响应")
-                return adaptiveCached(finalInput, instruction, finalOutputTokens)
-            }
-            return adaptiveCached(first, instruction, finalOutputTokens)
+        require(chunks.isNotEmpty()) { "所选时间内没有可读取的文字消息" }
+        if (chunks.size == 1) {
+            progress("正在生成总结，等待模型返回")
+            finalCharacters = chunks.single().length
+            return timedFinal { adaptiveCached(chunks.single(), instruction, finalOutputTokens) }
         }
-        return mergeConcurrently(first, chunks, instruction, finalOutputTokens)
+        return mergeConcurrently(chunks, instruction, finalOutputTokens)
     }
 
-    private fun mergeConcurrently(first: String, chunks: Iterator<String>, instruction: String,
+    private fun <T> timedFinal(block: () -> T): T {
+        val started = System.nanoTime()
+        try {
+            return block()
+        } finally {
+            finalNanos += System.nanoTime() - started
+        }
+    }
+
+    private fun mergeConcurrently(chunks: List<String>, instruction: String,
                                   finalOutputTokens: Int): String {
         val pool = Executors.newFixedThreadPool(parallel) { runnable ->
             Thread(runnable, "X-AI-summary").apply { isDaemon = true }
         }
-        val pending = ArrayDeque<Future<Pair<Int, String>>>()
-        val accumulator = SummaryAccumulator()
-        var submitted = 0
-        var completed = 0
-        var next: String? = first
         try {
-            while (next != null || pending.isNotEmpty()) {
-                while (next != null && pending.size < parallel) {
-                    check()
-                    val value = requireNotNull(next)
-                    val index = ++submitted
-                    progress("正在整理第 $index 个片段")
-                    pending.addLast(pool.submit(Callable {
-                        index to adaptiveCached(value, intermediate, LEAF_OUTPUT_TOKENS)
-                    }))
-                    next = if (chunks.hasNext()) chunks.next() else null
-                }
+            val leafStarted = System.nanoTime()
+            val leaves = summarizeLeaves(chunks, pool)
+            leafNanos += System.nanoTime() - leafStarted
+            val mergeStarted = System.nanoTime()
+            val reduced = reduceForFinal(mergeBatches(leaves, pool), pool)
+            mergeNanos += System.nanoTime() - mergeStarted
+            if (cacheHits.get() > 0) progress("已复用 ${cacheHits.get()} 段已有内容")
+            progress("正在生成最终总结，等待模型返回")
+            finalCharacters = reduced.length
+            return timedFinal { adaptiveCached(reduced, instruction, finalOutputTokens) }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    /** 始终维持并行窗口：任一段返回就补交下一段，慢段不挡住后面的请求，结果按片段顺序返回。 */
+    private fun summarizeLeaves(chunks: List<String>, pool: ExecutorService): List<SummaryNode> {
+        val total = chunks.size
+        val completion = ExecutorCompletionService<SummaryNode>(pool)
+        val pending = ArrayList<Future<SummaryNode>>()
+        val nodes = ArrayList<SummaryNode>(total)
+        var next = 0
+        try {
+            while (next < total && pending.size < parallel) {
                 check()
-                val (index, summary) = try {
-                    pending.removeFirst().get()
-                } catch (error: ExecutionException) {
-                    throw error.cause ?: error
+                val index = next + 1
+                val value = chunks[next]
+                progress("正在整理第 $index/$total 段")
+                pending.add(completion.submit(Callable {
+                    SummaryNode(index, index, adaptiveCached(value, intermediate, LEAF_OUTPUT_TOKENS))
+                }))
+                next++
+            }
+            while (pending.isNotEmpty()) {
+                check()
+                val done = take(completion)
+                pending.remove(done)
+                nodes.add(await(done))
+                progress("已整理 ${nodes.size}/$total 段")
+                if (next < total) {
+                    check()
+                    val index = next + 1
+                    val value = chunks[next]
+                    progress("正在整理第 $index/$total 段")
+                    pending.add(completion.submit(Callable {
+                        SummaryNode(index, index, adaptiveCached(value, intermediate, LEAF_OUTPUT_TOKENS))
+                    }))
+                    next++
                 }
-                check(index == completed + 1) { "总结片段顺序异常" }
-                accumulator.add(SummaryNode(index, index, summary))
-                completed++
-                progress("已整理 $completed 个片段")
             }
         } finally {
             pending.forEach { it.cancel(true) }
-            pool.shutdownNow()
         }
-        val reduced = reduceForFinal(accumulator.finish())
-        if (cacheHits.get() > 0) progress("已复用 ${cacheHits.get()} 个已完成片段")
-        progress("正在生成最终总结，等待模型响应")
-        return adaptiveCached(reduced, instruction, finalOutputTokens)
+        return nodes.sortedBy { it.first }
     }
 
-    private inner class SummaryAccumulator {
-        private val levels = ArrayList<MutableList<SummaryNode>>()
-
-        fun add(node: SummaryNode) = append(node, 0)
-
-        private fun append(node: SummaryNode, level: Int) {
+    /** 固定扇入的并行分层合并，只合并完整分组，结果按起始片段排序。 */
+    private fun mergeBatches(nodes: List<SummaryNode>, pool: ExecutorService): List<SummaryNode> {
+        var current = nodes
+        while (current.size > MERGE_FAN_IN) {
             check()
-            while (levels.size <= level) levels.add(ArrayList())
-            val current = levels[level]
-            current.add(node)
-            if (current.size >= MERGE_FAN_IN) {
-                val group = List(MERGE_FAN_IN) { current.removeAt(0) }
+            val groups = current.chunked(MERGE_FAN_IN).filter { it.size == MERGE_FAN_IN }
+            val futures = groups.withIndex().map { (position, group) ->
+                progress("正在合并第 ${position + 1}/${groups.size} 组")
                 val input = group.joinToString("\n\n") { it.text }
-                progress("正在分层合并第 ${group.first().first}～${group.last().last} 段")
-                val value = adaptiveCached(input, intermediate, MERGE_OUTPUT_TOKENS)
-                append(SummaryNode(group.first().first, group.last().last, value), level + 1)
+                pool.submit(Callable {
+                    SummaryNode(group.first().first, group.last().last,
+                            adaptiveCached(input, intermediate, MERGE_OUTPUT_TOKENS))
+                })
             }
+            val merged = try {
+                futures.map(::await)
+            } catch (error: Throwable) {
+                futures.forEach { it.cancel(true) }
+                throw error
+            }
+            current = (merged + current.drop(futures.size * MERGE_FAN_IN)).sortedBy { it.first }
         }
-
-        fun finish(): List<SummaryNode> = levels.flatten().sortedBy { it.first }
+        return current
     }
 
-    private fun reduceForFinal(nodes: List<SummaryNode>): String {
+    private fun reduceForFinal(nodes: List<SummaryNode>, pool: ExecutorService): String {
         var current = nodes.sortedBy { it.first }.map { it.text }
         var depth = 0
         while (joinedLength(current) > FINAL_INPUT_CHARACTERS) {
             check()
             check(++depth <= MAX_MERGE_DEPTH) { "聊天记录过多，分层汇总仍未收敛；请缩短时间范围或更换模型" }
-            val groups = pack(current, FINAL_INPUT_CHARACTERS)
-            val next = ArrayList<String>(groups.size)
+            val before = joinedLength(current)
+            current = mergeGroups(pack(current, FINAL_INPUT_CHARACTERS), pool)
+            // 模型只重写而没有真正压缩时，继续分层只会重复同样的请求，剩余内容直接交给最终总结。
+            if (joinedLength(current) * 10 > before * 9) break
+        }
+        return "以下片段按时间先后排列：\n\n" + current.joinToString("\n\n")
+    }
+
+    /** 同层分组并行整理，按分组顺序返回。 */
+    private fun mergeGroups(groups: List<List<String>>, pool: ExecutorService): List<String> {
+        val futures = arrayOfNulls<Future<String>>(groups.size)
+        val ready = HashMap<Int, String>()
+        try {
             for ((index, group) in groups.withIndex()) {
                 check()
                 if (group.size == 1 && group.single().length <= FINAL_INPUT_CHARACTERS) {
-                    next.add(group.single())
+                    ready[index] = group.single()
                     continue
                 }
+                progress("正在压缩第 ${index + 1}/${groups.size} 组")
                 val input = group.joinToString("\n\n")
-                progress("正在分层合并第 ${index + 1}/${groups.size} 组")
-                next.add(adaptiveCached(input, intermediate, MERGE_OUTPUT_TOKENS))
+                futures[index] = pool.submit(Callable { adaptiveCached(input, intermediate, MERGE_OUTPUT_TOKENS) })
             }
-            check(next.size < current.size || joinedLength(next) < joinedLength(current)) {
-                "模型未能压缩已整理素材，无法在当前上下文中完成总结；请更换模型或缩短时间范围"
-            }
-            current = next
+            return groups.indices.map { index -> ready[index] ?: await(requireNotNull(futures[index])) }
+        } finally {
+            futures.forEach { it?.cancel(true) }
         }
-        return "以下片段按时间先后排列：\n\n" + current.joinToString("\n\n")
+    }
+
+    private fun take(queue: ExecutorCompletionService<SummaryNode>): Future<SummaryNode> = try {
+        queue.take()
+    } catch (_: InterruptedException) {
+        Thread.currentThread().interrupt()
+        throw CancellationException()
+    }
+
+    private fun <T> await(future: Future<T>): T = try {
+        future.get()
+    } catch (error: ExecutionException) {
+        throw error.cause ?: error
+    } catch (_: InterruptedException) {
+        Thread.currentThread().interrupt()
+        throw CancellationException()
     }
 
     private fun pack(values: List<String>, maxCharacters: Int): List<List<String>> {
@@ -212,10 +277,18 @@ internal class AiSummaryProcessor(
         catch (error: AiContextLimitException) { throw error }
         catch (error: Exception) {
             check()
-            if (error !is java.net.SocketTimeoutException && error.message?.contains("超时") != true) throw error
-            progress("模型响应超时，正在重试当前片段")
+            if (!retryable(error)) throw error
+            progress("本次请求没有返回正文，正在重试")
             request(text, instruction, outputTokens)
         }
+    }
+
+    /** 超时与网关 5xx 值得再试一次；鉴权、额度与上下文类错误直接上抛。 */
+    private fun retryable(error: Exception): Boolean {
+        if (error is java.net.SocketTimeoutException) return true
+        val message = error.message.orEmpty()
+        if (message.contains("超时")) return true
+        return Regex("HTTP 5\\d{2}").containsMatchIn(message)
     }
 
     private fun request(text: String, instruction: String, outputTokens: Int): String {
@@ -266,12 +339,12 @@ internal class AiSummaryProcessor(
     private data class SummaryNode(val first: Int, val last: Int, val text: String)
 
     private companion object {
-        const val DEFAULT_CHUNK_CHARACTERS = 24_000
-        const val FINAL_INPUT_CHARACTERS = 10_000
+        const val DEFAULT_CHUNK_CHARACTERS = 20_000
+        const val FINAL_INPUT_CHARACTERS = 20_000
         const val MERGE_FAN_IN = 4
         const val MAX_MERGE_DEPTH = 16
-        const val LEAF_OUTPUT_TOKENS = 4_096
-        const val MERGE_OUTPUT_TOKENS = 2_048
+        const val LEAF_OUTPUT_TOKENS = 8_192
+        const val MERGE_OUTPUT_TOKENS = 4_096
         const val DEFAULT_FINAL_OUTPUT_TOKENS = 4_096
     }
 }

@@ -17,6 +17,7 @@ import com.x.ai.AiProviderSettings
 import com.x.ui.components.XDialogActions
 import com.x.ui.components.XDialogForm
 import com.x.ui.components.XDialogSingleAction
+import com.x.ui.components.XProgressCard
 import top.yukonga.miuix.kmp.window.WindowDialog
 
 internal enum class AiConnectionKind(val title: String) { MODELS("获取模型"), TEST("测试连接") }
@@ -96,7 +97,7 @@ internal fun AiConnectionDialog(
             }
         }) {
             when {
-                requesting -> AiProgressPanel(if (request.kind == AiConnectionKind.MODELS) "正在读取模型列表" else "正在验证模型生成能力",
+                requesting -> XProgressCard(if (request.kind == AiConnectionKind.MODELS) "正在读取模型列表" else "正在验证模型生成能力",
                         if (request.kind == AiConnectionKind.MODELS) "正在连接已配置的服务。" else "${request.options.model} · ${request.options.format.title}")
                 failure.isNotBlank() -> AiSupportingText(failure)
                 completed -> AiSupportingText("连接成功，当前模型可用。")

@@ -5,6 +5,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PaymentBehaviorTest {
+    @Test fun `收款回调必须仍属于当前账号和有效设置`() {
+        assertTrue(PaymentPolicy.mayComplete("self", 4, "self", 4, true, true))
+        assertFalse(PaymentPolicy.mayComplete("self", 4, "other", 4, true, true))
+        assertFalse(PaymentPolicy.mayComplete("self", 4, "self", 5, true, true))
+        assertFalse(PaymentPolicy.mayComplete("self", 4, "self", 4, false, true))
+        assertFalse(PaymentPolicy.mayComplete("self", 4, "self", 4, true, false))
+    }
+
     @Test fun `仅处理入站应用卡片并兼容带高位标志的支付类型`() {
         assertTrue(PaymentPolicy.incomingCard(49, 0))
         assertTrue(PaymentPolicy.incomingCard(436207665, 0))
@@ -35,6 +43,13 @@ class PaymentBehaviorTest {
         assertEquals(0L, PaymentPolicy.delay("999999999999999999999999"))
         assertEquals(125L, PaymentPolicy.delay("125"))
         assertEquals(60000L, PaymentPolicy.delay("120000"))
+    }
+
+    @Test fun `支付延迟从消息到达计时且零延迟不额外等待`() {
+        assertEquals(75L, PaymentPolicy.remainingDelay(125, 50))
+        assertEquals(0L, PaymentPolicy.remainingDelay(125, 150))
+        assertEquals(0L, PaymentPolicy.remainingDelay(0, 20))
+        assertEquals(125L, PaymentPolicy.remainingDelay(125, -1))
     }
 
     @Test fun `领取凭据不要求拆包阶段才有的retcode`() {

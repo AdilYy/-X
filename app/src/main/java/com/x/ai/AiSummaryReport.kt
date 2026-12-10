@@ -11,7 +11,8 @@ internal data class AiSummaryStats(val messages: Long, val participants: Int, va
     fun sections(): List<AiSummarySection> = buildList {
         add(AiSummarySection("聊天概况", "消息总数 $messages 条 · 活跃发言者 $participants 人 · 活跃 $activeDays 天" +
                 if (unknownSenders > 0) "\n另有 $unknownSenders 条消息未识别发言者" else ""))
-        add(AiSummarySection("消息类型", types().joinToString(" · ") { "${it.first} ${it.second} 条" }))
+        add(AiSummarySection("消息类型", types().filter { it.second > 0 }
+                .joinToString(" · ") { "${it.first} ${it.second} 条" }))
         add(AiSummarySection("发言时段", hours.mapIndexedNotNull { hour, count ->
             if (count == 0L) null else "${hour.toString().padStart(2, '0')}时 $count 条"
         }.joinToString(" · ")))
@@ -22,14 +23,15 @@ internal data class AiSummaryStats(val messages: Long, val participants: Int, va
 }
 internal data class AiSummaryResult(val text: String, val stats: AiSummaryStats? = null)
 internal data class AiSummarySection(val title: String, val body: String)
-internal data class AiSummaryReport(val conversation: String, val range: AiTimeRange?, val style: String,
-                                    val text: String, val stats: AiSummaryStats?) {
+internal data class AiSummaryReport(val conversation: String, val range: AiTimeRange?,
+                                    val text: String, val stats: AiSummaryStats?, val group: Boolean = false) {
     fun document(): AiSummaryDocument {
-        return AiSummaryDocument("$conversation · 聊天总结", listOfNotNull(range?.label(), style.takeIf(String::isNotBlank)).joinToString("\n"),
-                AiSummarySections.parse(text), stats)
+        return AiSummaryDocument("$conversation · 聊天总结", range?.label().orEmpty(),
+                AiSummarySections.parse(text), stats, group)
     }
 }
-internal data class AiSummaryDocument(val title: String, val subtitle: String, val sections: List<AiSummarySection>, val stats: AiSummaryStats? = null) {
+internal data class AiSummaryDocument(val title: String, val subtitle: String, val sections: List<AiSummarySection>,
+                                      val stats: AiSummaryStats? = null, val group: Boolean = false) {
     fun allSections(): List<AiSummarySection> = stats?.sections().orEmpty() + sections
     fun plainText(): String = buildString {
         append(title)
@@ -64,9 +66,14 @@ internal class AiSummaryCollector(private val owner: String, private val talker:
         kinds[kind] = kinds.getOrDefault(kind, 0) + 1
         if (sender.isBlank()) unknown++ else counts[sender] = counts.getOrDefault(sender, 0) + 1
         val shown = if (message.outgoing) "我" else if (sender.isBlank()) "群成员（身份未知）" else display(sender)
+        // 统计已按全类型记账，素材只上传文字与引用：图片、表情、语音、文件、链接、小程序等仅计数，不占上下文。
+        if (kind != AiMessageKind.TEXT && kind != AiMessageKind.QUOTE) return null
         val text = AiMessageContent.readable(message, group).takeIf(String::isNotBlank) ?: return null
         return "[${message.id} · ${AiTimeRange.format(message.at)}] $shown：$text"
     }
+
+    /** 各类型条数，供日志确认哪些内容未上传。 */
+    fun kindCounts(): Map<AiMessageKind, Long> = kinds.toMap()
 
     private fun display(id: String): String = names.getOrPut(id) {
         if (id == owner) "我" else name(id, talker.takeIf { group }).ifBlank { id }
@@ -78,7 +85,7 @@ internal class AiSummaryCollector(private val owner: String, private val talker:
 
 /** 总结原文的分区，保留全部段落。 */
 internal object AiSummarySections {
-    private val heading = Regex("^(?:【([^】]+)】|#{1,6}\\s+(.+?)|\\*\\*([^*]+)\\*\\*[:：]?)(?:\\s*)$")
+    private val heading = Regex("^(?:\\d+\\s*[.、)）]\\s*|[-*·•>]\\s+)?(?:【([^】]+)】|#{1,6}\\s+(.+?)|\\*\\*([^*]+)\\*\\*[:：]?)(?:\\s*)$")
     fun parse(text: String): List<AiSummarySection> {
         val sections = ArrayList<AiSummarySection>()
         var title = "内容概览"

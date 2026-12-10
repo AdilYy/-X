@@ -52,6 +52,7 @@ import top.yukonga.miuix.kmp.icon.symbol.SharedMembers
 import top.yukonga.miuix.kmp.icon.symbol.Show
 import top.yukonga.miuix.kmp.icon.symbol.Smile
 import top.yukonga.miuix.kmp.icon.symbol.Stopwatch
+import top.yukonga.miuix.kmp.icon.symbol.SuperXiaoai
 import top.yukonga.miuix.kmp.icon.symbol.Tags
 import top.yukonga.miuix.kmp.icon.symbol.Tasks
 import top.yukonga.miuix.kmp.icon.symbol.Theme
@@ -64,6 +65,7 @@ import top.yukonga.miuix.kmp.symbol.toImageVector
 internal object XIcons {
     val AddCircle by lazy { MiuixIcons.Symbol.AddCircle.toImageVector() }
     val Ai by lazy { MiuixIcons.Symbol.Ai.toImageVector() }
+    val Assistant by lazy { MiuixIcons.Symbol.SuperXiaoai.toImageVector() }
     val Xposed by lazy { xposedIcon() }
     val ArrowRight by lazy { MiuixIcons.Symbol.Next.toImageVector(weight = SymbolWeights.Light) }
     val Audio by lazy { MiuixIcons.Symbol.Audio.toImageVector() }

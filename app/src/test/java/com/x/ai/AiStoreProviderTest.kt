@@ -79,21 +79,18 @@ class AiStoreProviderTest {
     }
 
     @Test
-    fun `unsupported route is rejected and testing updates verification without changing declaration`() {
+    fun `explicit route does not require capability metadata and verification remains separate`() {
         val context = MemoryContext()
         val store = AiStore(context, TestCipher())
         val model = AiModel("chat", declaredCapabilities = setOf(AiCapability.CHAT))
         store.saveProfile("p", "接口", options("chat"), listOf(model))
 
-        assertThrows(IllegalArgumentException::class.java) {
-            store.saveRoutes(mapOf(AiCapability.TTS to AiModelRoute("p", "chat")))
-        }
+        store.saveRoutes(mapOf(AiCapability.IMAGE_GENERATION to AiModelRoute("p", "chat")))
+        assertEquals("chat", store.resolve(AiCapability.IMAGE_GENERATION).model.id)
         store.markModelTested("p", "chat", setOf(AiCapability.CHAT))
         val saved = store.profiles().single().models.single()
         assertEquals(setOf(AiCapability.CHAT), saved.declaredCapabilities)
         assertEquals(setOf(AiCapability.CHAT), saved.verifiedCapabilities)
-        assertEquals(AiCapabilityStatus.VERIFIED, saved.status(AiCapability.CHAT))
-        assertEquals(AiCapabilityStatus.UNSUPPORTED, saved.status(AiCapability.SUMMARY))
         assertThrows(IllegalArgumentException::class.java) {
             store.markModelTested("p", "chat", setOf(AiCapability.SUMMARY))
         }
@@ -115,7 +112,7 @@ class AiStoreProviderTest {
         assertEquals(kind, store.resolve(AiCapability.CHAT).profile.kind)
         assertEquals(chosen.id, store.resolve(AiCapability.CHAT).model.id)
         assertTrue(AiProviderRouter().supports(kind, AiCapability.CHAT))
-        assertFalse(AiProviderRouter().supports(kind, AiCapability.VISION))
+        assertTrue(AiProviderRouter().supports(kind, AiCapability.IMAGE_GENERATION))
     }
 
     @Test
@@ -136,5 +133,12 @@ class AiStoreProviderTest {
     @Test
     fun `OpenAI兼容服务默认使用 Responses 请求格式`() {
         assertEquals(AiFormat.RESPONSES, AiProviderKind.OPENAI_COMPATIBLE.defaultFormat)
+    }
+
+    @Test fun `保存时填写的模型会加入模型列表`() {
+        val context = MemoryContext()
+        val store = AiStore(context, TestCipher())
+        store.saveProfile("p", "接口", options("manual-model"), emptyList())
+        assertEquals(listOf("manual-model"), store.profiles().single().models.map { it.id })
     }
 }

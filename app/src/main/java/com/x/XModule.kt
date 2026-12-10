@@ -85,8 +85,11 @@ class XModule : XposedModule() {
             Thread.UncaughtExceptionHandler {
 
         override fun uncaughtException(thread: Thread, throwable: Throwable) {
-            runCatching { Log.e(CRASH_TAG, "未捕获异常 ${thread.name}", throwable) }
-            runCatching { XLog.e(TAG, "未捕获异常 ${thread.name}", throwable) }
+            try {
+                Log.e(CRASH_TAG, "未捕获异常 ${thread.name}", throwable)
+                XLog.e(TAG, "未捕获异常 ${thread.name}", throwable)
+            } catch (_: Throwable) {
+            }
             delegate.uncaughtException(thread, throwable)
         }
     }

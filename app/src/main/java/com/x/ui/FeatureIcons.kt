@@ -8,6 +8,7 @@ internal fun FeatureUi.listIcon(): ImageVector = when (id) {
     "message_time", "qq_message_time" -> XIcons.Clock
     "repeat_message", "qq_repeat" -> XIcons.Repeat
     "voice_forward" -> XIcons.Audio
+    "api_message" -> XIcons.Link
     "emoji_save" -> XIcons.Emoji
     "fake_voice_duration" -> XIcons.Stopwatch
     "edit_message" -> XIcons.Edit

@@ -13,7 +13,8 @@ import org.junit.Test
 import java.lang.reflect.Proxy
 
 class HostAiReadTest {
-    data class Row(val id: Long, val at: Long, val outgoing: Boolean = false, val text: String = "文字", val type: Int = 1, val talker: String = "friend")
+    data class Row(val id: Long, val at: Long, val outgoing: Boolean = false, val text: String = "文字", val type: Int = 1,
+                   val talker: String = "friend", val mediaPath: String = "")
     class Message
     class NativeContacts {
         companion object {
@@ -46,7 +47,7 @@ class HostAiReadTest {
             val table = sql.substringAfter("FROM ").substringBefore(" WHERE")
             check(table != broken) { "分表不可读" }
             val textOnly = sql.contains("AND type=1")
-            val replyContent = sql.contains("(type & 65535) IN (1,49)")
+            val replyContent = sql.contains("(type & 65535) IN (1,3,49)")
             val limit = if (sql.contains("LIMIT ")) sql.substringAfterLast("LIMIT ").toInt() else Int.MAX_VALUE
             val ids = if (sql.contains("msgId IN (")) sql.substringAfter("msgId IN (").substringBefore(')').split(',').map { it.toLong() } else null
             val bounded = sql.contains(" AND msgId<=?")
@@ -55,7 +56,7 @@ class HostAiReadTest {
             val replySince = replyContent && sql.contains(" AND createTime>=?")
             val offset = if (replySince) 5 else 4
             val filtered = tables.getValue(table).filter { it.talker == args.first() && (!textOnly || it.type == 1) &&
-                    (!replyContent || it.type and 65535 in listOf(1, 49)) &&
+                    (!replyContent || it.type and 65535 in listOf(1, 3, 49)) &&
                     (!sql.contains("AND isSend=1") || it.outgoing) && (ids == null || it.id in ids) &&
                     (if (replyContent) !replySince || it.at >= args[4].toLong() else !sql.contains("AND createTime>=?") || it.at in args[1].toLong()..args[2].toLong()) &&
                     (!replyPaged || it.at < args[offset].toLong() || it.at == args[offset + 1].toLong() && it.id < args[offset + 2].toLong()) &&
@@ -68,7 +69,7 @@ class HostAiReadTest {
                 else -> compareByDescending<Row> { it.at }.thenByDescending { it.id }
             }
             val rows = filtered.sortedWith(order).take(limit)
-            val values = rows.map { row -> if (sql.startsWith("SELECT msgId,createTime,isSend,content,type")) listOf(row.id, row.at, if (row.outgoing) 1 else 0, row.text, row.type)
+            val values = rows.map { row -> if (sql.startsWith("SELECT msgId,createTime,isSend,content,type")) listOf(row.id, row.at, if (row.outgoing) 1 else 0, row.text, row.type, row.mediaPath)
                 else if (textOnly) listOf(row.id, row.at, if (row.outgoing) 1 else 0, row.text)
                 else if (ids != null) listOf(row.id, row.at, row.type, if (row.outgoing) 1 else 0, row.text)
                 else listOf(row.id, row.at, row.type, if (row.outgoing) 1 else 0) }
@@ -246,6 +247,18 @@ class HostAiReadTest {
         val context = s.api.aiReplyMessages("self", "group@chatroom", AiReplyTarget(10, now + 10_000))
         assertEquals(10L, context.last().id)
         assertFalse(context.any { it.id > 10 })
+    }
+
+    @Test fun `图片上下文保留微信媒体路径且不丢图片后的问题`() {
+        val s = Setup()
+        val now = 1_800_000_000_000L
+        s.db.tables["message"] = listOf(
+                Row(1, now, text = "<msg><img md5=\"0123456789abcdef0123456789abcdef\"/></msg>", type = 3,
+                        mediaPath = "THUMBNAIL_DIRPATH://th_local_image"),
+                Row(2, now + 1000, text = "这张图是什么"))
+        val messages = s.api.aiReplyMessages("self", "friend", AiReplyTarget(2, now + 1000), 10)
+        assertEquals(listOf(1L, 2L), messages.map { it.id })
+        assertEquals("THUMBNAIL_DIRPATH://th_local_image", messages.first().mediaPath)
     }
 
     @Test fun `聊天总结含时间边界和媒体类型且排除其它会话`() {

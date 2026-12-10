@@ -12,7 +12,8 @@ class AiProviderRouterTest {
         var usedOutputBudget: Int? = null
         override fun models(call: AiCall, settings: AiProviderSettings) = listOf(AiModel("chat-model"))
         override fun generate(call: AiCall, settings: AiProviderSettings, model: AiModel, capability: AiCapability,
-                              task: AiTask, input: String, prompt: String, instruction: String, maxOutputTokens: Int?): String {
+                              task: AiTask, input: String, prompt: String, instruction: String, maxOutputTokens: Int?,
+                              images: List<ByteArray>, tools: Boolean): String {
             usedCapability = capability
             usedModel = model.id
             usedOutputBudget = maxOutputTokens
@@ -33,7 +34,7 @@ class AiProviderRouterTest {
         assertEquals(AiCapability.SUMMARY, provider.usedCapability)
         assertEquals("summary-model", provider.usedModel)
         assertEquals(3072, provider.usedOutputBudget)
-        assertFalse(router.supports(provider.kind, AiCapability.TTS))
+        assertFalse(router.supports(provider.kind, AiCapability.IMAGE_GENERATION))
     }
 
     @Test
@@ -48,21 +49,9 @@ class AiProviderRouterTest {
             router.generate(disabled, AiModelRoute("openai", "model"), AiCapability.CHAT, AiCall(), AiTask.REPLY, "question")
         }
         assertThrows(IllegalArgumentException::class.java) {
-            router.generate(disabled, AiModelRoute("openai", "model"), AiCapability.TTS, AiCall(), AiTask.READ, "text")
+            router.generate(disabled, AiModelRoute("openai", "model"), AiCapability.IMAGE_GENERATION, AiCall(), AiTask.READ, "text")
         }
         assertNull(provider.usedModel)
-    }
-
-    @Test
-    fun `model capability declaration and generation test state stay distinct`() {
-        val model = AiModel("text-model")
-        assertEquals(AiCapabilityStatus.DECLARED, model.status(AiCapability.CHAT))
-        assertEquals(AiCapabilityStatus.UNSUPPORTED, model.status(AiCapability.TTS))
-        assertEquals(AiCapabilityStatus.VERIFIED,
-                model.copy(verifiedCapabilities = setOf(AiCapability.CHAT)).status(AiCapability.CHAT))
-        assertEquals(AiCapabilityStatus.UNSUPPORTED,
-                model.copy(declaredCapabilities = setOf(AiCapability.CHAT), verifiedCapabilities = setOf(AiCapability.SUMMARY))
-                        .status(AiCapability.SUMMARY))
     }
 
     @Test
@@ -76,5 +65,13 @@ class AiProviderRouterTest {
                 AiCapability.SUMMARY to AiModelRoute("summary-provider", "summary")),
                 AiRouteSelection.defaultModelChanged(configured, "chat-provider", "new-chat"))
         assertEquals(configured, AiRouteSelection.defaultModelChanged(configured, "unused-provider", "new-model"))
+    }
+
+    @Test fun `changing text default preserves image route in the same provider`() {
+        val routes = mapOf(AiCapability.CHAT to AiModelRoute("p", "chat"),
+                AiCapability.IMAGE_GENERATION to AiModelRoute("p", "image"))
+        val changed = AiRouteSelection.defaultModelChanged(routes, "p", "new-chat")
+        assertEquals("new-chat", changed[AiCapability.CHAT]?.modelId)
+        assertEquals(routes[AiCapability.IMAGE_GENERATION], changed[AiCapability.IMAGE_GENERATION])
     }
 }

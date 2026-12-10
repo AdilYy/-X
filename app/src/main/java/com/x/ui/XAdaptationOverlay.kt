@@ -8,13 +8,10 @@ import android.os.MessageQueue
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -22,10 +19,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.x.core.XLog
 import com.x.diagnostics.AdaptationCheck
@@ -36,11 +31,11 @@ import com.x.ui.components.XDialogActions
 import com.x.ui.components.XDialogForm
 import com.x.ui.components.XDialogHint
 import com.x.ui.components.XDialogSingleAction
+import com.x.ui.components.XProgressCard
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
@@ -596,7 +591,6 @@ object XAdaptationOverlay {
         val latest by rememberUpdatedState(progress)
         val motion = remember(mount) { ParseProgressMotion() }
         var displayed by remember(mount) { mutableFloatStateOf(0f) }
-        val percent by remember(mount) { derivedStateOf { (displayed * 100).toInt() } }
         LaunchedEffect(mount) {
             var previous = withFrameNanos { it }
             while (isActive) {
@@ -632,65 +626,24 @@ object XAdaptationOverlay {
                     DialogActions(activity, mount)
                 }
         ) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                        modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                            text = when (progress.phase) {
-                                ParsePhase.INDEXING -> "正在扫描宿主，完成后自动继续适配。"
-                                ParsePhase.INSTALLING -> "目标已定位，正在安装功能并保存结果。"
-                                ParsePhase.COMPLETE -> if (parsing.value) "正在整理适配结果。" else resultSummary()
-                                else -> "正在检查当前版本，适配在后台进行。"
-                            },
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            minLines = 2
-                    )
-                    LinearProgressIndicator(
-                            progress = { displayed },
-                            modifier = Modifier.fillMaxWidth(),
-                            height = 6.dp
-                    )
-                    Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                                text = phaseText,
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                                text = "$percent%",
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                textAlign = TextAlign.End,
-                                modifier = Modifier.width(56.dp)
-                        )
+            XProgressCard(
+                    stage = phaseText,
+                    description = when (progress.phase) {
+                        ParsePhase.INDEXING -> "正在扫描宿主，完成后自动继续适配。"
+                        ParsePhase.INSTALLING -> "目标已定位，正在安装功能并保存结果。"
+                        ParsePhase.COMPLETE -> if (parsing.value) "正在整理适配结果。" else resultSummary()
+                        else -> "正在检查当前版本，适配在后台进行。"
+                    },
+                    progress = displayed,
+                    smooth = false,
+                    detail = when (progress.phase) {
+                        ParsePhase.RESOLVING -> label.ifBlank { "正在定位功能目标" }
+                        ParsePhase.PREPARING -> "准备适配环境"
+                        ParsePhase.INDEXING -> "建立宿主索引"
+                        ParsePhase.INSTALLING -> "整理功能与适配结果"
+                        ParsePhase.COMPLETE -> if (parsing.value) "正在收尾" else "完整适配记录可在诊断页查看"
                     }
-                    Text(
-                            text = when (progress.phase) {
-                                ParsePhase.RESOLVING -> label.ifBlank { "正在定位功能目标" }
-                                ParsePhase.PREPARING -> "准备适配环境"
-                                ParsePhase.INDEXING -> "建立宿主索引"
-                                ParsePhase.INSTALLING -> "整理功能与适配结果"
-                                ParsePhase.COMPLETE -> if (parsing.value) "正在收尾" else "完整适配记录可在诊断页查看"
-                            },
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            minLines = 1,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
+            )
         }
     }
 

@@ -44,23 +44,7 @@ object QuoteReplay {
             }
             val appMsg = parse(types[0], xml)
                     ?: throw IllegalStateException("引用 XML 解析失败")
-            val talkerIndex = types.indexOfFirst { it.simpleName.endsWith("MsgIdTalker") }
-            if (talkerIndex < 0) throw IllegalStateException("引用发送签名内没有 MsgIdTalker")
-            val reference = msgIdTalker(types[talkerIndex], talker)
-                    ?: throw IllegalStateException("MsgIdTalker 构造失败")
-            val args = arrayOfNulls<Any?>(types.size)
-            args[0] = appMsg
-            for (index in 1 until types.size) {
-                val type = types[index]
-                args[index] = when {
-                    type.simpleName.endsWith("MsgIdTalker") -> reference
-                    type == ByteArray::class.java -> null
-                    type == java.lang.Boolean.TYPE -> false
-                    index == 3 -> talker
-                    index == 6 -> "X_quote_" + System.currentTimeMillis()
-                    else -> ""
-                }
-            }
+            val args = arguments(send, appMsg, talker, "X_quote_" + System.currentTimeMillis())
             val result = send.invoke(null, *args)
             if (result !is Pair<*, *>) {
                 throw IllegalStateException("微信未返回引用发送结果")
@@ -74,8 +58,31 @@ object QuoteReplay {
         }
     }
 
+    /** 按发送方法签名填充参数：会话地址、消息编号与引用对象，供卡片发送复用。 */
+    internal fun arguments(send: java.lang.reflect.Method, appMsg: Any, talker: String, msgId: String): Array<Any?> {
+        val types = send.parameterTypes
+        val talkerIndex = types.indexOfFirst { it.simpleName.endsWith("MsgIdTalker") }
+        if (talkerIndex < 0) throw IllegalStateException("发送签名内没有 MsgIdTalker")
+        val reference = msgIdTalker(types[talkerIndex], talker)
+                ?: throw IllegalStateException("MsgIdTalker 构造失败")
+        val args = arrayOfNulls<Any?>(types.size)
+        args[0] = appMsg
+        for (index in 1 until types.size) {
+            val type = types[index]
+            args[index] = when {
+                type.simpleName.endsWith("MsgIdTalker") -> reference
+                type == ByteArray::class.java -> null
+                type == java.lang.Boolean.TYPE -> false
+                index == 3 -> talker
+                index == 6 -> msgId
+                else -> ""
+            }
+        }
+        return args
+    }
+
     /** 按形状找静态发送入口：返回 Pair、第二个参数是 String、第六个是字节数组、带 MsgIdTalker。 */
-    private fun sender(loader: ClassLoader): java.lang.reflect.Method? {
+    internal fun sender(loader: ClassLoader): java.lang.reflect.Method? {
         val owner = Reflect.classOf(WeChatSymbols.QUOTE_SENDER, loader)
         if (owner == null) {
             XLog.w(TAG, "引用发送类未加载：${WeChatSymbols.QUOTE_SENDER}")
@@ -100,7 +107,7 @@ object QuoteReplay {
     }
 
     /** 找「String → 应用消息」的静态解析入口。 */
-    private fun parse(appMsgClass: Class<*>, xml: String): Any? {
+    internal fun parse(appMsgClass: Class<*>, xml: String): Any? {
         val candidates = appMsgClass.declaredMethods.filter {
             Modifier.isStatic(it.modifiers) &&
                     it.parameterCount == 1 &&
@@ -117,7 +124,7 @@ object QuoteReplay {
     }
 
     /** 找 `MsgIdTalker(long, String)` 构造器。 */
-    private fun msgIdTalker(clazz: Class<*>, talker: String): Any? {
+    internal fun msgIdTalker(clazz: Class<*>, talker: String): Any? {
         val ctor: Constructor<*>? = clazz.declaredConstructors.firstOrNull {
             val types = it.parameterTypes
             types.size == 2 && types[0] == java.lang.Long.TYPE && types[1] == String::class.java

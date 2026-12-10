@@ -29,5 +29,6 @@ internal class AiReplySession(private val clock: () -> Long = System::currentTim
     @Synchronized
     fun accepts(account: String, talker: String, at: Long): Boolean = active(account) && at >= maxOf(since, conversations[talker] ?: 0)
 
-    private fun boundary(): Long = clock() + 1
+    /** 生效边界留五秒宽限，就绪判定稍晚建立时同批到达的消息仍然可以回复。 */
+    private fun boundary(): Long = clock() - 5_000L
 }

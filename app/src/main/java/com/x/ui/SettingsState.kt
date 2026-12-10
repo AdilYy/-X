@@ -536,6 +536,7 @@ internal class SettingsState(
             val health = healthById[spec.id]
             val switchable = !spec.locked && (!spec.requiresHostApis || hostInternalsAllowed)
             val kind = when {
+                spec.id == WeChatFeatures.API_MESSAGE.id -> FeatureKind.API
                 spec.group == "AI" -> FeatureKind.AI
                 spec.configKey == XConfig.KEY_ANTI_REVOKE -> FeatureKind.ANTI_REVOKE
                 spec.configKey == XConfig.KEY_MESSAGE_TIME -> FeatureKind.MESSAGE_TIME

@@ -92,6 +92,24 @@ class XDiagnosticsCounterTest {
     }
 
     @Test
+    fun serviceFailureCountsWithoutTurningTheFeatureIntoError() {
+        val preferences = MemoryPreferences()
+        val id = "counter_service_failure"
+        XDiagnostics.reset(preferences)
+        XDiagnostics.bind(preferences)
+        XDiagnostics.setEnabled(preferences, id, true)
+        XDiagnostics.hit(id)
+        assertTrue(XDiagnostics.awaitCounterWritesForTest())
+        assertEquals(HealthState.TRIGGERED.name, preferences.getString(XDiagnostics.stateKey(id), null))
+
+        XDiagnostics.serviceFailure(id)
+        assertTrue(XDiagnostics.awaitCounterWritesForTest())
+
+        assertEquals(1L, preferences.getLong(XDiagnostics.failuresKey(id), 0L))
+        assertEquals(HealthState.TRIGGERED.name, preferences.getString(XDiagnostics.stateKey(id), null))
+    }
+
+    @Test
     fun aBatchPreservesBothCounterKindsAndTheErrorState() {
         val preferences = MemoryPreferences()
         val id = "counter_mixed_batch"

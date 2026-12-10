@@ -7,6 +7,7 @@ import androidx.compose.ui.unit.Dp
 import com.x.ai.AiConversation
 import com.x.config.XSettings
 import com.x.ai.AiRuntime
+import com.x.core.XToast
 import com.x.feature.wechat.PaymentKind
 import com.x.feature.wechat.PaymentPolicy
 import com.x.feature.wechat.WeChatFeatures
@@ -33,12 +34,12 @@ internal fun PaymentFeatureDetailScreen(tools: ToolsUi, feature: FeatureUi,
     var conversations by remember(owner) { mutableStateOf(emptyList<AiConversation>()) }
     var loaded by remember(owner) { mutableStateOf(false) }
     val totals = rememberPaymentTotals(owner, kind)
-    var notice by remember { mutableStateOf("") }
+
     val dialogs = remember(owner, feature.id) { XUiDialogs() }
     val operation = remember(owner, feature.id) { AiUiOperation() }
     DisposableEffect(owner, kind) {
         val job = AiRuntime.current?.conversations(true) { result ->
-            result.onSuccess { conversations = it; loaded = true }.onFailure { notice = it.message ?: "通讯录读取失败" }
+            result.onSuccess { conversations = it; loaded = true }.onFailure { XToast.show(context, it.message ?: "通讯录读取失败") }
         }
         onDispose { job?.cancel(); operation.cancel() }
     }
@@ -53,7 +54,7 @@ internal fun PaymentFeatureDetailScreen(tools: ToolsUi, feature: FeatureUi,
     }
     XPage(scrollBehavior, topInset = topInset, contentBottomPadding = contentBottomPadding, bottomBar = {
         XBottomBar("保存设置", enabled = !operation.busy && delayValid, onPrimary = {
-            if (owner.isBlank() || owner != SelfAccount.wxid(context)) { notice = "当前登录账号已变化，请重新打开" }
+            if (owner.isBlank() || owner != SelfAccount.wxid(context)) { XToast.show(context, "当前登录账号已变化，请重新打开") }
             else {
                 onUpdateText(kind.mode, mode)
                 onUpdateText(kind.whitelist, whitelist.sorted().joinToString("|"))
@@ -96,7 +97,6 @@ internal fun PaymentFeatureDetailScreen(tools: ToolsUi, feature: FeatureUi,
         group(title = "当前账号累计") {
             PaymentStatistics(totals, red)
         }
-        if (notice.isNotBlank()) group { XTextRow("提示", notice) }
         featureFooter(feature)
     }
     dialogs.Render()

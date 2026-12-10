@@ -44,15 +44,14 @@ internal object AiChatSummaryEntry {
             val view = chain.getThisObject() as? View
             val footer = synchronized(buttons) { buttons[view]?.first?.get() }
             val target = synchronized(names) { names[footer] }
-            val runtime = AiRuntime.current
             val activity = UiSupport.activityOf(view)
-            if (view != null && view.isShown && footer != null && !target.isNullOrBlank() && runtime != null &&
-                    (runtime.enabled(AiTask.SUMMARY) || runtime.enabled(AiTask.REPLY)) &&
+            val available = {
+                AiRuntime.current?.let { it.enabled(AiTask.SUMMARY) || it.enabled(AiTask.REPLY) } == true ||
+                        ApiMediaRuntime.current?.enabled() == true
+            }
+            if (view != null && view.isShown && footer != null && !target.isNullOrBlank() && available() &&
                     AiText.conversation(target) && activity != null) {
-                view.post {
-                    if (view.isAttachedToWindow && (runtime.enabled(AiTask.SUMMARY) || runtime.enabled(AiTask.REPLY)))
-                        AiResultOverlay.showActions(activity, target)
-                }
+                view.post { if (view.isAttachedToWindow && available()) AiResultOverlay.showActions(activity, target) }
                 true
             } else chain.proceed()
         }, "x.ai.chat_plus_long_click")

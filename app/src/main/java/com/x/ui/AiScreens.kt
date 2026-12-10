@@ -11,7 +11,22 @@ import com.x.core.XToast
 import com.x.feature.wechat.WeChatFeatures
 import com.x.host.SelfAccount
 import com.x.ui.components.*
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
+
+/** 会话回复状态的一行文字：阶段、排队条数与更新时间。 */
+internal fun replyStatusText(status: AiReplyStatus): String = buildString {
+    append(status.state.label)
+    if (status.queued > 1) append("（排队 ").append(status.queued).append(" 条）")
+    if (!status.state.active) {
+        append(" · ")
+        append(Instant.ofEpochMilli(status.at).atZone(ZoneId.systemDefault()).format(REPLY_CLOCK))
+    }
+}
+
+private val REPLY_CLOCK = DateTimeFormatter.ofPattern("HH:mm")
 
 internal object AiUiWork {
     private val main = Handler(Looper.getMainLooper())
@@ -23,14 +38,18 @@ internal object AiUiWork {
 @Composable
 internal fun AiHomeScreen(features: List<FeatureUi>, scrollBehavior: ScrollBehavior, topInset: Dp, contentBottomPadding: Dp,
                           onOpen: (FeatureUi) -> Unit, onOpenSettings: () -> Unit, onToggle: (String, Boolean) -> Unit,
-                          active: Boolean = true) {
+                          active: Boolean = true, onOpenApi: () -> Unit = {}) {
     XPage(scrollBehavior, topInset = topInset, contentBottomPadding = contentBottomPadding) {
         item(key = "ai_usage") { AiUsageCards(active) }
-        group(title = "功能") {
-            features.forEach { feature -> FeatureRow(feature, onOpen = onOpen, onToggle = onToggle) }
+        val aiFeatures = features.filter { it.kind == FeatureKind.AI }
+        if (aiFeatures.isNotEmpty()) group(title = "AI") {
+            aiFeatures.forEach { feature -> FeatureRow(feature, onOpen = onOpen, onToggle = onToggle) }
+            XArrowRow("AI 接口", "对话模型的地址、密钥与 User-Agent", icon = XIcons.Settings, onClick = onOpenSettings)
         }
-        group(title = "配置") {
-            XArrowRow("接口配置", "管理多个 API、模型与 User-Agent", icon = XIcons.Settings, onClick = onOpenSettings)
+        group(title = "接口") {
+            val api = features.firstOrNull { it.kind == FeatureKind.API }
+            if (api != null) FeatureRow(api, onOpen = { onOpenApi() }, onToggle = onToggle)
+            else XArrowRow("接口", "地址、参数与密钥，返回内容自动解析", icon = XIcons.Link, onClick = onOpenApi)
         }
     }
 }
@@ -47,12 +66,13 @@ internal fun AiFeatureScreen(
     val reply = feature.id == WeChatFeatures.AI_REPLY.id
     var enabled by remember(owner, feature.id) { mutableStateOf(feature.enabled) }
     var recipients by remember(owner) { mutableStateOf(store.contacts(owner)) }
-    var prompt by remember(owner) { mutableStateOf(store.prompt()) }
+    var prompt by remember(owner, feature.id) { mutableStateOf(if (reply) store.prompt() else store.summaryPrompt()) }
     var contextCount by remember(owner) { mutableStateOf(store.replyContext().toString()) }
+    var apiTools by remember(owner) { mutableStateOf(store.apiTools()) }
     var conversations by remember(owner) { mutableStateOf(emptyList<AiConversation>()) }
     var loaded by remember(owner) { mutableStateOf(false) }
     var status by remember(owner) { mutableStateOf("") }
-    var states by remember(owner) { mutableStateOf(emptyMap<String, AiReplyState>()) }
+    var states by remember(owner) { mutableStateOf(emptyMap<String, AiReplyStatus>()) }
     val dialogs = remember(owner, feature.id) { XUiDialogs() }
     val operation = remember(owner, feature.id) { AiUiOperation() }
     fun load() {
@@ -77,7 +97,8 @@ internal fun AiFeatureScreen(
                 if (reply) {
                     check(loaded || recipients.isEmpty()) { "请先读取回复对象" }
                     store.saveReply(owner, recipients, prompt, contextCount.toInt())
-                }
+                    store.saveApiTools(apiTools)
+                } else store.saveSummaryPrompt(prompt)
                 AiRuntime.cancelAll()
             }) { response ->
                 response.onSuccess { if (enabled != feature.enabled) onToggle(enabled); onBack() }
@@ -103,6 +124,8 @@ internal fun AiFeatureScreen(
                         prompt = text.trim().takeIf { it != AiText.DEFAULT_REPLY_PROMPT }.orEmpty()
                     }
                 })
+                XSwitchRow("调用通用 API", "允许模型调用已勾选“允许 AI 调用”的接口", icon = XIcons.Settings,
+                        checked = apiTools, enabled = enabled && !operation.busy, onCheckedChange = { apiTools = it })
                 XTextFieldRow("上下文条数", icon = XIcons.Messages, value = contextCount, placeholder = "100", enabled = enabled && !operation.busy,
                         keyboardType = KeyboardType.Number,
                         supportingText = { if (it.toIntOrNull()?.let { count -> count > 0 } == true) null else "请输入正整数" },
@@ -116,9 +139,20 @@ internal fun AiFeatureScreen(
             }
             if (states.isNotEmpty()) group(title = "运行状态") {
                 XArrowRow("回复状态", "查看所选会话的处理状态", icon = XIcons.Diagnostics, onClick = {
-                    dialogs.information("回复状态", states.entries.filter { it.key in recipients }.joinToString("\n") {
-                        "${conversations.firstOrNull { row -> row.id == it.key }?.name ?: it.key}：${it.value.label}"
+                    dialogs.information("回复状态", states.entries.filter { it.key in recipients }.sortedByDescending { it.value.at }.joinToString("\n") {
+                        "${conversations.firstOrNull { row -> row.id == it.key }?.name ?: it.key}：${replyStatusText(it.value)}"
                     }.ifBlank { "所选会话正在等待新消息" })
+                })
+            }
+        }
+        if (!reply) {
+            group(title = "总结设置") {
+                XArrowRow("总结要求", prompt.replace('\n', ' ').take(48).ifBlank { "使用默认总结要求" },
+                        icon = XIcons.Notes, enabled = enabled && !operation.busy, onClick = {
+                    dialogs.edit("总结要求", prompt, hint = AiText.DEFAULT_SUMMARY_PROMPT, multiline = true,
+                            description = "留空使用默认要求。保留【核心摘要】等四个段标题，否则该卡片显示「本时段没有这一项」。") { text ->
+                        prompt = text.trim().takeIf { it != AiText.DEFAULT_SUMMARY_PROMPT }.orEmpty()
+                    }
                 })
             }
         }
@@ -127,8 +161,8 @@ internal fun AiFeatureScreen(
         }
         group {
             XHelpContent(when {
-                    reply -> "仅处理当前登录并开启自动回复之后的新文字或群聊真实 @我，重新启动、登录或开启时不会补回停用期间的消息。连续问题按顺序回复，没有人为延迟、冷却或次数额度。\n\n上下文条数可设置，包含可读引用与链接并标明发言者；可清空当前账号全部回复上下文，也可长按聊天“＋”清空本会话，从清空时重新读取，不删除微信聊天。\n\n自定义回复要求控制语言、语气和详细程度。本人手动回复、退出账号、切号或关闭功能会取消未完成任务。设置保存后生效。"
-                      else -> "长按当前聊天“＋”打开聊天总结。\n\n可选最近1小时、6小时、12小时、24小时、7天或自定义时间，支持智能摘要、要点、约定、时间线和详细整理。按真实消息统计类型、小时分布及发言排行，总结文字、引用正文和链接资料；图片、视频与语音只统计数量。\n\n文字与图片在结果内切换，无需再次总结；可复制、保存或发送。每次生成独立读取所选时段，关闭弹窗释放本次结果，微信聊天记录保留。"
+                    reply -> "处理当前登录并开启自动回复之后的新文字、图片、可读引用与链接，群聊仍要求真实 @我。暂不识别收到的语音和视频。连续问题按顺序回复，本人手动回复、切号或关闭功能会取消未完成任务。\n\n联网搜索与网页读取默认可用，由模型按需调用，没有开关。默认不限制工具轮数和回复篇幅。图片生成模型在“AI 接口”的能力路由里配置，通用接口需分别允许 AI 调用。密钥与固定参数留在本地。\n\n接口或媒体失败会报错，不会静默删除图片或工具再重提。通用接口返回的音频仍可转换为微信语音，单条最长60秒；视频与文件可保存在本地。上下文可按账号或会话清空，不删除微信聊天。"
+                      else -> "长按当前聊天“＋”打开聊天总结。\n\n可选今天、最近1小时、24小时、7天或自定义时间，总结内容按「总结要求」生成，留空使用默认要求，可自定义篇幅、组织方式与侧重。按真实消息统计类型、小时分布及发言排行，总结文字、引用正文和链接资料；图片、视频与语音只统计数量。\n\n文字与图片在结果内切换，无需再次总结；可复制、保存或发送。每次生成独立读取所选时段，关闭弹窗释放本次结果，微信聊天记录保留。"
                 }, summary = if (reply) "触发规则与用量" else "长按聊天“＋”快速打开")
         }
         featureFooter(feature)

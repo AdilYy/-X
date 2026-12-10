@@ -29,7 +29,7 @@ import com.x.ui.components.XDialogActions
 import com.x.ui.components.XDialogForm
 import com.x.ui.components.XDialogHint
 import com.x.ui.components.XDialogSingleAction
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import com.x.ui.components.XProgressBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
@@ -289,7 +289,7 @@ object SettingsOverlay {
                                 }
                             }) {
                                 XDialogHint(notice.message)
-                                if (notice.busy) LinearProgressIndicator()
+                                if (notice.busy) XProgressBar(null)
                             }
                         }
                     }
