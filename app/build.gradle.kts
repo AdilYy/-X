@@ -9,7 +9,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-val moduleVersionName = "1.9.0"
+val moduleVersionName = "1.9.1"
 val moduleVersionParts = moduleVersionName.split('.').map(String::toInt)
 require(moduleVersionParts.size == 3 && moduleVersionParts[0] >= 0 &&
         moduleVersionParts.drop(1).all { it in 0..9 }) {
@@ -148,7 +148,7 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.animation:animation")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
-    val miuixVersion = "0.9.5-rc05"
+    val miuixVersion = "0.9.5-rc06"
     listOf("core", "ui", "preference", "squircle", "material", "blur", "icons-symbol", "glass", "nav").forEach { module ->
         implementation("top.yukonga.miuix.kmp:miuix-$module:$miuixVersion")
     }

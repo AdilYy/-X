@@ -1,6 +1,9 @@
 package com.x.ai
 
 import android.content.Context
+import android.content.SharedPreferences
+import com.x.config.XConfig
+import com.x.data.XDataStore
 import kotlinx.serialization.json.*
 import com.x.feature.wechat.ApiMediaService
 import com.x.feature.wechat.FavoriteVoiceFeature
@@ -8,9 +11,13 @@ import com.x.host.SelfAccount
 import java.security.MessageDigest
 
 /** 宿主私有的 AI 配置和按账号保存的联系人选择。 */
-internal class AiStore(context: Context, private val credentials: AiCredentialCipher = AndroidKeyStoreAiCredentialCipher()) : AiRouteRepository {
+internal class AiStore(
+        context: Context,
+        private val credentials: AiCredentialCipher = AndroidKeyStoreAiCredentialCipher(),
+        private val preferences: SharedPreferences = XDataStore.preferences(
+                context.applicationContext, XConfig.AI_DATA_NAMESPACE)
+) : AiRouteRepository {
     private val app = context.applicationContext
-    private val preferences = app.getSharedPreferences("x_ai_private", Context.MODE_PRIVATE)
     private val cacheDirectories = listOf("x-summary-images", "x-summary-send", "x-ai-image", "x-ai-replies",
             ApiMediaService.CACHE_DIRECTORY, FavoriteVoiceFeature.CACHE_DIRECTORY)
 
@@ -144,6 +151,33 @@ internal class AiStore(context: Context, private val credentials: AiCredentialCi
         }.getOrElse { throw IllegalStateException("AI 能力路由无法读取", it) }
     }
 
+    /** 只导出接口地址、密钥与请求参数，模型和能力路由由导入后重新配置。 */
+    fun exportConfig(): JsonObject {
+        val values = profiles().map { summary -> runCatching { profile(summary.id) }.getOrNull() ?: summary }
+        return buildJsonObject {
+            put("activeProfileId", activeProfileId().orEmpty())
+            put("providers", JsonArray(values.map(::encodeTransferProvider)))
+        }
+    }
+
+    fun importConfig(root: JsonObject): Int {
+        val rows = root["providers"] as? JsonArray ?: return 0
+        val profiles = rows.mapIndexed { index, value ->
+            decodeTransferProvider(value as? JsonObject ?: error("第 ${index + 1} 个 AI 接口格式错误"))
+        }
+        require(profiles.size <= 10) { "最多保存 10 个 AI 接口" }
+        require(profiles.map { it.id }.distinct().size == profiles.size) { "AI 接口标识重复" }
+        require(profiles.map { it.name.trim().lowercase() }.distinct().size == profiles.size) { "AI 接口名称重复" }
+        val active = root["activeProfileId"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                .takeIf { id -> profiles.any { it.id == id } } ?: profiles.firstOrNull()?.id.orEmpty()
+        check(preferences.edit().putString("api_profiles", JsonArray(profiles.map(::encodeProvider)).toString())
+                .putString("api_active_profile", active)
+                .putString("capability_routes", encodeRoutes(emptyMap())).commit()) {
+            "AI 接口配置导入失败"
+        }
+        return profiles.size
+    }
+
     fun configuredRoutes(): Map<AiCapability, AiModelRoute> {
         val result = routes().toMutableMap()
         val fallback = activeProfile()
@@ -240,6 +274,31 @@ internal class AiStore(context: Context, private val credentials: AiCredentialCi
         put("format", profile.settings.format.name); put("userAgent", profile.settings.userAgent)
         put("defaultModelId", profile.defaultModelId)
         put("models", JsonArray(profile.models.map(::encodeModel)))
+    }
+
+    private fun encodeTransferProvider(profile: AiProviderProfile): JsonObject = buildJsonObject {
+        put("id", profile.id); put("name", profile.name); put("kind", profile.kind.name)
+        put("address", profile.settings.address); put("key", profile.settings.key)
+        put("format", profile.settings.format.name); put("userAgent", profile.settings.userAgent)
+    }
+
+    private fun decodeTransferProvider(value: JsonObject): AiProviderProfile {
+        val id = value["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        require(id.matches(Regex("[a-zA-Z0-9_-]{1,64}"))) { "AI 接口标识格式错误" }
+        val name = value["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifBlank { "AI 接口" }.take(40)
+        val kind = AiProviderKind.entries.firstOrNull {
+            it.name == value["kind"]?.jsonPrimitive?.contentOrNull
+        } ?: AiProviderKind.OPENAI_COMPATIBLE
+        val format = AiFormat.entries.firstOrNull {
+            it.name == value["format"]?.jsonPrimitive?.contentOrNull
+        } ?: kind.defaultFormat
+        val settings = AiProviderSettings(
+                value["address"]?.jsonPrimitive?.contentOrNull.orEmpty().trim(),
+                value["key"]?.jsonPrimitive?.contentOrNull.orEmpty().trim(),
+                format,
+                value["userAgent"]?.jsonPrimitive?.contentOrNull.orEmpty().trim())
+        settings.request("").validate(requireModel = false)
+        return AiProviderProfile(id, name, kind, settings)
     }
 
     private fun encodeRoutes(routes: Map<AiCapability, AiModelRoute>): String = JsonObject(routes.mapKeys { it.key.name }

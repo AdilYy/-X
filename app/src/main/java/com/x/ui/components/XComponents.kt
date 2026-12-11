@@ -564,9 +564,10 @@ internal fun XChip(
 
 /** 模板变量插入按钮。 */
 @Composable
-internal fun XVariableChip(label: String, onClick: () -> Unit) {
+internal fun XVariableChip(label: String, enabled: Boolean = true, onClick: () -> Unit) {
     Button(
             onClick = onClick,
+            enabled = enabled,
             cornerRadius = 14.dp,
             minWidth = 0.dp,
             minHeight = 28.dp,
@@ -576,7 +577,8 @@ internal fun XVariableChip(label: String, onClick: () -> Unit) {
         Text(
                 text = label,
                 style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSecondaryVariant
+                color = if (enabled) MiuixTheme.colorScheme.onSecondaryVariant
+                else MiuixTheme.colorScheme.disabledOnSecondaryVariant
         )
     }
 }
@@ -589,18 +591,19 @@ internal fun XVariableTextFieldRow(
         value: String,
         variables: List<XTemplateVariable>,
         placeholder: String? = null,
+        enabled: Boolean = true,
         onValueChange: (String) -> Unit
 ) {
     val state = rememberXInputState(value, onValueChange)
-    BasicComponent(title = title, summary = summary,
-            startAction = icon?.let { image -> { XPreferenceIcon(image) } },
+    BasicComponent(title = title, summary = summary, enabled = enabled,
+            startAction = icon?.let { image -> { XPreferenceIcon(image, enabled) } },
             bottomAction = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    XInput(state = state, placeholder = placeholder.orEmpty())
+                    XInput(state = state, placeholder = placeholder.orEmpty(), enabled = enabled)
                     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         variables.forEach { variable ->
-                            XVariableChip(label = variable.label, onClick = {
+                            XVariableChip(label = variable.label, enabled = enabled, onClick = {
                                 val start = state.selection.min.coerceIn(0, state.text.length)
                                 val end = state.selection.max.coerceIn(start, state.text.length)
                                 state.edit { replace(start, end, variable.token); selection = TextRange(start + variable.token.length) }

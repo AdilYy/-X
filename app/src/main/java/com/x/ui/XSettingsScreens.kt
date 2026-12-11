@@ -28,17 +28,22 @@ import top.yukonga.miuix.kmp.basic.ScrollBehavior
 
 internal fun LazyListScope.featureFooter(feature: FeatureUi) {
     group {
-        XInfoRow("运行状态", feature.badge, icon = XIcons.Tasks)
-        if (feature.requiredTargets.isNotEmpty()) {
-            XInfoRow("依赖接口", feature.requiredTargets.joinToString("、"), wrap = true, icon = XIcons.Link)
-        }
-        XInfoRow("命中次数", feature.hits.toString(), icon = XIcons.Statistics)
-        if (feature.lastSeen.isNotEmpty()) {
-            // 与诊断页同口径：这是写盘时间，不是功能最后一次真正触发的时间。
-            XInfoRow("统计更新", feature.lastSeen, wrap = true, icon = XIcons.Clock)
-        }
-        if (feature.failures > 0L) {
-            XInfoRow("失败次数", feature.failures.toString(), icon = XIcons.Warning)
+        var expanded by remember(feature.id) { mutableStateOf(false) }
+        XExpandRow(title = "运行详情", summary = "状态、依赖与命中统计", icon = XIcons.Tasks,
+                expanded = expanded, onClick = { expanded = !expanded })
+        if (expanded) {
+            XInfoRow("运行状态", feature.badge, icon = XIcons.Tasks)
+            if (feature.requiredTargets.isNotEmpty()) {
+                XInfoRow("依赖接口", feature.requiredTargets.joinToString("、"), wrap = true, icon = XIcons.Link)
+            }
+            XInfoRow("命中次数", feature.hits.toString(), icon = XIcons.Statistics)
+            if (feature.lastSeen.isNotEmpty()) {
+                // 与诊断页同口径：这是写盘时间，不是功能最后一次真正触发的时间。
+                XInfoRow("统计更新", feature.lastSeen, wrap = true, icon = XIcons.Clock)
+            }
+            if (feature.failures > 0L) {
+                XInfoRow("失败次数", feature.failures.toString(), icon = XIcons.Warning)
+            }
         }
     }
 }
@@ -103,9 +108,11 @@ internal fun SettingsScreen(
         contentBottomPadding: Dp,
         onOpenRoute: (String) -> Unit
 ) {
+    val context = LocalContext.current
     val confirmation = remember { DataActionConfirmationState() }
     var contentSamples by remember { mutableStateOf(XLog.contentSamplesEnabled) }
     val idle = data.operation.isEmpty()
+    val qq = data.qq
     XPage(
             scrollBehavior,
             topInset = topInset,
@@ -131,13 +138,13 @@ internal fun SettingsScreen(
         group(title = "数据管理") {
             XArrowRow(
                     title = "导出配置",
-                    summary = "导出模块设置为 JSON",
+                    summary = if (qq) "导出模块设置" else "模块设置与接口服务、参数，包含密钥",
                     icon = XIcons.Forward, enabled = idle,
                     onClick = dataActions.export
             )
             XArrowRow(
                     title = "导入配置",
-                    summary = "从 JSON 备份恢复模块设置",
+                    summary = if (qq) "从备份恢复模块设置" else "覆盖模块设置与接口配置，包含密钥",
                     icon = XIcons.Import, enabled = idle,
                     onClick = { confirmation.open(ClearTarget.IMPORT) }
             )
@@ -184,6 +191,12 @@ internal fun SettingsScreen(
                     summary = "v${changelogEntries.first().version} · 功能与改进记录",
                     icon = XIcons.Notes,
                     onClick = { onOpenRoute(ROUTE_CHANGELOG) }
+            )
+            XArrowRow(
+                    title = "项目地址",
+                    summary = "https://github.com/Wliky/X",
+                    icon = XIcons.Link,
+                    onClick = { openRepository(context, "https://github.com/Wliky/X") }
             )
         }
     }

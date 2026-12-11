@@ -162,7 +162,7 @@ private fun OpenSourceProjectCard(project: OpenSourceProject, context: Context) 
     }
 }
 
-private fun openRepository(context: Context, url: String) {
+internal fun openRepository(context: Context, url: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
             .onFailure { XToast.show(context, "无法打开项目仓库") }
 }

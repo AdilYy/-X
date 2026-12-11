@@ -2,6 +2,7 @@ package com.x.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,7 +21,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -28,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.x.ai.AiStore
 import com.x.ai.AiUsageDay
 import com.x.ai.AiUsageStore
 import com.x.ai.AiUsageTotals
@@ -39,25 +44,31 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.TimeZone
 
-/** AI 页顶部的用量总览卡片，点击展开完整明细。 */
+/** AI 页顶部的用量总览卡片，点击空白处展开完整明细，点击柱子查看当天明细。 */
 @Composable
 internal fun AiUsageCards(active: Boolean) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val usage = remember(context) { AiUsageStore(context) }
-    var snapshot by remember(context) { mutableStateOf<AiUsageTotals?>(null) }
-    var daily by remember(context) { mutableStateOf<List<AiUsageDay>>(emptyList()) }
+    val ai = remember(context) { AiStore(context) }
+    var snapshot by remember(context) { mutableStateOf<AiUsageSnapshot?>(null) }
+    var selectedDay by remember { mutableStateOf<AiUsageDay?>(null) }
     var error by remember { mutableStateOf(false) }
     var showDetails by remember { mutableStateOf(false) }
     val operation = remember { AiUiOperation() }
     fun refresh() {
-        operation.run("正在读取 AI 用量", block = { usage.snapshot() }) { response ->
-            response.onSuccess { snapshot = it; error = false }.onFailure { error = true }
+        operation.run("正在读取 AI 用量", block = {
+            AiUsageSnapshot(usage.snapshot(), usage.daily(), ai.profiles().isNotEmpty())
+        }) { response ->
+            response.onSuccess {
+                snapshot = it
+                error = false
+            }.onFailure { error = true }
         }
-        daily = usage.daily()
     }
     DisposableEffect(lifecycle, usage, active) {
         val stop = if (active) usage.observe(::refresh) else ({})
@@ -66,12 +77,24 @@ internal fun AiUsageCards(active: Boolean) {
         if (active) refresh()
         onDispose { stop(); lifecycle.removeObserver(observer); operation.cancel() }
     }
-    val counts = snapshot
+    val loaded = snapshot
+    val configured = loaded?.configured ?: true
+    val counts = when {
+        loaded == null -> if (error) null else AiUsageTotals()
+        !configured -> AiUsageTotals()
+        else -> loaded.totals.zeroWhenEmpty()
+    }
     val pending = if (error) "读取失败" else "读取中…"
-    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp), insideMargin = PaddingValues(12.dp),
-            onClick = { showDetails = true }) {
+    val visibleDaily = loaded?.daily.orEmpty().map {
+        if (configured) it else AiUsageDay(it.day, 0, 0, 0, 0, 0, 0)
+    }
+    val todayUsage = remember(visibleDaily) { visibleDaily.firstOrNull { it.day == todayIndex() } }
+    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+            .pointerInput(Unit) { detectTapGestures { showDetails = true } },
+            insideMargin = PaddingValues(12.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
                 Text("AI 用量", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium,
                         maxLines = 1, modifier = Modifier.weight(1f))
                 Icon(XIcons.ArrowRight, null, Modifier.size(12.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantActions)
@@ -84,9 +107,10 @@ internal fun AiUsageCards(active: Boolean) {
                     Text(counts?.total?.let(::tokens) ?: pending, style = MiuixTheme.textStyles.title1,
                             fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    AiUsageBars(daily, Modifier.fillMaxWidth().height(28.dp))
-                    AiUsageWeekdays(daily)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    AiUsageBars(visibleDaily, onSelect = { selectedDay = it },
+                            modifier = Modifier.fillMaxWidth().height(28.dp))
+                    AiUsageAxis()
                 }
             }
             val extra: Pair<String, Long>? = when {
@@ -109,9 +133,9 @@ internal fun AiUsageCards(active: Boolean) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 AiMetric("平均每次", counts?.let(::averageTokens) ?: "—", Modifier.weight(1f))
                 MetricDivider()
-                AiMetric("今日", tokens(daily.lastOrNull()?.tokens ?: 0L), Modifier.weight(1f))
+                AiMetric("今日", compactTokens(todayUsage?.tokens ?: 0L), Modifier.weight(1f))
                 MetricDivider()
-                AiMetric("日均", tokens(dailyAverage(daily)), Modifier.weight(1f))
+                AiMetric("日均", compactTokens(dailyAverage(visibleDaily)), Modifier.weight(1f))
             }
         }
     }
@@ -138,7 +162,41 @@ internal fun AiUsageCards(active: Boolean) {
             XDialogSingleAction("完成", onClick = { showDetails = false })
         }
     }
+    selectedDay?.let { day ->
+        WindowDialog(show = true, title = dayTitle(day.day), onDismissRequest = { selectedDay = null }) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (day.tokens <= 0L && day.requests <= 0L) {
+                    XTextRow("当天没有用量记录")
+                } else {
+                    AiUsageGrid(listOf(
+                            "总 Token" to tokens(day.tokens),
+                            "请求次数" to "${day.requests} 次",
+                            "输入" to tokens(day.input),
+                            "输出" to tokens(day.output),
+                            "缓存命中" to tokens(day.cached),
+                            "推理" to tokens(day.reasoning)))
+                    Text("缓存命中与推理分别包含在输入或输出里，不重复相加。",
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                }
+                XDialogSingleAction("完成", onClick = { selectedDay = null })
+            }
+        }
+    }
 }
+
+/** 用量快照与最近七天数据一起读取，避免主线程重复查询。 */
+private data class AiUsageSnapshot(
+        val totals: AiUsageTotals,
+        val daily: List<AiUsageDay>,
+        val configured: Boolean
+)
+
+/** 尚未产生任何请求时，把未上报的计数显示为 0。 */
+private fun AiUsageTotals.zeroWhenEmpty(): AiUsageTotals =
+        if (requests == 0L && reported == 0L && unreported == 0L) {
+            copy(input = 0, output = 0, total = 0, cached = 0, reasoning = 0)
+        } else this
 
 /** 明细弹窗里的两列键值对，标签靠左、数值靠右，两端与弹窗内容边界对齐。 */
 @Composable
@@ -203,25 +261,35 @@ private fun AiUsageBar(title: String, value: Long?, share: Float, color: Color, 
                 drawRoundRect(color, size = Size(filled, size.height), cornerRadius = radius)
             }
         }
-        Text(value?.let(::tokens) ?: "—", style = MiuixTheme.textStyles.footnote1,
+        Text(value?.let(::compactTokens) ?: "—", style = MiuixTheme.textStyles.footnote1,
                 fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.End, modifier = Modifier.width(56.dp))
     }
 }
 
-/** 近七天 Token 柱形，按周一至周日排列，柱高为当天占峰值的比例，今天那一列用主色，无数据的日期留一道矮底。 */
+/** Token 柱形，按周一至周日固定七列，柱高为当天占峰值的比例，今天那一列用主色，点击有记录的柱子查看当天明细。 */
 @Composable
-private fun AiUsageBars(days: List<AiUsageDay>, modifier: Modifier = Modifier) {
+private fun AiUsageBars(days: List<AiUsageDay>, onSelect: (AiUsageDay) -> Unit, modifier: Modifier = Modifier) {
     val accent = MiuixTheme.colorScheme.primary
     val idle = MiuixTheme.colorScheme.onSurfaceVariantActions.copy(alpha = .2f)
-    val values = remember(days) { sevenDays(days).map { it?.tokens ?: 0L } }
-    val today = remember(days) { todayColumn(days) }
-    Canvas(modifier) {
-        val maximum = (values.maxOrNull() ?: 0L).coerceAtLeast(1L)
-        val slot = size.width / values.size
+    val columns = remember(days) { sevenDays(days) }
+    val today = todayColumn()
+    val select = rememberUpdatedState(onSelect)
+    Canvas(modifier.semantics { contentDescription = "AI 用量趋势，点击柱子查看当天明细" }
+            .pointerInput(columns) {
+                detectTapGestures { offset ->
+                    if (size.width <= 0) return@detectTapGestures
+                    val index = (offset.x / size.width * WEEKDAYS.length).toInt()
+                            .coerceIn(0, WEEKDAYS.lastIndex)
+                    columns[index]?.let { select.value(it) }
+                }
+            }) {
+        val maximum = (columns.maxOfOrNull { it?.tokens ?: 0L } ?: 0L).coerceAtLeast(1L)
+        val slot = size.width / WEEKDAYS.length
         val bar = minOf(slot * .42f, 14.dp.toPx())
         val floor = 3.dp.toPx()
-        values.forEachIndexed { index, value ->
+        columns.forEachIndexed { index, day ->
+            val value = day?.tokens ?: 0L
             val height = if (value <= 0L) floor
             else (size.height * (value.toFloat() / maximum)).coerceIn(floor, size.height)
             val color = if (index == today) accent else idle
@@ -231,14 +299,14 @@ private fun AiUsageBars(days: List<AiUsageDay>, modifier: Modifier = Modifier) {
     }
 }
 
-/** 柱形图下方的一周单字，按周一至周日排列，今天那一格写作「今」并用主色。 */
+/** 柱形图下方的一周单字，按周一至周日固定排列，今天那一格写作「今」并用主色。 */
 @Composable
-private fun AiUsageWeekdays(days: List<AiUsageDay>) {
-    val today = remember(days) { todayColumn(days) }
+private fun AiUsageAxis() {
+    val today = todayColumn()
     Row(Modifier.fillMaxWidth()) {
-        repeat(WEEKDAYS.length) { index ->
-            Text(if (index == today) "今" else WEEKDAYS[index].toString(),
-                    style = MiuixTheme.textStyles.footnote2, maxLines = 1, textAlign = TextAlign.Center,
+        WEEKDAYS.forEachIndexed { index, label ->
+            Text(if (index == today) "今" else label.toString(), style = MiuixTheme.textStyles.footnote2,
+                    maxLines = 1, textAlign = TextAlign.Center,
                     color = if (index == today) MiuixTheme.colorScheme.primary
                     else MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.weight(1f))
@@ -246,27 +314,31 @@ private fun AiUsageWeekdays(days: List<AiUsageDay>) {
     }
 }
 
-private const val WEEKDAYS = "一二三四五六日"
+/** 用量日期标题。 */
+private fun dayTitle(day: Long): String =
+        LocalDate.ofEpochDay(day).format(DateTimeFormatter.ofPattern("M月d日", Locale.CHINA))
 
-/** 最近七天的用量，按周一至周日排列；没有记录的日子为 null。 */
+/** 最近七天的用量，按周一至周日固定排列；没有记录的日子为 null。 */
 private fun sevenDays(days: List<AiUsageDay>): List<AiUsageDay?> {
-    val today = days.lastOrNull()?.day ?: todayIndex()
-    val column = todayColumn(days)
+    val today = todayIndex()
+    val column = todayColumn()
     val byDay = days.associateBy { it.day }
-    return List(7) { index -> byDay[today - ((column - index + 7) % 7).toLong()] }
+    return List(WEEKDAYS.length) { index ->
+        byDay[today - ((column - index + WEEKDAYS.length) % WEEKDAYS.length).toLong()]
+    }
 }
 
 /** 今天在周一至周日七列中的下标。 */
-private fun todayColumn(days: List<AiUsageDay>): Int {
-    val today = days.lastOrNull()?.day ?: todayIndex()
-    return LocalDate.ofEpochDay(today).dayOfWeek.value - 1
-}
+private fun todayColumn(): Int = LocalDate.ofEpochDay(todayIndex()).dayOfWeek.value - 1
 
-/** 今天在用量统计里的日序号，与存储算法一致。 */
+/** 今天在用量账本里的日序号。 */
 private fun todayIndex(): Long {
     val now = System.currentTimeMillis()
     return (now + TimeZone.getDefault().getOffset(now)) / 86_400_000L
 }
+
+/** 周一到周日的单字。 */
+private const val WEEKDAYS = "一二三四五六日"
 
 /** 数值占总量的比例，缺值按 0 计。 */
 private fun ratio(value: Long?, total: Long?): Float {
@@ -276,7 +348,7 @@ private fun ratio(value: Long?, total: Long?): Float {
     return (part.toFloat() / all).coerceIn(0f, 1f)
 }
 
-/** 近七天平均每天的 Token。 */
+/** 当前区间平均每天的 Token。 */
 private fun dailyAverage(days: List<AiUsageDay>): Long {
     if (days.isEmpty()) return 0L
     return days.sumOf { it.tokens } / days.size
@@ -284,8 +356,8 @@ private fun dailyAverage(days: List<AiUsageDay>): Long {
 
 /** 每次请求的平均 Token。 */
 private fun averageTokens(totals: AiUsageTotals): String {
+    if (totals.requests <= 0L) return "0"
     val total = totals.total ?: return "—"
-    if (totals.requests <= 0) return "—"
     return compactTokens(total / totals.requests)
 }
 

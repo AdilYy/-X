@@ -102,6 +102,7 @@ internal fun MomentsBottomDetailScreen(
                     value = textFormat,
                     variables = momentsDetailVariables,
                     placeholder = XSettings.DEFAULT_MOMENTS_DETAIL_TEXT_FORMAT,
+                    enabled = available && enabled,
                     onValueChange = { textFormat = it }
             )
             XTextFieldRow(
@@ -110,6 +111,7 @@ internal fun MomentsBottomDetailScreen(
                     summary = "例如 yyyy-MM-dd HH:mm",
                     value = timeFormat,
                     placeholder = XSettings.DEFAULT_MOMENTS_DETAIL_TIME_FORMAT,
+                    enabled = available && enabled,
                     onValueChange = { timeFormat = it }
             )
             XTextFieldRow(
@@ -118,6 +120,7 @@ internal fun MomentsBottomDetailScreen(
                     summary = "删除、隐藏或超出可见范围的动态统一显示这段字",
                     value = deletedMark,
                     placeholder = XSettings.DEFAULT_MOMENTS_DETAIL_DELETED_MARK,
+                    enabled = available && enabled,
                     onValueChange = { deletedMark = it }
             )
         }

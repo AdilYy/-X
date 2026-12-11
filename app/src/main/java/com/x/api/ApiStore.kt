@@ -1,16 +1,27 @@
 package com.x.api
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.x.ai.AiCredentialCipher
 import com.x.ai.AndroidKeyStoreAiCredentialCipher
+import com.x.config.XConfig
+import com.x.data.XDataStore
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 /** 通用接口及敏感参数的私有存储。 */
-internal class ApiStore(context: Context, private val cipher: AiCredentialCipher = AndroidKeyStoreAiCredentialCipher()) {
-    private val preferences = context.applicationContext.getSharedPreferences("x_api_private", Context.MODE_PRIVATE)
+internal class ApiStore(
+        context: Context,
+        private val cipher: AiCredentialCipher = AndroidKeyStoreAiCredentialCipher(),
+        private val preferences: SharedPreferences = XDataStore.preferences(
+                context.applicationContext, XConfig.AI_DATA_NAMESPACE)
+) {
     fun snapshot(): String = preferences.getString("profiles", "[]").orEmpty()
     /** 逐条解析，单条配置无法识别时只丢这一条，不影响其余接口。 */
     fun profiles(): List<ApiProfile> {
@@ -42,6 +53,28 @@ internal class ApiStore(context: Context, private val cipher: AiCredentialCipher
         if (next == rows) return
         write(next); normalizeDefault(next)
     }
+    fun exportConfig(): JsonObject = buildJsonObject {
+        put("defaultProfileId", defaultId())
+        put("profiles", Json.parseToJsonElement(ApiJson.format.encodeToString(profiles())))
+    }
+    @Synchronized fun importConfig(root: JsonObject): Int {
+        val array = root["profiles"] as? JsonArray ?: return 0
+        val rows = array.map { element ->
+            runCatching { ApiJson.format.decodeFromJsonElement<ApiProfile>(element) }
+                    .getOrElse { throw IllegalArgumentException("通用接口配置格式错误", it) }
+        }
+        require(rows.size <= 30) { "最多保存 30 个接口" }
+        require(rows.map { it.id }.distinct().size == rows.size) { "接口标识重复" }
+        require(rows.map { it.name.trim().lowercase() }.distinct().size == rows.size) { "接口名称重复" }
+        rows.forEach { it.validate() }
+        val usable = rows.filter { it.enabled }.map { it.id }
+        val selected = root["defaultProfileId"]?.jsonPrimitive?.content.orEmpty().takeIf { it in usable }
+                ?: usable.firstOrNull().orEmpty()
+        val encrypted = rows.map(::encrypt)
+        check(preferences.edit().putString("profiles", ApiJson.format.encodeToString(encrypted))
+                .putString(DEFAULT_KEY, selected).commit()) { "接口配置导入失败" }
+        return rows.size
+    }
     @Synchronized fun save(profile: ApiProfile) {
         profile.validate()
         val rows = profiles()
@@ -65,10 +98,12 @@ internal class ApiStore(context: Context, private val cipher: AiCredentialCipher
         check(preferences.edit().putString(DEFAULT_KEY, usable.firstOrNull().orEmpty()).commit()) { "默认接口保存失败" }
     }
     private fun write(rows: List<ApiProfile>) {
-        val encrypted = rows.map { row -> row.copy(parameters = row.parameters.map { field ->
-            if (field.secret && field.value.isNotEmpty()) field.copy(value = cipher.encrypt(field.value)) else field
-        }) }
-        check(preferences.edit().putString("profiles", ApiJson.format.encodeToString(encrypted)).commit()) { "接口配置保存失败" }
+        check(preferences.edit().putString("profiles", ApiJson.format.encodeToString(rows.map(::encrypt))).commit()) {
+            "接口配置保存失败"
+        }
     }
+    private fun encrypt(row: ApiProfile): ApiProfile = row.copy(parameters = row.parameters.map { field ->
+        if (field.secret && field.value.isNotEmpty()) field.copy(value = cipher.encrypt(field.value)) else field
+    })
     private companion object { const val DEFAULT_KEY = "default_profile" }
 }

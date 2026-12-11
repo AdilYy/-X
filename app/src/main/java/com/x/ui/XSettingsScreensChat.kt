@@ -155,6 +155,7 @@ internal fun AntiRevokeDetailScreen(
                     value = noticeText,
                     variables = antiRevokeVariables,
                     placeholder = XSettings.DEFAULT_ANTI_REVOKE_NOTICE_TEXT,
+                    enabled = available && antiRevoke && noticeEnabled,
                     onValueChange = { noticeText = it }
             )
             XTextFieldRow(
@@ -163,6 +164,7 @@ internal fun AntiRevokeDetailScreen(
                     summary = "供发送时间与撤回时间两个变量使用",
                     value = timeFormat,
                     placeholder = XSettings.DEFAULT_ANTI_REVOKE_TIME_FORMAT,
+                    enabled = available && antiRevoke && noticeEnabled,
                     onValueChange = { timeFormat = it }
             )
         }
@@ -246,6 +248,7 @@ internal fun MessageTimeDetailScreen(
                     summary = "例如 HH:mm:ss",
                     value = pattern,
                     placeholder = XSettings.DEFAULT_MESSAGE_TIME_PATTERN,
+                    enabled = available && enabled,
                     onValueChange = { pattern = it }
             )
         }
@@ -256,6 +259,7 @@ internal fun MessageTimeDetailScreen(
                     summary = "使用 #RRGGBB 或 #AARRGGBB 格式",
                     value = textColor,
                     placeholder = XSettings.DEFAULT_MESSAGE_TIME_TEXT_COLOR,
+                    enabled = available && enabled,
                     onValueChange = { textColor = it }
             )
             XTextFieldRow(
@@ -264,6 +268,7 @@ internal fun MessageTimeDetailScreen(
                     summary = "使用 #RRGGBB 或 #AARRGGBB 格式",
                     value = textColorDark,
                     placeholder = XSettings.DEFAULT_MESSAGE_TIME_TEXT_COLOR_DARK,
+                    enabled = available && enabled,
                     onValueChange = { textColorDark = it }
             )
         }
@@ -276,6 +281,7 @@ internal fun MessageTimeDetailScreen(
                     keyboardType = KeyboardType.Decimal,
                     value = textSize,
                     placeholder = XSettings.DEFAULT_MESSAGE_TIME_TEXT_SIZE.toInt().toString(),
+                    enabled = available && enabled,
                     onValueChange = { textSize = it }
             )
             XTextFieldRow(
@@ -286,6 +292,7 @@ internal fun MessageTimeDetailScreen(
                     keyboardType = KeyboardType.Decimal,
                     value = marginH,
                     placeholder = XSettings.DEFAULT_MESSAGE_TIME_MARGIN_H.toInt().toString(),
+                    enabled = available && enabled,
                     onValueChange = { marginH = it }
             )
             XTextFieldRow(
@@ -296,6 +303,7 @@ internal fun MessageTimeDetailScreen(
                     keyboardType = KeyboardType.Decimal,
                     value = marginV,
                     placeholder = XSettings.DEFAULT_MESSAGE_TIME_MARGIN_V.toInt().toString(),
+                    enabled = available && enabled,
                     onValueChange = { marginV = it }
             )
         }

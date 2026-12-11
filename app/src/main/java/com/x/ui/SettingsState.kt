@@ -15,6 +15,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.x.BuildConfig
+import com.x.ai.AiStore
+import com.x.api.ApiStore
 import com.x.compat.CompatibilityResolver
 import com.x.compat.HostAdapter
 import com.x.config.XConfig
@@ -36,6 +38,7 @@ import com.x.feature.wechat.REAL_NAME_NAMESPACE
 import com.x.feature.wechat.SnsFakeCommentFeature
 import com.x.feature.wechat.SnsFakeLikeFeature
 import com.x.host.HostVersion
+import kotlinx.serialization.json.JsonArray
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -282,7 +285,7 @@ internal class SettingsState(
         loadingData = true
         val context = activity.applicationContext
         Thread {
-            val qq = hostId == FeatureRegistry.QQ
+            val qq = FeatureRegistry.isQq(hostId)
             val cacheBytes = readDataMetric { DexCacheAdmin.sizeBytes(context, hostId) }
             val snapshot = DataUi(
                     hostId = hostId,
@@ -326,7 +329,9 @@ internal class SettingsState(
             clearFailedBackups = { clearFailedBackups() },
             clearDexCache = { clearDexCache() },
             clearAiCache = { runClean("清除 AI 缓存") {
-                val removed = com.x.ai.AiStore(activity.applicationContext).clearCache()
+                val context = activity.applicationContext
+                val removed = com.x.ai.AiStore(context).clearCache()
+                com.x.ai.AiUsageStore(context).clear()
                 "已清除 ${formatSize(removed)} AI 缓存"
             } },
             recheckAdaptation = { force -> recheckAdaptation(force) },
@@ -657,11 +662,20 @@ internal class SettingsState(
 
     private fun exportTo(uri: Uri) {
         runClean("导出配置") {
+            // QQ 宿主没有开放智能与通用接口，备份里也不带这两段。
+            val ai = if (data.qq) null else AiStore(activity).exportConfig()
+            val api = if (data.qq) null else ApiStore(activity).exportConfig()
+            val aiCount = (ai?.get("providers") as? JsonArray)?.size ?: 0
+            val apiCount = (api?.get("profiles") as? JsonArray)?.size ?: 0
             val count = XConfigTransfer.export(
-                    activity.contentResolver, preferences, uri,
-                    hostId
+                    activity.contentResolver, preferences, uri, hostId,
+                    ai.takeIf { aiCount > 0 }, api.takeIf { apiCount > 0 }
             )
-            "已导出${count}项配置"
+            buildString {
+                append("已导出${count}项模块设置")
+                if (aiCount > 0) append("、${aiCount}个 AI 接口")
+                if (apiCount > 0) append("、${apiCount}个通用接口")
+            }
         }
     }
 
@@ -699,8 +713,20 @@ internal class SettingsState(
             }
         }) {
             before = preferences.all
-            val count = XConfigTransfer.importFrom(activity.contentResolver, preferences, uri, hostId)
-            if (count > 0) "已导入 $count 项配置" else "未导入任何配置"
+            var aiCount = 0
+            var apiCount = 0
+            val count = XConfigTransfer.importFrom(activity.contentResolver, preferences, uri, hostId) { ai, api ->
+                if (!data.qq) {
+                    ai?.let { aiCount = AiStore(activity).importConfig(it) }
+                    api?.let { apiCount = ApiStore(activity).importConfig(it) }
+                }
+            }
+            if (count == 0 && aiCount == 0 && apiCount == 0) "未导入任何配置"
+            else buildString {
+                append("已导入${count}项模块设置")
+                if (aiCount > 0) append("、${aiCount}个 AI 接口")
+                if (apiCount > 0) append("、${apiCount}个通用接口")
+            }
         }
     }
 

@@ -34,6 +34,7 @@ internal fun FakeLocationDetailScreen(
     var appletEnabled by rememberSaveable { mutableStateOf(tools.appletEnabled) }
     var latitude by rememberSaveable(tools.latitude) { mutableStateOf(tools.latitude) }
     var longitude by rememberSaveable(tools.longitude) { mutableStateOf(tools.longitude) }
+    val controlsEnabled = feature.switchEnabled && enabled
 
     XPage(
             scrollBehavior,
@@ -91,6 +92,7 @@ internal fun FakeLocationDetailScreen(
                     icon = XIcons.Location,
                     summary = tools.locationName.ifBlank { "打开宿主自带的地图选点，选完自动填入坐标" },
                     value = if (tools.locationName.isBlank()) "未选择" else null,
+                    enabled = controlsEnabled,
                     onClick = onPickLocation
             )
         }
@@ -102,6 +104,7 @@ internal fun FakeLocationDetailScreen(
                     keyboardType = KeyboardType.Decimal,
                     value = latitude,
                     placeholder = "留空表示不修改",
+                    enabled = controlsEnabled,
                     onValueChange = { latitude = it }
             )
             XTextFieldRow(
@@ -111,6 +114,7 @@ internal fun FakeLocationDetailScreen(
                     keyboardType = KeyboardType.Decimal,
                     value = longitude,
                     placeholder = "留空表示不修改",
+                    enabled = controlsEnabled,
                     onValueChange = { longitude = it }
             )
         }
@@ -278,6 +282,7 @@ internal fun FakeBalanceDetailScreen(
                     keyboardType = KeyboardType.Decimal,
                     value = amount,
                     placeholder = "0.00",
+                    enabled = available && enabled,
                     onValueChange = { amount = it }
             )
             XDropdownRow(
@@ -290,7 +295,7 @@ internal fun FakeBalanceDetailScreen(
                     },
                     items = balanceModeLabels,
                     selectedIndex = modeIndex,
-                    enabled = available,
+                    enabled = available && enabled,
                     onSelectedIndexChange = { modeIndex = it }
             )
         }

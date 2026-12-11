@@ -55,7 +55,9 @@ internal fun FeaturesScreen(
             }
         } else categories.filter { selected == null || it == selected }.forEach { section ->
             val items = groups[section].orEmpty()
-            group(title = "${section.title} · 已开启 ${items.count { it.enabled && (it.switchEnabled || it.locked) }}/${items.size}", key = section.name) {
+            val enabled = items.count { it.enabled && (it.switchEnabled || it.locked) }
+            val title = "${section.title} · 已开启 $enabled/${items.size}"
+            group(title = title, key = section.name) {
                 items.forEach { feature -> key(feature.id) { FeatureRow(feature, onOpen = onOpen, onToggle = onToggle) } }
             }
         }

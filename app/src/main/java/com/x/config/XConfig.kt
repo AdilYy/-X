@@ -3,6 +3,8 @@ package com.x.config
 /** 配置键与默认值。 */
 object XConfig {
     const val PREFS_NAME = "x_module_config"
+    const val AI_DATA_NAMESPACE = "ai"
+    const val AI_USAGE_NAMESPACE = "ai_usage"
     const val KEY_ENABLED = "module_enabled"
     const val KEY_VERBOSE_LOG = "verbose_log"
     const val KEY_ANTI_REVOKE = "anti_revoke"

@@ -40,6 +40,9 @@ internal data class DataUi(
         val aiCacheBytes: Long? = null
 ) {
     val showInlineProgress: Boolean get() = operation.isNotEmpty() && !operationInDialog
+
+    /** 是否为 QQ 宿主，数据项与备份内容按它收窄。 */
+    val qq: Boolean get() = FeatureRegistry.isQq(hostId)
 }
 
 /** 需要提示的多次恢复失败备份数，没有时为 null。 */
@@ -66,7 +69,7 @@ internal class DataActions(
 internal enum class ClearTarget(val title: String, val message: String, val confirm: String) {
     IMPORT(
             "导入配置",
-            "选择备份后会覆盖其中包含的设置。启动级设置发生变化时，会提示重启宿主。",
+            "选择备份后覆盖模块设置与接口服务信息、请求参数，包含密钥；模型、能力路由、统计与缓存不会导入。启动级设置变化时会提示重启宿主。",
             "选择备份"
     ),
     DELETED(
@@ -91,7 +94,7 @@ internal enum class ClearTarget(val title: String, val message: String, val conf
     ),
     AI_CACHE(
             "清除 AI 缓存",
-            "清除临时总结图片、待发送副本、接口下载与转码的媒体文件、收藏语音转存，正在查看的缓存图片可能需要重新生成。不会删除聊天、相册、接口配置或 Token 统计。",
+            "清除临时总结图片、待发送副本、接口下载与转码的媒体文件、收藏语音转存，并重置 AI 用量统计，正在查看的缓存图片可能需要重新生成。不会删除聊天、相册或接口配置。",
             "清除"
     ),
     FAKE_LIKES(
@@ -126,7 +129,7 @@ internal fun DataDetailScreen(
 ) {
     val confirmation = remember { DataActionConfirmationState() }
     // QQ 没有朋友圈、伪互动、编辑消息和实名查询，对应的数据与清理项不必出现。
-    val qq = data.hostId == FeatureRegistry.QQ
+    val qq = data.qq
     val idle = data.operation.isEmpty()
 
     LaunchedEffect(Unit) { actions.refresh() }

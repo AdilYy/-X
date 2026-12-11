@@ -49,5 +49,13 @@ internal data class AiUsageTotals(val input: Long? = null, val output: Long? = n
             autoReplies = if (autoReply) (autoReplies + 1).coerceAtLeast(autoReplies) else autoReplies)
 }
 
-/** 单日用量，用于最近七天的趋势。 */
-internal data class AiUsageDay(val day: Long, val tokens: Long = 0, val requests: Long = 0)
+/** 单日用量，用于用量趋势与当天明细。 */
+internal data class AiUsageDay(
+        val day: Long,
+        val tokens: Long = 0,
+        val requests: Long = 0,
+        val input: Long = 0,
+        val output: Long = 0,
+        val cached: Long = 0,
+        val reasoning: Long = 0
+)

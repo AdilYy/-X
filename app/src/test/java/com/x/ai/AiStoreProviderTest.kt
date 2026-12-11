@@ -26,27 +26,12 @@ class AiStoreProviderTest {
     private fun options(model: String = "", key: String = "api-secret", endpoint: String = "https://example.test/v1") =
             AiOptions(endpoint, key, model)
 
-    @Test
-    fun `older flat settings are ignored without migrating them`() {
-        val context = MemoryContext()
-        context.getSharedPreferences("x_ai_private", Context.MODE_PRIVATE).edit()
-                .putString("address", "https://example.test/v1")
-                .putString("secret", "sealed:legacy-secret")
-                .putString("model", "legacy-model")
-                .putString("format", AiFormat.RESPONSES.name)
-                .commit()
-
-        val store = AiStore(context, TestCipher())
-        assertTrue(store.profiles().isEmpty())
-        assertNull(store.activeProfile())
-        assertEquals("", store.load().model)
-        assertEquals("", context.getSharedPreferences("x_ai_private", Context.MODE_PRIVATE).getString("api_profiles", ""))
-    }
+    private fun store(context: Context = MemoryContext(), preferences: SharedPreferences = MemoryPreferences()) =
+            AiStore(context, TestCipher(), preferences)
 
     @Test
     fun `provider switching preserves independent capability routes and credentials`() {
-        val context = MemoryContext()
-        val store = AiStore(context, TestCipher())
+        val store = store()
         store.saveProfile("first", "第一个", options("chat-1", "secret-one"), listOf(AiModel("chat-1")))
         store.saveProfile("second", "第二个", options("summary-2", "secret-two"),
                 listOf(AiModel("summary-2", declaredCapabilities = setOf(AiCapability.SUMMARY))))
@@ -64,8 +49,7 @@ class AiStoreProviderTest {
 
     @Test
     fun `saving a service draft does not change the active service and deletion clears its routes`() {
-        val context = MemoryContext()
-        val store = AiStore(context, TestCipher())
+        val store = store()
         store.saveProfile("first", "第一个", options("chat-1"), listOf(AiModel("chat-1")))
         store.saveProfile("second", "第二个", options("chat-2"), listOf(AiModel("chat-2")), activate = false)
         assertEquals("first", store.activeProfile()!!.id)
@@ -80,8 +64,7 @@ class AiStoreProviderTest {
 
     @Test
     fun `explicit route does not require capability metadata and verification remains separate`() {
-        val context = MemoryContext()
-        val store = AiStore(context, TestCipher())
+        val store = store()
         val model = AiModel("chat", declaredCapabilities = setOf(AiCapability.CHAT))
         store.saveProfile("p", "接口", options("chat"), listOf(model))
 
@@ -98,8 +81,7 @@ class AiStoreProviderTest {
 
     @Test
     fun `provider model catalog contains only ids returned by the service`() {
-        val context = MemoryContext()
-        val store = AiStore(context, TestCipher())
+        val store = store()
         val kind = AiProviderKind.OPENAI_COMPATIBLE
         assertTrue(store.mergeModels("mimo", emptyList(), kind).isEmpty())
         val models = store.mergeModels("mimo", listOf("remote-model"), kind)
@@ -117,11 +99,11 @@ class AiStoreProviderTest {
 
     @Test
     fun `缺少可选字段的服务配置仍可读取`() {
-        val context = MemoryContext()
-        context.getSharedPreferences("x_ai_private", Context.MODE_PRIVATE).edit()
+        val preferences = MemoryPreferences()
+        preferences.edit()
                 .putString("api_profiles", """[{"id":"legacy","kind":"CUSTOM","models":[{"id":"model-a"}]}]""")
                 .commit()
-        val profile = AiStore(context, TestCipher()).profiles().single()
+        val profile = store(preferences = preferences).profiles().single()
         assertEquals("legacy", profile.id)
         assertEquals("AI 接口", profile.name)
         assertEquals(AiProviderKind.OPENAI_COMPATIBLE, profile.kind)
@@ -135,9 +117,30 @@ class AiStoreProviderTest {
         assertEquals(AiFormat.RESPONSES, AiProviderKind.OPENAI_COMPATIBLE.defaultFormat)
     }
 
+    @Test fun `接口配置只导出服务信息并清空模型与路由`() {
+        val source = store()
+        source.saveProfile("p", "接口", options("chat", "plain-secret"),
+                listOf(AiModel("chat", declaredCapabilities = setOf(AiCapability.CHAT))))
+        source.saveRoutes(mapOf(AiCapability.CHAT to AiModelRoute("p", "chat")))
+        val document = source.exportConfig()
+        val text = document.toString()
+        assertTrue(text.contains("plain-secret"))
+        assertFalse(text.contains("sealed:"))
+        assertNull(document["routes"])
+        assertFalse(text.contains("\"models\""))
+
+        val target = store()
+        assertEquals(1, target.importConfig(document))
+        val imported = target.profile("p")!!
+        assertEquals("plain-secret", imported.settings.key)
+        assertEquals("https://example.test/v1", imported.settings.address)
+        assertTrue(imported.models.isEmpty())
+        assertTrue(target.routes().isEmpty())
+        assertThrows(IllegalStateException::class.java) { target.resolve(AiCapability.CHAT) }
+    }
+
     @Test fun `保存时填写的模型会加入模型列表`() {
-        val context = MemoryContext()
-        val store = AiStore(context, TestCipher())
+        val store = store()
         store.saveProfile("p", "接口", options("manual-model"), emptyList())
         assertEquals(listOf("manual-model"), store.profiles().single().models.map { it.id })
     }

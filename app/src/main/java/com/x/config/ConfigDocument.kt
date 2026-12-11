@@ -3,6 +3,13 @@ package com.x.config
 import com.x.feature.FeatureRegistry
 import kotlinx.serialization.json.*
 
+/** 配置文档包含模块设置与可选的接口配置。 */
+internal data class ConfigContent(
+        val settings: Map<String, Any>,
+        val ai: JsonObject?,
+        val api: JsonObject?
+)
+
 /** 可交换的用户配置文档。 */
 internal object ConfigDocument {
     const val MAX_BYTES = 256 * 1024
@@ -46,7 +53,7 @@ internal object ConfigDocument {
         }
     }
 
-    fun encode(values: Map<String, *>, host: String): ByteArray {
+    fun encode(values: Map<String, *>, host: String, ai: JsonObject? = null, api: JsonObject? = null): ByteArray {
         val allowed = schema(host)
         val settings = buildJsonObject {
             for ((key, value) in values) {
@@ -58,35 +65,29 @@ internal object ConfigDocument {
                 }
             }
         }
-        val bytes = buildJsonObject { put("version", 2); put("host", host); put("settings", settings) }
-                .toString().toByteArray(Charsets.UTF_8)
+        val bytes = buildJsonObject {
+            put("version", 3); put("host", host); put("settings", settings)
+            ai?.let { put("ai", it) }
+            api?.let { put("api", it) }
+        }.toString().toByteArray(Charsets.UTF_8)
         require(bytes.size <= MAX_BYTES) { "配置文件过大" }
         return bytes
     }
 
-    fun decode(bytes: ByteArray, host: String): Map<String, Any> {
+    fun read(bytes: ByteArray, host: String): ConfigContent {
         require(bytes.size <= MAX_BYTES) { "配置文件过大" }
         val root = Json.parseToJsonElement(bytes.toString(Charsets.UTF_8)) as? JsonObject
                 ?: error("配置格式错误")
         val version = (root["version"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
-        require(version == 1 || version == 2) { "不支持的配置版本" }
+        require(version == 3) { "不支持的配置版本" }
         val source = (root["host"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: error("缺少宿主标识")
-        val legacyHost = when {
-            source.matches(Regex("8\\.\\d+\\.\\d+\\(\\d+\\)")) -> "wechat"
-            source.matches(Regex("9\\.\\d+\\.\\d+\\(\\d+\\)")) -> "qq"
-            else -> source
-        }
-        require((if (version == 1) legacyHost else source) == host) { "配置所属宿主不匹配" }
+        require(source == host) { "配置所属宿主不匹配" }
         val allowed = schema(host)
         val settings = root["settings"] as? JsonObject ?: error("缺少配置项")
         require(settings.size <= 256) { "配置项过多" }
-        return buildMap {
+        val values = buildMap {
             for ((key, value) in settings) {
-                val boolean = allowed[key]
-                if (boolean == null) {
-                    require(version == 1) { "不支持的配置项：$key" }
-                    continue
-                }
+                val boolean = allowed[key] ?: error("不支持的配置项：$key")
                 val primitive = value as? JsonPrimitive ?: error("配置类型错误：$key")
                 if (boolean) {
                     require(!primitive.isString) { "配置类型错误：$key" }
@@ -97,5 +98,10 @@ internal object ConfigDocument {
                 }
             }
         }
+        val ai = root["ai"]?.let { it as? JsonObject ?: error("AI 接口配置格式错误") }
+        val api = root["api"]?.let { it as? JsonObject ?: error("通用接口配置格式错误") }
+        return ConfigContent(values, ai, api)
     }
+
+    fun decode(bytes: ByteArray, host: String): Map<String, Any> = read(bytes, host).settings
 }

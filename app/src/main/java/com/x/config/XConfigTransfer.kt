@@ -3,6 +3,7 @@ package com.x.config
 import android.content.ContentResolver
 import android.content.SharedPreferences
 import android.net.Uri
+import kotlinx.serialization.json.JsonObject
 import java.io.ByteArrayOutputStream
 
 /** 配置的导出与导入。 */
@@ -13,9 +14,11 @@ object XConfigTransfer {
             resolver: ContentResolver,
             preferences: SharedPreferences,
             uri: Uri,
-            host: String
+            host: String,
+            ai: JsonObject? = null,
+            api: JsonObject? = null
     ): Int {
-        val bytes = ConfigDocument.encode(preferences.all, host)
+        val bytes = ConfigDocument.encode(preferences.all, host, ai, api)
         val stream = resolver.openOutputStream(uri, "wt") ?: error("无法打开配置文件")
         stream.use { it.write(bytes) }
         return ConfigDocument.decode(bytes, host).size
@@ -26,7 +29,8 @@ object XConfigTransfer {
             resolver: ContentResolver,
             preferences: SharedPreferences,
             uri: Uri,
-            host: String
+            host: String,
+            applySections: ((JsonObject?, JsonObject?) -> Unit)? = null
     ): Int {
         val stream = resolver.openInputStream(uri) ?: error("无法打开配置文件")
         val bytes = stream.use { input ->
@@ -40,15 +44,16 @@ object XConfigTransfer {
             }
             output.toByteArray()
         }
-        val settings = ConfigDocument.decode(bytes, host)
+        val document = ConfigDocument.read(bytes, host)
         val editor = preferences.edit()
-        for ((key, value) in settings) {
+        for ((key, value) in document.settings) {
             when (value) {
                 is Boolean -> editor.putBoolean(key, value)
                 is String -> editor.putString(key, value)
             }
         }
         check(editor.commit()) { "配置提交失败" }
-        return settings.size
+        applySections?.invoke(document.ai, document.api)
+        return document.settings.size
     }
 }

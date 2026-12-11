@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.os.SystemClock
 import com.x.core.Reflect
 import com.x.compat.SnsStorageTargets
+import com.x.data.XDataStore
 import com.x.feature.FeatureContext
 import java.lang.reflect.Method
 import java.text.SimpleDateFormat
@@ -19,7 +20,7 @@ object SnsSupport {
     const val SOURCE_TYPE_VISIBLE = SOURCE_TYPE_TIMELINE or SOURCE_TYPE_NORMAL
     const val TIMELINE_WINDOW_MIN = 1_000_000_000L
 
-    private const val STATE_PREFS = "x_moments_state"
+    private const val STATE_NAMESPACE = "moments_state"
     private const val KEY_TIMELINE_FLOOR = "timeline_floor"
     private const val KEY_TIMELINE_FLOOR_AT = "timeline_floor_at"
 
@@ -56,7 +57,7 @@ object SnsSupport {
     fun attach(context: Context?) {
         if (context == null || statePrefs != null) return
         val prefs = try {
-            context.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE)
+            XDataStore.preferences(context, STATE_NAMESPACE)
         } catch (_: Throwable) {
             return
         }

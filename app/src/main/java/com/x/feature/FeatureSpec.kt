@@ -57,6 +57,9 @@ object FeatureRegistry {
     /** 按宿主列出功能。 */
     fun of(hostId: String): List<FeatureSpec> = all.filter { it.hostId == hostId }
 
+    /** 是否为 QQ 宿主。 */
+    fun isQq(hostId: String): Boolean = hostId == QQ
+
     /** 按编号查功能。 */
     fun find(id: String): FeatureSpec? = all.firstOrNull { it.id == id }
 }

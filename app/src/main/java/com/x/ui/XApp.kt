@@ -35,6 +35,7 @@ import com.x.compat.HostAdapter
 import com.x.core.XLog
 import com.x.diagnostics.DiagnosticsSnapshot
 import com.x.diagnostics.AdaptationDiagnostic
+import com.x.feature.FeatureRegistry
 import com.x.host.HostVersion
 import com.x.ui.blur.BlurredBar
 import com.x.ui.blur.LocalEnableBlur
@@ -75,12 +76,16 @@ internal const val TAB_SETTINGS = "tab:settings"
 internal const val TAB_HOME = "tab:home"
 internal const val TAB_AI = "tab:ai"
 
-private val XNAV_ITEMS = listOf(
-        XNavItem(TAB_HOME, "主页", XIcons.Home),
-        XNavItem(TAB_FEATURES, "功能", XIcons.GridView),
-        XNavItem(TAB_AI, "智能", XIcons.Assistant),
-        XNavItem(TAB_SETTINGS, "设置", XIcons.Settings)
-)
+/** 底栏项目，按宿主收起没有内容的页面。 */
+private fun navItems(hostId: String): List<XNavItem> {
+    val items = mutableListOf(
+            XNavItem(TAB_HOME, "主页", XIcons.Home),
+            XNavItem(TAB_FEATURES, "功能", XIcons.GridView)
+    )
+    if (!FeatureRegistry.isQq(hostId)) items += XNavItem(TAB_AI, "智能", XIcons.Assistant)
+    items += XNavItem(TAB_SETTINGS, "设置", XIcons.Settings)
+    return items
+}
 
 private data class XNavItem(
         val tab: String,
@@ -146,7 +151,8 @@ internal fun XApp(
         onClose: () -> Unit
 ) {
     val navController = rememberNavController<XNavRoute>(XNavRoute.Main)
-    val pagerState = rememberPagerState(pageCount = { XNAV_ITEMS.size })
+    val items = remember(data.hostId) { navItems(data.hostId) }
+    val pagerState = rememberPagerState(pageCount = { items.size })
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(diagnosticsRequest) {
@@ -217,13 +223,14 @@ internal fun XApp(
                         bottomBar = {
                             val selectedIndex = mainPagerState.selectedPage
                             if (floatingBar) {
-                                FloatingMainNavigation(selectedIndex, bottomBlurBackdrop, onSelectTab)
+                                FloatingMainNavigation(items, selectedIndex, bottomBlurBackdrop, onSelectTab)
                             } else {
-                                MainNavigation(selectedIndex, bottomBlurBackdrop, onSelectTab)
+                                MainNavigation(items, selectedIndex, bottomBlurBackdrop, onSelectTab)
                             }
                         }
                 ) { padding ->
                     MainTabs(
+                            items = items,
                             pagerState = pagerState,
                             pageStates = pageStates,
                             onSelectTab = onSelectTab,
@@ -320,6 +327,7 @@ internal fun XApp(
 
 @Composable
 private fun MainTabs(
+        items: List<XNavItem>,
         pagerState: PagerState,
         pageStates: SaveableStateHolder,
         onSelectTab: (Int) -> Unit,
@@ -354,12 +362,12 @@ private fun MainTabs(
             modifier = Modifier.fillMaxSize().then(
                     if (navigationBackdrop != null) Modifier.layerBackdrop(navigationBackdrop) else Modifier
             ),
-            key = { page -> XNAV_ITEMS[page].tab },
-            beyondViewportPageCount = XNAV_ITEMS.size - 1,
+            key = { page -> items[page].tab },
+            beyondViewportPageCount = items.size - 1,
             overscrollEffect = null,
             flingBehavior = flingBehavior(state = pagerState, snapAnimationSpec = PagerNavigationSpringSpec)
     ) { page ->
-        val item = XNAV_ITEMS[page]
+        val item = items[page]
         pageStates.SaveableStateProvider(item.tab) {
             XPageBlurScope {
             if (item.tab == TAB_HOME) {
@@ -383,7 +391,7 @@ private fun MainTabs(
                             contentBottomPadding = contentBottomPadding,
                             onOpenReport = { onOpenDetail(ROUTE_COMPATIBILITY) },
                             onOpenFeatures = {
-                                val index = XNAV_ITEMS.indexOfFirst { it.tab == TAB_FEATURES }
+                                val index = items.indexOfFirst { it.tab == TAB_FEATURES }
                                 if (index >= 0) onSelectTab(index)
                             },
                             onOpenAvailability = onOpenAvailability,
@@ -497,10 +505,11 @@ private fun rememberMainPagerState(
 
 @Composable
 private fun RowScope.XNavigationItems(
+        items: List<XNavItem>,
         selectedIndex: Int,
         onSelect: (Int) -> Unit
 ) {
-    XNAV_ITEMS.forEachIndexed { index, item ->
+    items.forEachIndexed { index, item ->
         NavigationBarItem(
                 selected = selectedIndex == index,
                 onClick = { onSelect(index) },
@@ -512,6 +521,7 @@ private fun RowScope.XNavigationItems(
 
 @Composable
 private fun MainNavigation(
+        items: List<XNavItem>,
         selectedIndex: Int,
         backdrop: LayerBackdrop?,
         onSelect: (Int) -> Unit
@@ -522,24 +532,27 @@ private fun MainNavigation(
                 color = if (backdrop != null) Color.Transparent
                 else MiuixTheme.colorScheme.surface
         ) {
-            XNavigationItems(selectedIndex, onSelect)
+            XNavigationItems(items, selectedIndex, onSelect)
         }
     }
 }
 
 @Composable
 private fun FloatingMainNavigation(
+        navItems: List<XNavItem>,
         selectedIndex: Int,
         backdrop: LayerBackdrop?,
         onSelect: (Int) -> Unit
 ) {
-    val items = remember { XNAV_ITEMS.map { GlassNavigationItem(icon = it.icon, label = it.label) } }
+    val items = remember(navItems) {
+        navItems.map { GlassNavigationItem(icon = it.icon, label = it.label) }
+    }
     val itemWidth = GlassNavigationBarDefaults.Height + GlassNavigationBarDefaults.ContentPaddingHorizontal * 2
     val barWidth = itemWidth * items.size + GlassNavigationBarDefaults.ContentPaddingHorizontal * 2
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp), contentAlignment = Alignment.BottomCenter) {
         GlassNavigationBar(
                 items = items,
-                selectedIndex = selectedIndex.coerceIn(XNAV_ITEMS.indices),
+                selectedIndex = selectedIndex.coerceIn(navItems.indices),
                 onSelect = onSelect,
                 backdrop = backdrop,
                 modifier = Modifier.widthIn(max = barWidth)

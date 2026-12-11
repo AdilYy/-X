@@ -34,6 +34,7 @@ internal fun PaymentFeatureDetailScreen(tools: ToolsUi, feature: FeatureUi,
     var conversations by remember(owner) { mutableStateOf(emptyList<AiConversation>()) }
     var loaded by remember(owner) { mutableStateOf(false) }
     val totals = rememberPaymentTotals(owner, kind)
+    val controlsEnabled = feature.switchEnabled && enabled
 
     val dialogs = remember(owner, feature.id) { XUiDialogs() }
     val operation = remember(owner, feature.id) { AiUiOperation() }
@@ -72,18 +73,22 @@ internal fun PaymentFeatureDetailScreen(tools: ToolsUi, feature: FeatureUi,
         }
         group(title = "名单过滤") {
             XDropdownRow("过滤方式", items = modes, selectedIndex = mode.toIntOrNull()?.coerceIn(0, 2) ?: 0,
-                    onSelectedIndexChange = { mode = it.toString() })
-            XArrowRow("白名单", "已选 ${whitelist.size} 个好友或群聊", icon = XIcons.Ok,
-                    enabled = loaded, onClick = { choose(true) })
-            XArrowRow("黑名单", "已选 ${blacklist.size} 个好友或群聊", icon = XIcons.Hide,
-                    enabled = loaded, onClick = { choose(false) })
-            if (mode == "1" && whitelist.isEmpty()) XTextRow("白名单为空", "将跳过所有红包或转账")
+                    enabled = controlsEnabled, onSelectedIndexChange = { mode = it.toString() })
+            val listEnabled = controlsEnabled && mode != "0" && loaded
+            val listSummary = when (mode) {
+                "1" -> if (whitelist.isEmpty()) "未选择时跳过全部" else "已选 ${whitelist.size} 个好友或群聊"
+                "2" -> if (blacklist.isEmpty()) "未选择时不跳过" else "已选 ${blacklist.size} 个好友或群聊"
+                else -> "不筛选时无需选择"
+            }
+            XArrowRow(if (mode == "2") "选择黑名单" else "选择白名单", listSummary,
+                    icon = if (mode == "2") XIcons.Hide else XIcons.Ok,
+                    enabled = listEnabled, onClick = { choose(mode != "2") })
             if (!loaded) XTextRow("正在读取好友与群聊", "请在微信中使用；读取后可搜索选择")
         }
         group(title = "处理延迟") {
             XTextFieldRow("延迟（毫秒）", icon = XIcons.Clock, value = delay, placeholder = "0",
                     summary = "0～60000 毫秒，即 0～60 秒",
-                    keyboardType = KeyboardType.Number,
+                    keyboardType = KeyboardType.Number, enabled = controlsEnabled,
                     inputTransformation = millisecondInputTransformation,
                     supportingText = { value ->
                         when {

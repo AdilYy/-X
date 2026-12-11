@@ -1,5 +1,7 @@
 package com.x.ai
 
+import android.content.ContextWrapper
+import com.x.diagnostics.MemoryPreferences
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -71,5 +73,20 @@ class AiUsageTest {
         assertEquals(2L, stats.requests)
         assertEquals(1L, stats.autoReplies)
         assertEquals(12L, stats.total)
+    }
+
+    @Test fun dailyLedgerKeepsSevenDaysAndBreakdown() {
+        val store = AiUsageStore(ContextWrapper(null), MemoryPreferences())
+        store.record(AiUsage(10, 5, 15, 3, 2))
+        store.recordRequest(false)
+        val days = store.daily()
+        assertEquals(7, days.size)
+        val today = days.last()
+        assertEquals(15L, today.tokens)
+        assertEquals(1L, today.requests)
+        assertEquals(10L, today.input)
+        assertEquals(5L, today.output)
+        assertEquals(3L, today.cached)
+        assertEquals(2L, today.reasoning)
     }
 }
