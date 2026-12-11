@@ -32,8 +32,7 @@ internal val changelogEntries = listOf(
                         ChangelogItem("运行详情折叠", "功能页把运行状态、依赖接口与命中统计收进可展开的「运行详情」。"),
                         ChangelogItem("项目地址与日志", "关于页新增可直接打开的仓库地址，更新日志摘要单行显示，展开后看完整内容。"),
                         ChangelogItem("界面组件", "升级 Miuix 0.9.5-rc06，模糊背板改用组件背景色。"),
-                        ChangelogItem("用量空状态", "未配置接口或还没有记录时，卡片与明细直接显示 0，不再停留在读取中。"),
-                        ChangelogItem("日志标题", "版本标题与摘要改短，单行完整显示，不再出现省略号。")
+                        ChangelogItem("用量空状态", "未配置接口或还没有记录时，卡片与明细直接显示 0，不再停留在读取中。")
                 )
         ),
         ChangelogEntry(

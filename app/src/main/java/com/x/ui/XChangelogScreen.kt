@@ -64,9 +64,7 @@ internal fun ChangelogScreen(
                                         text = item.summary,
                                         style = MiuixTheme.textStyles.body2,
                                         lineHeight = 1.5f.em,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                 )
                             }
                         }
