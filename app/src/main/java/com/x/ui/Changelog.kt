@@ -16,8 +16,8 @@ internal data class ChangelogItem(
 internal val changelogEntries = listOf(
         ChangelogEntry(
                 version = "1.9.1",
-                title = "配置备份与用量明细",
-                summary = "备份只迁配置，用量按天细化，设置项随开关联动。",
+                title = "备份与用量",
+                summary = "备份只迁配置，用量按天统计。",
                 changes = listOf(
                         ChangelogItem("配置分段备份", "导出与导入分模块设置、AI 接口、通用接口三段，完成提示分别计数；备份格式升级，不再读取旧版文件。"),
                         ChangelogItem("AI 接口导出范围", "只导出地址、密钥、请求格式与 User-Agent，模型和能力路由在导入后重新配置。"),
@@ -31,13 +31,15 @@ internal val changelogEntries = listOf(
                         ChangelogItem("依赖控件禁用", "开关关闭时相关设置、名单与变量按钮统一置灰不可点，红包与转账的名单按当前模式只留一行。"),
                         ChangelogItem("运行详情折叠", "功能页把运行状态、依赖接口与命中统计收进可展开的「运行详情」。"),
                         ChangelogItem("项目地址与日志", "关于页新增可直接打开的仓库地址，更新日志摘要单行显示，展开后看完整内容。"),
-                        ChangelogItem("界面组件", "升级 Miuix 0.9.5-rc06，模糊背板改用组件背景色。")
+                        ChangelogItem("界面组件", "升级 Miuix 0.9.5-rc06，模糊背板改用组件背景色。"),
+                        ChangelogItem("用量空状态", "未配置接口或还没有记录时，卡片与明细直接显示 0，不再停留在读取中。"),
+                        ChangelogItem("日志标题", "版本标题与摘要改短，单行完整显示，不再出现省略号。")
                 )
         ),
         ChangelogEntry(
                 version = "1.9.0",
                 title = "看图与联网",
-                summary = "自动回复能看图片，也能联网读取网页与数据接口。",
+                summary = "自动回复能看图，也能联网取网页。",
                 changes = listOf(
                         ChangelogItem("看图回复", "当前提问与上下文中的图片按微信原图与缩略图路径读取，随消息发给聊天模型，支持直接图片与可读引用触发；附件标明对应消息，缺失图片明确说明；不按模型名预判能力，接口拒绝图片时明确报错，不再删除图片后重提。图片按设备容量处理并复用压缩缓存，自动回复走独立工作线程，同轮多个联网查询并行执行。"),
                         ChangelogItem("默认联网搜索", "搜索与网页读取默认提供给自动回复，没有开关，也无需另填搜索密钥；搜索通过公开 RSS 返回标题、链接和摘要，模型可继续读取来源。网页请求可随任务取消，正文不再固定截取2600字；查不到时回报实际失败，不伪造来源。"),
@@ -54,8 +56,8 @@ internal val changelogEntries = listOf(
         ),
         ChangelogEntry(
                 version = "1.8.3",
-                title = "宿主版本与诊断展示",
-                summary = "完善适配版本信息、目标明细与诊断提示。",
+                title = "版本与诊断",
+                summary = "完善版本信息与诊断提示。",
                 changes = listOf(
                         ChangelogItem("版本适配展示", "显示宿主版本、适配状态与功能可用数量。"),
                         ChangelogItem("目标明细增强", "补全目标名称，统一展示唯一性检查结果。"),
@@ -65,8 +67,8 @@ internal val changelogEntries = listOf(
         ),
         ChangelogEntry(
                 version = "1.8.2",
-                title = "运行时适配与缓存",
-                summary = "适配目标改为运行时解析，支持缓存与强制重查。",
+                title = "适配与缓存",
+                summary = "目标改运行时解析，可缓存重查。",
                 changes = listOf(
                         ChangelogItem("多宿主适配", "微信与 QQ 使用独立规则，按版本检查目标。"),
                         ChangelogItem("缓存与强制重查", "复用已解析目标，异常时可跳过缓存重新检查。"),
@@ -77,7 +79,7 @@ internal val changelogEntries = listOf(
         ChangelogEntry(
                 version = "1.8.1",
                 title = "通用接口能力",
-                summary = "支持自定义参数、密钥、模板和媒体下载。",
+                summary = "自定义参数、密钥与模板。",
                 changes = listOf(
                         ChangelogItem("请求配置", "支持多接口、默认选择、请求方式与自定义参数。"),
                         ChangelogItem("密钥与模板", "敏感参数加密保存，分享模板自动清空密钥。"),
@@ -87,8 +89,8 @@ internal val changelogEntries = listOf(
         ),
         ChangelogEntry(
                 version = "1.8.0",
-                title = "AI 能力与交互",
-                summary = "支持多模型、联网搜索和丰富的结果发送方式。",
+                title = "AI 与交互",
+                summary = "多模型、联网与多种发送。",
                 changes = listOf(
                         ChangelogItem("模型配置", "支持多服务、多模型、能力路由与连通性测试。"),
                         ChangelogItem("总结增强", "覆盖文字、图片和链接，支持统计与多种输出。"),
@@ -99,7 +101,7 @@ internal val changelogEntries = listOf(
         ChangelogEntry(
                 version = "1.7.4",
                 title = "语音条与转发",
-                summary = "新增快捷语音条，支持收藏语音发送。",
+                summary = "快捷语音条与收藏转发。",
                 changes = listOf(
                         ChangelogItem("快捷语音条", "在聊天页快速生成语音，支持倍速与时长调整。"),
                         ChangelogItem("收藏语音转发", "收藏语音可转发到当前会话。"),
@@ -108,8 +110,8 @@ internal val changelogEntries = listOf(
         ),
         ChangelogEntry(
                 version = "1.7.3",
-                title = "主题与交互统一",
-                summary = "统一弹窗主题，优化设置入口与通知展示。",
+                title = "主题与交互",
+                summary = "统一主题与设置入口。",
                 changes = listOf(
                         ChangelogItem("统一弹窗主题", "模块弹窗跟随设置，支持全面屏后台卡片。"),
                         ChangelogItem("菜单与通知", "加号入口按宿主适配，通知支持查看原文。"),
@@ -119,8 +121,8 @@ internal val changelogEntries = listOf(
         ),
         ChangelogEntry(
                 version = "1.7.2",
-                title = "平板与聊天体验",
-                summary = "完善平板模式、聊天菜单和数据管理。",
+                title = "平板与聊天",
+                summary = "完善平板模式与聊天菜单。",
                 changes = listOf(
                         ChangelogItem("平板模式", "支持默认开关、强制模式和密度设置。"),
                         ChangelogItem("聊天交互", "优化加号菜单、语音复读与消息复制。"),
@@ -130,8 +132,8 @@ internal val changelogEntries = listOf(
         ),
         ChangelogEntry(
                 version = "1.7.1",
-                title = "界面与功能打磨",
-                summary = "优化主题、伪互动、语音保存与运行状态。",
+                title = "界面打磨",
+                summary = "优化主题、伪互动与语音。",
                 changes = listOf(
                         ChangelogItem("主题与排版", "弹窗和设置页跟随主题，收紧间距。"),
                         ChangelogItem("防撤回", "通知可查看原文，失败信息更明确。"),
@@ -141,8 +143,8 @@ internal val changelogEntries = listOf(
         ),
         ChangelogEntry(
                 version = "1.7.0",
-                title = "主题、实名与语音",
-                summary = "新增主题切换、实名尾注、语音保存和用量统计。",
+                title = "主题与实名",
+                summary = "新增主题、实名与用量统计。",
                 changes = listOf(
                         ChangelogItem("主题与界面", "支持明暗主题，设置页使用 Miuix 组件。"),
                         ChangelogItem("语音与聊天", "支持保存语音、消息复制和收款确认。"),
@@ -153,8 +155,8 @@ internal val changelogEntries = listOf(
         ),
         ChangelogEntry(
                 version = "1.6.0",
-                title = "AI 助手与自动收款",
-                summary = "独立 AI 入口，完善总结、自动回复与收款。",
+                title = "AI 与收款",
+                summary = "独立 AI 入口与自动收款。",
                 changes = listOf(
                         ChangelogItem("AI 底栏与用量", "集中 AI 配置、开关和用量，增加近七天趋势与输入输出占比。"),
                         ChangelogItem("聊天总结", "支持时间范围、分段整理和图文总结。"),
@@ -167,7 +169,7 @@ internal val changelogEntries = listOf(
         ChangelogEntry(
                 version = "1.5.2",
                 title = "功能分类",
-                summary = "按类别查找功能，保留熟悉的卡片。",
+                summary = "按类别查找功能。",
                 changes = listOf(
                         ChangelogItem("分类进入", "功能页按聊天、语音、朋友圈、广告和工具分类。"),
                         ChangelogItem("移除分组折叠", "保留卡片、开关和单行摘要，移除折叠记忆。")
@@ -186,7 +188,7 @@ internal val changelogEntries = listOf(
         ),
         ChangelogEntry(
                 version = "1.5.0",
-                title = "适配与体验完善",
+                title = "适配与体验",
                 summary = "完善适配、诊断与消息恢复。",
                 changes = listOf(
                         ChangelogItem("完善适配与诊断", "支持自动适配、缓存复用和手动重新适配。"),

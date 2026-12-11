@@ -79,12 +79,12 @@ internal fun AiUsageCards(active: Boolean) {
     }
     val loaded = snapshot
     val configured = loaded?.configured ?: true
+    // 还没读到数据或没有配置接口时直接显示 0，不长期停在读取中。
     val counts = when {
-        loaded == null -> if (error) null else AiUsageTotals()
-        !configured -> AiUsageTotals()
+        error -> null
+        loaded == null || !configured -> AiUsageTotals(input = 0, output = 0, total = 0, cached = 0, reasoning = 0)
         else -> loaded.totals.zeroWhenEmpty()
     }
-    val pending = if (error) "读取失败" else "读取中…"
     val visibleDaily = loaded?.daily.orEmpty().map {
         if (configured) it else AiUsageDay(it.day, 0, 0, 0, 0, 0, 0)
     }
@@ -104,7 +104,7 @@ internal fun AiUsageCards(active: Boolean) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("总 Token", style = MiuixTheme.textStyles.footnote2,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    Text(counts?.total?.let(::tokens) ?: pending, style = MiuixTheme.textStyles.title1,
+                    Text(counts?.total?.let(::tokens) ?: "读取失败", style = MiuixTheme.textStyles.title1,
                             fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -141,7 +141,7 @@ internal fun AiUsageCards(active: Boolean) {
     }
     WindowDialog(show = showDetails, title = "AI 用量", onDismissRequest = { showDetails = false }) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (counts == null) XTextRow(pending) else {
+            if (counts == null) XTextRow("读取失败") else {
                 fun number(value: Long?) = value?.let(::tokens) ?: "未上报"
                 val items = listOf(
                         "总 Token" to number(counts.total),
