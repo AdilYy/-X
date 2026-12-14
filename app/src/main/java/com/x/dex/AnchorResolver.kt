@@ -10,14 +10,19 @@ import java.util.concurrent.ConcurrentHashMap
 
 private const val TAG = "X/Dex"
 
-/** 锚点解析器。 */
-interface AnchorResolver {
+/** 锚点解析器；持有索引资源的实现要在本轮解析结束后关闭。 */
+interface AnchorResolver : Closeable {
     fun resolve(rule: AnchorRule, loader: ClassLoader): Method?
     fun resolveAll(rule: AnchorRule, loader: ClassLoader): List<Method> =
             resolve(rule, loader)?.let { listOf(it) } ?: emptyList()
 
     fun resolveClass(rule: AnchorRule, loader: ClassLoader): Class<*>? =
             resolveAll(rule.copy(all = true), loader).map { it.declaringClass }.distinct().singleOrNull()
+
+    /** 把会话里已解析但还没落盘的记录提交到缓存；会话复用期间由调用方在每轮解析后调用。 */
+    fun commit() {}
+
+    override fun close() {}
 }
 
 /** 本进程的解析来源与失败统计。 */
@@ -109,7 +114,7 @@ abstract class CachedAnchorResolver<H>(
         private val cache: DexCacheStore?,
         private val recheck: Boolean,
         private val scanVeto: String? = null
-) : AnchorResolver, Closeable {
+) : AnchorResolver {
 
     private val state = DexCacheState(cache)
 
@@ -530,6 +535,17 @@ abstract class CachedAnchorResolver<H>(
         return if (hits.size == 1) hits[0] else null
     }
 
+    /** 提交未落盘的解析结果，会话继续可用。 */
+    @Synchronized
+    override fun commit() {
+        try {
+            cache?.flush()
+        } catch (t: Throwable) {
+            queryError = true
+            XLog.w(TAG, "解析缓存提交失败：${t.message}")
+        }
+    }
+
     @Synchronized
     override fun close() {
         if (closed) return
@@ -542,12 +558,7 @@ abstract class CachedAnchorResolver<H>(
             classTable.clear()
             methodTable.clear()
             descriptorTable.clear()
-            try {
-                cache?.flush()
-            } catch (t: Throwable) {
-                queryError = true
-                XLog.w(TAG, "解析缓存提交失败：${t.message}")
-            }
+            commit()
         }
     }
 }

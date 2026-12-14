@@ -96,8 +96,6 @@ private fun HomeSummaryCards(
         onOpenUnavailable: () -> Unit
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-        // 平板侧栏或分屏时窗口常在 320–360dp，两张卡并排会把标题和右侧箭头挤掉，
-        // 阈值上调到 340dp，留出箭头所需的最小宽度。
         val oneColumn = maxWidth < 340.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
         val cards = listOf(
                 HomeStat("已开启功能", enabled, total, false, XIcons.Tasks, onOpenFeatures),

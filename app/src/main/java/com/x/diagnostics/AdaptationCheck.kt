@@ -38,11 +38,19 @@ object AdaptationCheck {
     /** 本轮需要重启，弹窗主按钮给「立即重启」。 */
     const val KEY_PENDING_RESTART = "adaptation_pending_restart"
 
-    /** 启动时的缺失项数量，供弹窗里的实时重查对比；未解析时写 -1。 */
-    const val KEY_LAST_MISSING = "adaptation_last_missing"
-
     /** 已确认的报告指纹：跨重启沿用，同一个问题只弹一次。 */
     const val KEY_ACK_FINGERPRINT = "adaptation_ack_fingerprint"
+
+    /** 早期版本写过的报告指纹键，当前没有读取方。 */
+    private val LEGACY_KEYS = listOf("adaptation_restart_notice_fp", "adaptation_acknowledged_fp")
+
+    /** 清掉早期版本遗留的报告指纹。 */
+    fun clearLegacyKeys(preferences: SharedPreferences?) {
+        val prefs = preferences ?: return
+        val stale = LEGACY_KEYS.filter { prefs.contains(it) }
+        if (stale.isEmpty()) return
+        prefs.edit().apply { stale.forEach { remove(it) } }.apply()
+    }
 
     /** 当前进程内用户已确认的报告。 */
     @Volatile
@@ -443,7 +451,6 @@ object AdaptationCheck {
             healthy = !result.requiresAttention
             val editor = preferences.edit()
                     .putString(KEY_FINGERPRINT, fingerprint)
-                    .putInt(KEY_LAST_MISSING, result.missing.size)
             if (healthy) {
                 showGeneration.incrementAndGet()
                 acknowledgedFingerprint = ""

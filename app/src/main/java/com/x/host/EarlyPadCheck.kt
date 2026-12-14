@@ -16,8 +16,6 @@ import java.lang.reflect.Method
 object EarlyPadCheck {
 
     private const val TAG = "X/Tablet"
-    private const val KEY_DESCRIPTOR = "tablet_pad_method"
-    private const val KEY_ENTRIES = "tablet_pad_entries"
     private const val KEY_ENABLED = "feature_tablet_mode_enabled"
     private const val TINKER_APPLICATION = "com.tencent.tinker.loader.app.TinkerApplication"
 
@@ -89,20 +87,19 @@ object EarlyPadCheck {
         if (!EarlyPrefs.flag(xml, XConfig.KEY_ENABLED, XConfig.DEFAULT_ENABLED)) return false
         if (!EarlyPrefs.flag(xml, KEY_ENABLED)) return false
         val expected = scope(loader) ?: return false
-        if (EarlyPrefs.string(xml, EarlyPadScope.KEY) != expected) {
+        val cache = EarlyPadScope.decode(EarlyPrefs.string(xml, EarlyPadScope.KEY))
+        if (cache == null || cache.scope != expected) {
             XLog.i(TAG, "平板早期钩子跳过：缓存环境已变化，等待正常解析")
             return false
         }
-        val descriptor = EarlyPrefs.string(xml, KEY_DESCRIPTOR)
-        val entries = EarlyPrefs.string(xml, KEY_ENTRIES)
-        if (descriptor.isNullOrEmpty() && entries.isNullOrEmpty()) {
+        if (cache.descriptor == null && cache.entries == null) {
             XLog.i(TAG, "平板早期钩子跳过：尚无方法缓存，本次启动后写入，重启宿主生效")
             return false
         }
         var hooked = false
-        if (!descriptor.isNullOrEmpty()) hooked = hookDescriptor(hooks, loader, descriptor) || hooked
-        if (!entries.isNullOrEmpty()) {
-            for (item in entries.split("|")) {
+        if (cache.descriptor != null) hooked = hookDescriptor(hooks, loader, cache.descriptor) || hooked
+        if (cache.entries != null) {
+            for (item in cache.entries.split("|")) {
                 hooked = hookDescriptor(hooks, loader, item) || hooked
             }
         }

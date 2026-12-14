@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.x.config.XConfig
 import com.x.data.XDataStore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /** 当前宿主的本地用量账本，按天保留最近七天。 */
 internal class AiUsageStore(
@@ -13,7 +15,8 @@ internal class AiUsageStore(
 ) {
 
     fun snapshot(): AiUsageTotals = synchronized(lock) {
-        fun count(key: String): Long? = if (preferences.contains(key)) preferences.getLong(key, 0).coerceAtLeast(0) else null
+        val values = preferences.all
+        fun count(key: String): Long? = (values[key] as? Long)?.coerceAtLeast(0)
         AiUsageTotals(count("input"), count("output"), count("total"), count("cached"), count("reasoning"),
                 count("reported") ?: 0, count("unreported") ?: 0,
                 count("requests") ?: 0, count("auto_replies") ?: 0)
@@ -39,6 +42,7 @@ internal class AiUsageStore(
         }
         putDay(editor, System.currentTimeMillis(), usage, 0)
         check(editor.commit()) { "AI 用量统计保存失败" }
+        revision.value = revision.value + 1
     }
 
     fun recordRequest(autoReply: Boolean) = synchronized(lock) {
@@ -46,6 +50,7 @@ internal class AiUsageStore(
         val editor = preferences.edit().putLong("requests", next.requests).putLong("auto_replies", next.autoReplies)
         putDay(editor, System.currentTimeMillis(), null, 1)
         check(editor.commit()) { "AI 请求统计保存失败" }
+        revision.value = revision.value + 1
     }
 
     /** 清空全部用量记录，卡片随之归零。 */
@@ -53,15 +58,10 @@ internal class AiUsageStore(
         val editor = preferences.edit()
         preferences.all.keys.filter { it in TOTAL_KEYS || it.startsWith(DAY_KEY) }.forEach(editor::remove)
         check(editor.commit()) { "AI 用量统计清除失败" }
+        revision.value = revision.value + 1
     }
 
-    fun observe(changed: () -> Unit): () -> Unit {
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == "reported" || key == "unreported" || key == "requests" || key == "auto_replies") changed()
-        }
-        preferences.registerOnSharedPreferenceChangeListener(listener)
-        return { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
-    }
+    val changes = revision.asStateFlow()
 
     /** 累加当天用量并清理超过保留期的日期。 */
     private fun putDay(editor: SharedPreferences.Editor, now: Long, usage: AiUsage?, requests: Long) {
@@ -104,6 +104,7 @@ internal class AiUsageStore(
 
     private companion object {
         val lock = Any()
+        val revision = MutableStateFlow(0L)
         const val MILLIS_PER_DAY = 86_400_000L
         const val KEEP_DAYS = 7
         const val DAY_KEY = "d_"

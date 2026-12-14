@@ -26,6 +26,9 @@ object ProfileRows {
     /** 实名校验行 key。 */
     const val REAL_NAME_TAIL_KEY = "x_real_name_tail"
 
+    /** 群成员邀请人行 key。 */
+    const val GROUP_INVITER_KEY = "x_group_member_inviter"
+
     /** 群成员发言历史行 key。 */
     const val GROUP_HISTORY_KEY = "x_group_member_history"
 
@@ -36,6 +39,8 @@ object ProfileRows {
     private val keyFields = HashMap<Class<*>, Field>()
 
     private val titleFields = HashMap<Class<*>, Field>()
+
+    private val summaryFields = HashMap<Class<*>, Field>()
 
     /** 行容器的顺序表字段，按类缓存。 */
     private val orderFields = HashMap<Class<*>, Field>()
@@ -50,8 +55,8 @@ object ProfileRows {
     /** 页面重建后补插。 */
     private val RETRY_DELAYS = longArrayOf(0L, 400L, 1_200L)
 
-    /** 我们插入的三行的固定顺序。 */
-    private val ORDER_KEYS = listOf(PROFILE_ID_KEY, GROUP_HISTORY_KEY, REAL_NAME_TAIL_KEY)
+    private val ORDER_KEYS = listOf(PROFILE_ID_KEY, REAL_NAME_TAIL_KEY, GROUP_INVITER_KEY, GROUP_HISTORY_KEY)
+    private val CONTACT_ANCHORS = listOf("朋友资料", "朋友圈")
 
     /** 取页面行容器。 */
     fun screen(activity: Activity): Any? = invokeNoArg(activity, "getPreferenceScreen")
@@ -76,6 +81,14 @@ object ProfileRows {
         val value = Reflect.read(row, fieldOf(titleFields, row.javaClass, ProfilePageTargets.TITLE_FIELD))
         if (value is CharSequence) return value.toString()
         return (invokeNoArg(row, "getTitle") as? CharSequence)?.toString() ?: ""
+    }
+
+    /** 行右侧的值。 */
+    fun summaryOf(row: Any?): String {
+        if (row == null) return ""
+        val value = Reflect.read(row, fieldOf(summaryFields, row.javaClass, ProfilePageTargets.SUMMARY_FIELD))
+        if (value is CharSequence) return value.toString()
+        return (invokeNoArg(row, "getSummary") as? CharSequence)?.toString() ?: ""
     }
 
     /** 行下标。 */
@@ -145,13 +158,13 @@ object ProfileRows {
     private fun hasMethod(type: Class<*>, name: String, paramCount: Int): Boolean =
             methodOf(type, name, paramCount) != null
 
-    /** 新建偏好行并写入 key、标题与摘要。 */
+    /** 新建偏好行并写入 key、标题与右侧值。 */
     fun newRow(
             activity: Activity,
             preferenceClass: Class<*>,
             key: String,
             title: String,
-            summary: String? = null
+            summary: String
     ): Any? {
         val row = try {
             preferenceClass.getDeclaredConstructor(Context::class.java).apply { isAccessible = true }
@@ -165,36 +178,28 @@ object ProfileRows {
         }
         write(row, ProfilePageTargets.KEY_FIELD, ProfilePageTargets.KEY_SETTERS, key)
         write(row, ProfilePageTargets.TITLE_FIELD, ProfilePageTargets.TITLE_SETTERS, title)
-        if (summary != null) {
-            write(row, ProfilePageTargets.SUMMARY_FIELD, ProfilePageTargets.SUMMARY_SETTERS, summary)
-        }
+        write(row, ProfilePageTargets.SUMMARY_FIELD, ProfilePageTargets.SUMMARY_SETTERS, summary)
         return row
     }
 
-    /** 只写行标题字段，不碰已渲染的视图。 */
-    fun setTitle(row: Any?, title: String): Boolean {
+    /** 只写行右侧值字段，不碰已渲染的视图。 */
+    private fun setSummary(row: Any?, summary: String): Boolean {
         if (row == null) return false
-        return write(row, ProfilePageTargets.TITLE_FIELD, ProfilePageTargets.TITLE_SETTERS, title)
+        return write(row, ProfilePageTargets.SUMMARY_FIELD, ProfilePageTargets.SUMMARY_SETTERS, summary)
     }
 
     /**
-     * 改标题并同步已渲染的文本。
+     * 改右侧值并同步已渲染的文本。
      *
-     * <p>偏好层不会因为字段改动自己重绑视图，而整行重绑会让页面闪一下；
-     * 这里直接改标题字段再替换对应 TextView 的文字。</p>
+     * <p>偏好层不会因为字段改动自己重绑视图，这里直接改值字段再替换对应 TextView 的文字。</p>
      */
-    fun updateTitle(activity: Activity, row: Any?, oldTitle: String, newTitle: String) {
-        setTitle(row, newTitle)
+    fun updateSummary(activity: Activity, row: Any?, oldSummary: String, newSummary: String) {
+        setSummary(row, newSummary)
+        if (oldSummary.isEmpty() || oldSummary == newSummary) return
         val decor = activity.window?.decorView ?: return
         val matches = ArrayList<TextView>()
-        collectTextViews(decor, oldTitle, matches, 0)
-        for (textView in matches) textView.text = newTitle
-    }
-
-    /** 改摘要。 */
-    fun setSummary(row: Any?, summary: String): Boolean {
-        if (row == null) return false
-        return write(row, ProfilePageTargets.SUMMARY_FIELD, ProfilePageTargets.SUMMARY_SETTERS, summary)
+        collectTextViews(decor, oldSummary, matches, 0)
+        for (textView in matches) textView.text = newSummary
     }
 
     /** 插到指定下标，-1 追加到末尾。 */
@@ -218,13 +223,18 @@ object ProfileRows {
         return inserted
     }
 
-    /**
-     * 按 ID → 历史 → 实名重排这三行，缺失的行不留空位。
-     *
-     * <p>顺序取现存行中最早的落点当锚：三行都有一律紧挨；少了历史，实名直接顶到历史的位置；
-     * 少了 ID，历史就顶到 ID 的位置、实名再顶到历史的位置。页面的原生行有时比 initView
-     * 更晚填进来，先插的行会被后来者挤开，所以每次插入与每次页面重建后都要再走一遍。</p>
-     */
+    /** 联系人资料行优先紧邻已显示的模块行。 */
+    fun insertContact(screen: Any, row: Any): Boolean {
+        val rank = ORDER_KEYS.indexOf(keyOf(row))
+        if (rank < 0) return false
+        val before = ORDER_KEYS.drop(rank + 1).firstNotNullOfOrNull { key ->
+            indexOfKey(screen, key).takeIf { it >= 0 }
+        }
+        val index = before ?: indexAfter(screen, ORDER_KEYS.take(rank).asReversed(), CONTACT_ANCHORS)
+        return insertAt(screen, row, index) && order(screen)
+    }
+
+    /** 从最早的模块行开始按原始 ID、实名校验、邀请人、发言历史连续补位。 */
     fun order(screen: Any): Boolean {
         val keys = orderKeys(screen)
         if (keys != null) {
@@ -249,28 +259,22 @@ object ProfileRows {
             warnedNoOrder = true
             XLog.w(TAG, "拿不到资料页行顺序表：${screen.javaClass.name}")
         }
-        var cursor = -1
+        var cursor = (0 until count(screen)).firstOrNull { keyOf(at(screen, it)) in ORDER_KEYS } ?: return true
         for (key in ORDER_KEYS) {
             val index = indexOfKey(screen, key)
             if (index < 0) continue
-            if (cursor < 0) {
-                cursor = index + 1
-                continue
-            }
             if (index == cursor) {
                 cursor++
                 continue
             }
             val row = at(screen, index) ?: continue
             if (!remove(screen, row)) continue
-            val target = if (index < cursor) cursor - 1 else cursor
-            if (!insertAt(screen, row, target)) continue
-            cursor = target + 1
+            if (insertAt(screen, row, cursor)) cursor++
         }
         return ordered(screen)
     }
 
-    /** 现存行是否已经按 ID → 历史 → 实名紧挨排列。 */
+    /** 现存模块行是否按顺序紧挨排列。 */
     fun ordered(screen: Any): Boolean {
         var previous = -1
         val keys = orderKeys(screen)
@@ -291,7 +295,15 @@ object ProfileRows {
                     it.parameterTypes[0].isAssignableFrom(row.javaClass) &&
                     Reflect.isBoolean(it)
         }.firstOrNull() ?: return false
-        return callInsert(screen, method, row)
+        return Reflect.invoke(screen, method, row) == true
+    }
+
+    /** 移除一个资料行并重绘页面。 */
+    fun removeContact(screen: Any, key: String): Boolean {
+        val row = find(screen, key) ?: return true
+        if (!remove(screen, row)) return false
+        refresh(screen)
+        return order(screen)
     }
 
     /** 计算插入位置。 */

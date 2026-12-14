@@ -57,6 +57,28 @@ class ConfigDocumentTest {
         rejected(input("{\"diag_status\":\"ready\"}"))
     }
 
+    @Test fun `步数规则随微信备份且不包含当日进度`() {
+        val settings = mapOf(XSettings.KEY_WECHAT_STEP_AUTO_STEP to "100",
+                XSettings.KEY_WECHAT_STEP_AUTO_STOP to "15000",
+                XSettings.KEY_WECHAT_STEP_QUIET_START to "22:00",
+                XSettings.KEY_WECHAT_STEP_QUIET_END to "07:00")
+        val values = settings + ("wechat_step_boost" to "500")
+        assertEquals(settings, ConfigDocument.decode(ConfigDocument.encode(values, "wechat"), "wechat"))
+        assertTrue(ConfigDocument.decode(ConfigDocument.encode(values, "qq"), "qq").isEmpty())
+        rejected(input("""{"wechat_step_auto_step":"-10"}"""))
+        rejected(input("""{"wechat_step_quiet_end":"25:00"}"""))
+    }
+
+    @Test fun `双宿主消息排版拒绝无穷和非法尺寸并允许默认值`() {
+        for (host in listOf("wechat", "qq")) {
+            for (invalid in listOf("NaN", "Infinity", "-5", "0", "1e30")) {
+                rejected(input("""{"message_time_text_size":"$invalid"}""", host), host)
+            }
+            val valid = input("""{"message_time_text_size":"12.5","message_time_margin_h":"0","message_time_margin_v":""}""", host)
+            assertEquals(3, ConfigDocument.decode(valid, host).size)
+        }
+    }
+
     @Test fun `超大文件及长值拒绝`() {
         rejected(ByteArray(ConfigDocument.MAX_BYTES + 1))
         rejected(input("{\"ui_theme\":\"${"a".repeat(16385)}\"}"))

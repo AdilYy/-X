@@ -17,8 +17,6 @@ import io.github.libxposed.api.XposedInterface
 import java.util.concurrent.ConcurrentHashMap
 
 private const val TAG = "X/TabletMode"
-private const val KEY_PAD_DESCRIPTOR = "tablet_pad_method"
-private const val KEY_PAD_ENTRIES = "tablet_pad_entries"
 
 /** 平板模式：按平板方式登录，可与手机同时在线。 */
 class TabletModeFeature : Feature {
@@ -74,17 +72,19 @@ class TabletModeFeature : Feature {
     /** 缓存判定与入口的描述符，供下次启动应用创建前直接反射取方法。 */
     private fun cacheDescriptors(context: FeatureContext, pad: java.lang.reflect.Method, entries: List<java.lang.reflect.Method>) {
         val prefs = context.preferences ?: return
-        val editor = prefs.edit().putString(KEY_PAD_DESCRIPTOR, MethodDescriptor.of(pad))
         val info = context.appContext?.applicationInfo
         val scope = EarlyPadScope.of(info?.sourceDir, info?.dataDir, context.moduleApk, context.loader)
-        if (scope == null) editor.remove(EarlyPadScope.KEY)
-        else editor.putString(EarlyPadScope.KEY, scope)
-        if (entries.isNotEmpty()) {
-            editor.putString(
-                    KEY_PAD_ENTRIES,
-                    entries.joinToString("|") { MethodDescriptor.of(it) }
+        val editor = prefs.edit()
+        val cache = scope?.let {
+            EarlyPadScope.Cache(
+                    it,
+                    MethodDescriptor.of(pad),
+                    entries.takeIf { list -> list.isNotEmpty() }
+                            ?.joinToString("|") { method -> MethodDescriptor.of(method) }
             )
-        } else editor.remove(KEY_PAD_ENTRIES)
+        }
+        if (cache == null) editor.remove(EarlyPadScope.KEY)
+        else editor.putString(EarlyPadScope.KEY, cache.encode())
         editor.apply()
     }
 

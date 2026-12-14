@@ -13,9 +13,7 @@ import com.x.feature.FeatureSpec
 import io.github.libxposed.api.XposedInterface
 
 private const val TAG = "X/ProfileId"
-private const val TITLE_PREFIX = "ID："
-private const val CONTACT_ANCHOR_TITLE = "朋友资料"
-private const val CONTACT_MOMENTS_TITLE = "朋友圈"
+private const val ROW_TITLE = "ID"
 private const val ROOM_ANCHOR_KEY = "room_name"
 private const val COPY_DEBOUNCE_MS = 500L
 
@@ -80,14 +78,14 @@ class ProfileIdFeature : Feature {
                 click,
                 XposedInterface.Hooker { chain ->
                     val args = chain.getArgs()
-                    val title = if (args.size > 1 && ProfileRows.PROFILE_ID_KEY == ProfileRows.keyOf(args[1])) {
-                        ProfileRows.titleOf(args[1])
+                    val row = args.getOrNull(1)
+                    val value = if (row != null && ProfileRows.PROFILE_ID_KEY == ProfileRows.keyOf(row)) {
+                        ProfileRows.summaryOf(row)
                     } else {
                         ""
                     }
-                    if (title.startsWith(TITLE_PREFIX)) {
-                        val activity = chain.getThisObject() as? Activity
-                        copy(activity, title.substring(TITLE_PREFIX.length), id)
+                    if (value.isNotEmpty()) {
+                        copy(chain.getThisObject() as? Activity, value, id)
                         true
                     } else {
                         chain.proceed()
@@ -103,14 +101,12 @@ class ProfileIdFeature : Feature {
             XLog.w(TAG, "资料页取不到 ID，跳过插入")
             return
         }
-        val title = TITLE_PREFIX + id
-        ProfileRows.postInsert(activity) { addRow(activity, id, title, chatroom, preferenceClass) }
+        ProfileRows.postInsert(activity) { addRow(activity, id, chatroom, preferenceClass) }
     }
 
     private fun addRow(
             activity: Activity,
             id: String,
-            title: String,
             chatroom: Boolean,
             preferenceClass: Class<*>
     ) {
@@ -122,30 +118,26 @@ class ProfileIdFeature : Feature {
         if (ProfileRows.find(screen, ProfileRows.PROFILE_ID_KEY) != null) {
             ProfileRows.clearIssue(diagnostics, spec.id)
             ProfileRows.order(screen)
-            ProfileRows.bind(activity, title) { copy(activity, id, spec.id) }
+            ProfileRows.bind(activity, ROW_TITLE) { copy(activity, id, spec.id) }
             return
         }
         val row = ProfileRows.newRow(
-                activity, preferenceClass, ProfileRows.PROFILE_ID_KEY, title, ""
+                activity, preferenceClass, ProfileRows.PROFILE_ID_KEY, ROW_TITLE, id
         )
         if (row == null) {
             ProfileRows.reportIssue(screen, diagnostics, spec.id, "造行")
             return
         }
-        val inserted = ProfileRows.insertAfter(
-                screen,
-                row,
-                if (chatroom) listOf(ROOM_ANCHOR_KEY) else emptyList(),
-                if (chatroom) emptyList() else listOf(CONTACT_ANCHOR_TITLE, CONTACT_MOMENTS_TITLE)
-        )
+        val inserted = if (chatroom) {
+            ProfileRows.insertAfter(screen, row, listOf(ROOM_ANCHOR_KEY), emptyList())
+        } else ProfileRows.insertContact(screen, row)
         if (!inserted) {
             ProfileRows.reportIssue(screen, diagnostics, spec.id, "插入")
             return
         }
         ProfileRows.clearIssue(diagnostics, spec.id)
-        ProfileRows.order(screen)
-        XLog.i(TAG, "已插入 ID 行：$title")
-        ProfileRows.bind(activity, title) { copy(activity, id, spec.id) }
+        XLog.i(TAG, "已插入 ID 行：$id")
+        ProfileRows.bind(activity, ROW_TITLE) { copy(activity, id, spec.id) }
     }
 
     private fun copy(activity: Activity?, id: String, diagId: String) {
@@ -163,9 +155,6 @@ class ProfileIdFeature : Feature {
 /** 原始 ID 读取。 */
 object ProfileIdLogic {
 
-    /** 从资料页 Intent 取原始 ID。 */
-    fun username(intent: Intent?): String = username(intent, false)
-
     /** 按页面类型从资料页 Intent 取原始 ID。 */
     fun username(intent: Intent?, chatroom: Boolean): String {
         if (intent == null) return ""
@@ -182,12 +171,6 @@ object ProfileIdLogic {
         if (userName.isNotEmpty()) return userName
         return stringExtra(intent, "UserName")
     }
-
-    /** 原始 ID 展示文案。 */
-    fun display(raw: String): String = "微信号/原始ID：$raw"
-
-    /** 资料页偏好行标题。 */
-    fun title(raw: String): String = "ID：$raw"
 
     private fun stringExtra(intent: Intent?, key: String): String = try {
         intent?.getStringExtra(key).orEmpty()

@@ -16,18 +16,6 @@ object XChoiceOverlay {
     private var showing: Session? = null
     internal fun isShowing(): Boolean = showing != null
 
-    internal fun search(activity: Activity, title: String, choices: List<Choice>, selected: String = "", picker: (String) -> Unit) =
-            select(activity, title, choices, setOf(selected), false, 1) { it.firstOrNull()?.let(picker) }
-
-    private fun select(activity: Activity, title: String, choices: List<Choice>, selected: Set<String>, multiple: Boolean,
-                       max: Int, picker: (Set<String>) -> Unit) {
-        launch(activity) { session ->
-            XSelectionDialog(session.visible, title, choices, selected, multiple, max,
-                    onSelect = { value -> session.after = { picker(value) } },
-                    onDismiss = { session.visible = false }, onDismissFinished = { finish(session) })
-        }
-    }
-
     fun interface Picker { fun onPick(index: Int) }
 
     @JvmStatic

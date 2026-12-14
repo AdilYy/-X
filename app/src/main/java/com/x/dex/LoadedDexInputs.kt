@@ -5,7 +5,7 @@ import java.lang.reflect.Field
 import java.security.MessageDigest
 
 /** 宿主类加载器当前的 dex 输入与缓存指纹。 */
-internal class LoadedDexInputs private constructor(
+class LoadedDexInputs private constructor(
         val loader: ClassLoader,
         val paths: List<String>,
         val memoryBacked: Boolean,

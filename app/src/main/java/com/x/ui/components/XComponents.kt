@@ -67,6 +67,7 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -78,12 +79,11 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
-import top.yukonga.miuix.kmp.basic.RadioButton
 import androidx.compose.runtime.saveable.rememberSaveable
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
-/** 页面顶栏：模糊开启时底色透明，由 [BlurredBar] 把背后的内容糊上来。 */
+/** 带滚动联动和可选模糊背景的页面顶栏。 */
 @Composable
 internal fun XTopBar(
         title: String,
@@ -110,16 +110,11 @@ internal fun XPage(
         bottomBar: (@Composable () -> Unit)? = null,
         contentBottomPadding: Dp = 0.dp,
         topInset: Dp = 0.dp,
-        header: (@Composable () -> Unit)? = null,
         listState: LazyListState = rememberLazyListState(),
         content: LazyListScope.() -> Unit
 ) {
-    // 列表自己录制背板给顶栏用；顶栏在列表外，读它不会形成渲染节点自引用。
     val pageBackdrop = LocalPageBlurBackdrop.current
     Column(Modifier.fillMaxSize()) {
-        if (header != null) {
-            Column(Modifier.fillMaxWidth().padding(top = topInset + 8.dp)) { header() }
-        }
         LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -133,8 +128,8 @@ internal fun XPage(
                         .nestedScroll(scrollBehavior.nestedScrollConnection),
                 overscrollEffect = null,
                 contentPadding = PaddingValues(
-                        top = if (header != null) 0.dp else 8.dp + topInset,
-                        bottom = if (bottomBar != null) 16.dp else 28.dp + contentBottomPadding
+                        top = 8.dp + topInset,
+                        bottom = if (bottomBar != null) 16.dp else 16.dp + contentBottomPadding
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 content = content
@@ -287,6 +282,32 @@ internal fun XArrowRow(
     }
 }
 
+/** 滑杆设置行：标题与当前值同排，下方拖动选择。 */
+@Composable
+internal fun XSliderRow(
+        title: String,
+        summary: String? = null,
+        valueText: String,
+        value: Float,
+        valueRange: ClosedFloatingPointRange<Float>,
+        steps: Int = 0,
+        icon: ImageVector? = null,
+        enabled: Boolean = true,
+        onValueChange: (Float) -> Unit,
+        onValueChangeFinished: () -> Unit = {}
+) {
+    BasicComponent(
+            title = title, summary = summary, enabled = enabled,
+            startAction = icon?.let { image -> { XPreferenceIcon(image, enabled) } },
+            endActions = { XEndValue(valueText, enabled) },
+            bottomAction = {
+                Slider(value = value, onValueChange = onValueChange, modifier = Modifier.fillMaxWidth(),
+                        enabled = enabled, valueRange = valueRange, steps = steps,
+                        onValueChangeFinished = onValueChangeFinished)
+            }
+    )
+}
+
 /** 可展开行：右侧箭头随展开状态切换朝向。 */
 @Composable
 internal fun XExpandRow(
@@ -405,7 +426,7 @@ internal fun XPreferenceIcon(icon: ImageVector, enabled: Boolean = true) {
             imageVector = icon,
             contentDescription = null,
             tint = if (enabled) MiuixTheme.colorScheme.onSurface
-                    else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    else MiuixTheme.colorScheme.disabledOnSurface,
             modifier = Modifier.padding(end = 8.dp).size(24.dp)
     )
 }
@@ -626,13 +647,7 @@ internal fun XBackButton(onClick: () -> Unit, contentDescription: String = "返�
     }
 }
 
-/**
- * 对话框正文与动作的纵向排布。
- *
- * @param contentSpacing 字段组间距，单字段 16.dp，多字段 12.dp
- * @param actionsSpacing 正文与动作区之间的间距
- * @param actionRowSpacing 动作区内部各行的间距
- */
+/** 可滚动的弹窗正文和固定的操作区。 */
 @Composable
 internal fun XDialogForm(
         contentSpacing: Dp = 16.dp,

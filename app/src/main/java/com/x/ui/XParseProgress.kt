@@ -59,7 +59,7 @@ private object ParseFrameMonitor {
         }
     }
 
-    /** 结束统计并返回卡顿帧数；停止后不再注册下一帧。 */
+    /** 结束统计并返回卡顿帧数；停止后不注册下一帧。 */
     fun stop(): Int {
         if (!running) return slowFrames
         running = false
@@ -74,12 +74,7 @@ private object ParseFrameMonitor {
     }
 }
 
-/**
- * 解析进度与收尾。
- *
- * <p>进度转给适配弹窗显示；解析从宿主启动之后才开始，全量扫描意味着启动期那部分调用已经错过，
- * 收尾时要把「需要重启一次」这件事交给弹窗一起说清楚。</p>
- */
+/** 适配进度、耗时与启动状态。 */
 object XParseProgress {
 
     private const val TAG = "X/Parse"
@@ -151,11 +146,7 @@ object XParseProgress {
         AdaptationCheck.noteFailure(preferences, reason)
     }
 
-    /**
-     * 钩子安装完成，[summary] 是本次目标汇总。
-     *
-     * <p>记录钩子安装后的耗时、卡顿帧数与启动状态。</p>
-     */
+    /** 记录安装结果、耗时和卡顿帧数。 */
     fun installed(
             summary: String,
             preferences: SharedPreferences?,

@@ -1,5 +1,6 @@
 package com.x.feature.wechat
 
+import com.x.config.XConfig
 import com.x.feature.FeatureProcess
 import com.x.feature.FeatureSpec
 
@@ -49,7 +50,7 @@ object WeChatFeatures {
     val PROFILE_ID = FeatureSpec(
             id = "profile_id",
             label = "显示原始ID",
-            summary = "在资料页显示原始 ID，点击复制",
+            summary = "显示原始 ID，点击复制",
             defaultEnabled = false,
             requiredTargets = listOf(
                     "profile_contact_init", "profile_contact_click",
@@ -64,7 +65,7 @@ object WeChatFeatures {
     val REAL_NAME_TAIL = FeatureSpec(
             id = "real_name_tail",
             label = "实名校验",
-            summary = "在资料页显示脱敏实名，点击重查",
+            summary = "显示脱敏实名，点击可重查",
             defaultEnabled = false,
             requiredTargets = listOf("profile_contact_init", "profile_contact_click"),
             hostId = HOST_ID,
@@ -72,11 +73,24 @@ object WeChatFeatures {
             configKey = "feature_real_name_tail_enabled"
     )
 
+    /** 群成员邀请人。 */
+    val GROUP_MEMBER_INVITER = FeatureSpec(
+            id = "group_member_inviter",
+            label = "群成员邀请人",
+            summary = "显示邀请人，点击进入对方主页",
+            defaultEnabled = XConfig.DEFAULT_GROUP_MEMBER_INVITER,
+            requiredTargets = listOf("profile_contact_init", "profile_contact_click", "message_identity"),
+            optionalTargets = listOf("display_name"),
+            hostId = HOST_ID,
+            group = "OTHER",
+            configKey = XConfig.KEY_GROUP_MEMBER_INVITER
+    )
+
     /** 群成员发言历史。 */
     val GROUP_MEMBER_HISTORY = FeatureSpec(
             id = "group_member_history",
             label = "群成员发言历史",
-            summary = "从群成员资料页打开其群聊记录",
+            summary = "查看该成员的发言历史",
             defaultEnabled = false,
             requiredTargets = listOf(
                     "profile_contact_init", "profile_contact_click", "group_member_record_page"
@@ -210,6 +224,7 @@ object WeChatFeatures {
             label = "小程序开屏广告",
             summary = "隐藏小程序开屏广告",
             defaultEnabled = false,
+            requiredTargets = listOf("appbrand_splash_ad_gate", "appbrand_splash_ad_request"),
             hostId = HOST_ID,
             group = "ADS",
             configKey = "feature_skip_mini_program_splash_ads_enabled",
@@ -225,7 +240,9 @@ object WeChatFeatures {
             hostId = HOST_ID,
             group = "ADS",
             configKey = "feature_skip_mini_program_video_ads_enabled",
-            processes = setOf(FeatureProcess.MAIN, FeatureProcess.WEB)
+            processes = setOf(FeatureProcess.MAIN, FeatureProcess.WEB),
+            optionalTargets = listOf("channels_reward_receiver", "playable_status_new",
+                    "playable_status_old", "appbrand_js_runtime")
     )
 
     /** 小程序嵌入广告。 */
@@ -484,10 +501,23 @@ object WeChatFeatures {
             optionalTargets = listOf("voice_info_remove", "voice_send_fail")
     )
 
+    /** 微信运动步数。 */
+    val WECHAT_STEP = FeatureSpec(
+            id = "wechat_step",
+            label = "微信步数",
+            summary = "读取手机计步，支持手动与自动",
+            defaultEnabled = false,
+            requiredTargets = listOf("wechat_step_upload"),
+            optionalTargets = listOf("wechat_step_today", "wechat_step_service", "wechat_step_scene", "net_scene_queue"),
+            hostId = HOST_ID,
+            group = "OTHER",
+            configKey = "feature_wechat_step_enabled"
+    )
+
     /** 全部功能。 */
     val all: List<FeatureSpec> = listOf(
             HOST_DIAGNOSTICS, ANTI_REVOKE, MESSAGE_TIME,
-            PROFILE_ID, REAL_NAME_TAIL, GROUP_MEMBER_HISTORY,
+            PROFILE_ID, REAL_NAME_TAIL, GROUP_MEMBER_INVITER, GROUP_MEMBER_HISTORY,
             REPEAT_MESSAGE, EMOJI_SAVE, VOICE_FORWARD,
             FAKE_VOICE_DURATION, EDIT_MESSAGE, CALL_MEDIA_LIMIT, TYPING_REPORT_BLOCK,
             REMOVE_FORWARD_LIMIT,
@@ -497,6 +527,7 @@ object WeChatFeatures {
             SNS_ANTI_RECALL,
             FAKE_SNS_LIKE, FAKE_SNS_COMMENT,
             TABLET_MODE, EXT_LOGIN, FAKE_LOCATION, GAME_EMOJI,
+            WECHAT_STEP,
             FAKE_BALANCE, RED_PACKET_DETAILS, AUTO_RED_PACKET, AUTO_RECEIVE_TRANSFER,
             FAKE_SCAN_CAMERA, DISABLE_HOT_UPDATE,
             AUTO_ORIGINAL_IMAGE,

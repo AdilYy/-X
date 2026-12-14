@@ -41,7 +41,6 @@ internal fun AntiRevokeDetailScreen(
         onBack: () -> Unit
 ) {
     val available = feature.switchEnabled
-    // 自撤回的提示组合只对微信提供，其他宿主固定显示自己的原生灰条。
     val hasSelfRecallOptions = feature.id == WeChatFeatures.ANTI_REVOKE.id
     var antiRevoke by rememberSaveable { mutableStateOf(chat.antiRevokeEnabled) }
     var noticeEnabled by rememberSaveable { mutableStateOf(chat.noticeEnabled) }
@@ -191,6 +190,9 @@ internal fun MessageTimeDetailScreen(
     var textSize by rememberSaveable { mutableStateOf(chat.messageTimeTextSize) }
     var marginH by rememberSaveable { mutableStateOf(chat.messageTimeMarginH) }
     var marginV by rememberSaveable { mutableStateOf(chat.messageTimeMarginV) }
+    fun valid(key: String, value: String) = value.isBlank() || XSettings.messageTimeDimension(key, value) != null
+    val layoutValid = valid(XSettings.KEY_MESSAGE_TIME_TEXT_SIZE, textSize) &&
+            valid(XSettings.KEY_MESSAGE_TIME_MARGIN_H, marginH) && valid(XSettings.KEY_MESSAGE_TIME_MARGIN_V, marginV)
 
     fun save() {
         if (enabled != chat.messageTimeEnabled) {
@@ -205,13 +207,13 @@ internal fun MessageTimeDetailScreen(
         if (textColorDark != chat.messageTimeTextColorDark) {
             onUpdateText(XSettings.KEY_MESSAGE_TIME_TEXT_COLOR_DARK, textColorDark)
         }
-        if (textSize != chat.messageTimeTextSize) {
+        if (layoutValid && textSize != chat.messageTimeTextSize) {
             onUpdateText(XSettings.KEY_MESSAGE_TIME_TEXT_SIZE, textSize)
         }
-        if (marginH != chat.messageTimeMarginH) {
+        if (layoutValid && marginH != chat.messageTimeMarginH) {
             onUpdateText(XSettings.KEY_MESSAGE_TIME_MARGIN_H, marginH)
         }
-        if (marginV != chat.messageTimeMarginV) {
+        if (layoutValid && marginV != chat.messageTimeMarginV) {
             onUpdateText(XSettings.KEY_MESSAGE_TIME_MARGIN_V, marginV)
         }
     }
@@ -223,6 +225,7 @@ internal fun MessageTimeDetailScreen(
             bottomBar = {
                 XBottomBar(
                         primaryText = "保存设置",
+                        enabled = !enabled || layoutValid,
                         onPrimary = {
                             save()
                             onBack()
@@ -274,10 +277,10 @@ internal fun MessageTimeDetailScreen(
         }
         group(title = "排版") {
             XTextFieldRow(
-                title = "字号",
-                icon = XIcons.TextSize,
-                summary = "单位：sp",
-
+                    title = "字号",
+                    icon = XIcons.TextSize,
+                    summary = "单位为 sp",
+                    supportingText = { if (valid(XSettings.KEY_MESSAGE_TIME_TEXT_SIZE, it)) null else "请输入 1～100 或留空" },
                     keyboardType = KeyboardType.Decimal,
                     value = textSize,
                     placeholder = XSettings.DEFAULT_MESSAGE_TIME_TEXT_SIZE.toInt().toString(),
@@ -285,10 +288,10 @@ internal fun MessageTimeDetailScreen(
                     onValueChange = { textSize = it }
             )
             XTextFieldRow(
-                title = "水平间距",
-                icon = XIcons.HorizontalSpacing,
-                summary = "单位：dp，左右同时生效",
-
+                    title = "水平间距",
+                    icon = XIcons.HorizontalSpacing,
+                    summary = "单位为 dp，左右同时生效",
+                    supportingText = { if (valid(XSettings.KEY_MESSAGE_TIME_MARGIN_H, it)) null else "请输入 0～500 或留空" },
                     keyboardType = KeyboardType.Decimal,
                     value = marginH,
                     placeholder = XSettings.DEFAULT_MESSAGE_TIME_MARGIN_H.toInt().toString(),
@@ -296,10 +299,10 @@ internal fun MessageTimeDetailScreen(
                     onValueChange = { marginH = it }
             )
             XTextFieldRow(
-                title = "垂直间距",
-                icon = XIcons.VerticalSpacing,
-                summary = "单位：dp",
-
+                    title = "垂直间距",
+                    icon = XIcons.VerticalSpacing,
+                    summary = "单位为 dp",
+                    supportingText = { if (valid(XSettings.KEY_MESSAGE_TIME_MARGIN_V, it)) null else "请输入 0～500 或留空" },
                     keyboardType = KeyboardType.Decimal,
                     value = marginV,
                     placeholder = XSettings.DEFAULT_MESSAGE_TIME_MARGIN_V.toInt().toString(),

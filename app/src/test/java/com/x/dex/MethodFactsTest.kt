@@ -92,4 +92,25 @@ class MethodFactsTest {
         assertTrue(matches(exactFlag, accessFlags = 0x0008))
         assertFalse(matches(exactFlag, accessFlags = 0x0001 or 0x0008))
     }
+
+    @Test
+    fun `备选参数形态在候选集内判定`() {
+        val rule = AnchorRule(id = "t", strings = listOf("s"), returnType = "void",
+                anyOf = listOf(AnchorRule(id = "a", paramCount = 2),
+                        AnchorRule(id = "b", paramCount = 3)))
+        assertTrue(MethodFacts.filterable(rule))
+        assertTrue(matches(rule, paramCount = 2))
+        assertTrue(matches(rule, paramCount = 3))
+        assertFalse(matches(rule, paramCount = 4))
+        assertFalse(matches(rule, paramCount = 2, returnType = "boolean"))
+    }
+
+    @Test
+    fun `排除组命中即丢弃`() {
+        val rule = AnchorRule(id = "t", strings = listOf("s"),
+                noneOf = listOf(AnchorRule(id = "n", methodName = "Y")))
+        assertTrue(MethodFacts.filterable(rule))
+        assertFalse(matches(rule, name = "Y"))
+        assertTrue(matches(rule, name = "X"))
+    }
 }

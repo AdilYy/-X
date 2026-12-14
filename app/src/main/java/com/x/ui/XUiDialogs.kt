@@ -55,7 +55,8 @@ internal class XUiDialogs {
                 is Request.Editor -> XEditorDialog(show = visible, title = current.title, initialValue = current.value,
                         placeholder = current.hint, limit = current.limit, multiline = current.multiline, secret = current.secret,
                         validate = current.validate, description = current.description, supportingText = current.supportingText, keyboardType = current.keyboardType,
-                        onConfirm = current.done, onDismiss = close, onDismissFinished = finished)
+                        onConfirm = { if (visible && request === current) current.done(it) },
+                        onDismiss = close, onDismissFinished = finished)
             }
         }
     }

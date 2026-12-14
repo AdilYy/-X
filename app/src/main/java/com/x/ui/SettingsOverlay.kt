@@ -82,12 +82,11 @@ object SettingsOverlay {
             overlay = created
             current = created
             if (diagnostics) created.openDiagnostics()
-            // 设置页盖上来后，宿主设置页右上角的入口要收起来，否则会叠在新页面右上角。
             SettingsEntryInjector.suspendEntry(activity)
             created.show()
             Log.i(TAG, "设置页已显示在 " + activity.javaClass.name)
         } catch (t: Throwable) {
-            runCatching { overlay?.abortShow() }
+            runCatching { overlay?.abortShow() }.onFailure(t::addSuppressed)
             if (current === overlay) current = null
             if (overlay == null) SettingsEntryInjector.resumeEntry(activity)
             Log.e(TAG, "显示设置页失败", t)
@@ -222,7 +221,7 @@ object SettingsOverlay {
 
             mount.composeView.setContent {
                 XTheme(state.themeMode) {
-                    val features = remember(state.featureStates, state.diagnostics, state.tools) {
+                    val features = remember(state.featureStates, state.diagnostics) {
                         state.featureModels()
                     }
                     val background = MiuixTheme.colorScheme.surface

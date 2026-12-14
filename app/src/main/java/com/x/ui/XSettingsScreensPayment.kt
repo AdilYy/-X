@@ -33,16 +33,27 @@ internal fun PaymentFeatureDetailScreen(tools: ToolsUi, feature: FeatureUi,
     val delayValid = delay.isBlank() || delay.toIntOrNull()?.let { it in 0..XSettings.MAX_PAYMENT_DELAY_MS } == true
     var conversations by remember(owner) { mutableStateOf(emptyList<AiConversation>()) }
     var loaded by remember(owner) { mutableStateOf(false) }
+    var loadError by remember(owner) { mutableStateOf("") }
     val totals = rememberPaymentTotals(owner, kind)
     val controlsEnabled = feature.switchEnabled && enabled
 
     val dialogs = remember(owner, feature.id) { XUiDialogs() }
     val operation = remember(owner, feature.id) { AiUiOperation() }
-    DisposableEffect(owner, kind) {
-        val job = AiRuntime.current?.conversations(true) { result ->
-            result.onSuccess { conversations = it; loaded = true }.onFailure { XToast.show(context, it.message ?: "通讯录读取失败") }
+    fun loadContacts() {
+        loadError = ""
+        val service = AiRuntime.current
+        if (service == null) {
+            loadError = "通讯录服务暂不可用"
+            return
         }
-        onDispose { job?.cancel(); operation.cancel() }
+        operation.start("正在读取好友与群聊", { done -> service.conversations(true, done) }) { result ->
+            result.onSuccess { conversations = it; loaded = true }
+                    .onFailure { loadError = it.message ?: "通讯录读取失败" }
+        }
+    }
+    DisposableEffect(operation, controlsEnabled, mode != "0") {
+        if (controlsEnabled && mode != "0" && !loaded) loadContacts()
+        onDispose { operation.cancel() }
     }
     fun choose(white: Boolean) {
         val selected = if (white) whitelist else blacklist
@@ -54,7 +65,7 @@ internal fun PaymentFeatureDetailScreen(tools: ToolsUi, feature: FeatureUi,
         }
     }
     XPage(scrollBehavior, topInset = topInset, contentBottomPadding = contentBottomPadding, bottomBar = {
-        XBottomBar("保存设置", enabled = !operation.busy && delayValid, onPrimary = {
+        XBottomBar("保存设置", enabled = delayValid, onPrimary = {
             if (owner.isBlank() || owner != SelfAccount.wxid(context)) { XToast.show(context, "当前登录账号已变化，请重新打开") }
             else {
                 onUpdateText(kind.mode, mode)
@@ -83,7 +94,11 @@ internal fun PaymentFeatureDetailScreen(tools: ToolsUi, feature: FeatureUi,
             XArrowRow(if (mode == "2") "选择黑名单" else "选择白名单", listSummary,
                     icon = if (mode == "2") XIcons.Hide else XIcons.Ok,
                     enabled = listEnabled, onClick = { choose(mode != "2") })
-            if (!loaded) XTextRow("正在读取好友与群聊", "请在微信中使用；读取后可搜索选择")
+            if (controlsEnabled && mode != "0" && !loaded) {
+                if (loadError.isNotBlank()) XArrowRow("重新读取好友与群聊", loadError,
+                        icon = XIcons.Refresh, onClick = ::loadContacts)
+                else XTextRow("正在读取好友与群聊")
+            }
         }
         group(title = "处理延迟") {
             XTextFieldRow("延迟（毫秒）", icon = XIcons.Clock, value = delay, placeholder = "0",

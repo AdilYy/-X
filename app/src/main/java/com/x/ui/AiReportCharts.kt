@@ -21,7 +21,7 @@ internal object AiReportCharts {
     }
     /** 排行卡的实际宽度：宽图与时段卡并排，窄图独占一行。 */
     private fun rankingWidth(width: Int): Float = if (width >= 1600) (width - 24) * .35f else width.toFloat()
-    /** 排行列数随卡片宽度变化，窄图改为单列。 */
+    /** 排行列数随卡片宽度变化，窄图按单列排布。 */
     private fun rankColumns(width: Float): Int = if (width >= 720f) 2 else 1
     private fun rankHeight(stats: AiSummaryStats, width: Float): Int {
         val columns = rankColumns(width)

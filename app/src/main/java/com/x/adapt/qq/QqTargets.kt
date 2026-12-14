@@ -8,8 +8,8 @@ import com.x.compat.CompatibilityStatus
 import com.x.compat.CompatibilityResolver
 import com.x.compat.HostAdapter
 import com.x.core.XLog
+import com.x.dex.AnchorResolver
 import com.x.host.HostVersion
-import java.io.Closeable
 
 /** QQ 宿主适配入口：全部目标按规则锚点在运行时定位。 */
 object QqTargets : HostAdapter {
@@ -52,7 +52,7 @@ object QqTargets : HostAdapter {
             lastStatus = CompatibilityStatus.UNVERIFIED
             return Resolution.failure(this, listOf("宿主版本未知"))
         }
-        var resolver: Any? = null
+        var resolver: AnchorResolver? = null
         return try {
             resolver = if (request.enabled) runCatching { request.dex() }.getOrNull() else null
             val registry = RuleTargetSpecs.registry(request.ruleSet, REQUIRED)
@@ -66,7 +66,7 @@ object QqTargets : HostAdapter {
             lastStatus = CompatibilityStatus.UNSUPPORTED
             Resolution.failure(this, listOf("目标解析异常: ${t.javaClass.simpleName} ${t.message}"))
         } finally {
-            (resolver as? Closeable)?.let { runCatching { it.close() } }
+            try { resolver?.close() } catch (_: Throwable) { }
         }
     }
 }

@@ -21,44 +21,59 @@ internal fun FeaturesScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
     var category by rememberSaveable { mutableStateOf("") }
-    val pageFeatures = remember(features) { featureTabItems(features) }
-    val groups = remember(pageFeatures) { pageFeatures.groupBy { it.group } }
-    val categories = FeatureGroup.entries.filter { it != FeatureGroup.AI && groups[it].orEmpty().isNotEmpty() }
+    val groups = remember(features) { featureTabItems(features).groupBy { it.group } }
+    val categories = remember(groups) { FeatureGroup.entries.filter { it in groups && it != FeatureGroup.AI } }
     val selected = categories.firstOrNull { it.name == category }
-    val listStates = (0..FeatureGroup.entries.size).map { rememberLazyListState() }
+    val listState = rememberLazyListState()
     val searchList = rememberLazyListState()
     val words = query.trim()
-    val hits = remember(pageFeatures, words) { pageFeatures.filter { it.matchesSearch(words) } }
+    val hits = remember(features, words) {
+        if (words.isBlank()) emptyList() else features.filter { it.matchesSearch(words) }
+    }
     val keyboard = LocalSoftwareKeyboardController.current
-    val tabLabels = listOf("全部") + categories.map { it.title }
-    fun leaveSearch() { keyboard?.hide(); searching = false; query = "" }
+    val tabLabels = remember(categories) { listOf("全部") + categories.map { it.title } }
+    fun expand(active: Boolean) {
+        if (!active) {
+            keyboard?.hide()
+            query = ""
+        }
+        searching = active
+    }
+    fun selectPage(index: Int) {
+        val next = categories.getOrNull(index - 1)?.name.orEmpty()
+        if (next == category) return
+        category = next
+        listState.requestScrollToItem(0)
+    }
+    LaunchedEffect(searching, words) { if (searching) searchList.requestScrollToItem(0) }
     XPage(scrollBehavior, topInset = topInset, contentBottomPadding = contentBottomPadding,
-            listState = if (searching) searchList else listStates[(selected?.ordinal ?: -1) + 1],
-            header = {
-                SearchBar(expanded = searching, onExpandedChange = { if (it) searching = true else leaveSearch() },
-                        outsideEndAction = { TextButton("取消", onClick = ::leaveSearch, modifier = Modifier.padding(end = 12.dp)) },
-                        inputField = {
-                            XSearchInput(query = query, onQueryChange = { query = it }, label = "搜索功能",
-                                    expanded = searching, onExpandedChange = { searching = it }, onSearch = { keyboard?.hide() })
-                        }) {}
-                if (!searching) XTabs(tabLabels, categories.indexOf(selected) + 1,
-                        onSelected = { category = categories.getOrNull(it - 1)?.name.orEmpty() },
-                        modifier = Modifier.padding(top = 12.dp, bottom = 2.dp))
-            }) {
+            listState = if (searching) searchList else listState) {
+        item(key = "features_header") {
+            SearchBar(expanded = searching, onExpandedChange = ::expand,
+                    outsideEndAction = { TextButton("取消", onClick = { expand(false) }, modifier = Modifier.padding(end = 12.dp)) },
+                    inputField = {
+                        XSearchInput(query = query, onQueryChange = { query = it }, label = "搜索功能",
+                                expanded = searching, onExpandedChange = ::expand, onSearch = { keyboard?.hide() })
+                    }) {}
+            if (!searching) XTabs(tabLabels, categories.indexOf(selected) + 1,
+                    onSelected = ::selectPage, modifier = Modifier.padding(top = 12.dp))
+        }
         if (searching) {
             if (words.isBlank()) group { XTextRow("搜索全部功能", "输入功能名或关键词") }
-            else {
-                group(title = "搜索结果 · ${hits.size} 项") {
-                    if (hits.isEmpty()) XTextRow("没有相关功能", "换个关键词试试")
-                    hits.forEach { feature -> key(feature.id) { FeatureRow(feature, true, onOpen, onToggle) } }
-                }
+            else group(title = "搜索结果 · ${hits.size} 项", key = "feature_results") {
+                if (hits.isEmpty()) XTextRow("没有相关功能", "换个关键词试试")
+                hits.forEach { feature -> key(feature.id) { FeatureRow(feature, true, onOpen, onToggle) } }
             }
-        } else categories.filter { selected == null || it == selected }.forEach { section ->
-            val items = groups[section].orEmpty()
-            val enabled = items.count { it.enabled && (it.switchEnabled || it.locked) }
-            val title = "${section.title} · 已开启 $enabled/${items.size}"
-            group(title = title, key = section.name) {
-                items.forEach { feature -> key(feature.id) { FeatureRow(feature, onOpen = onOpen, onToggle = onToggle) } }
+        } else {
+            val shown = if (selected == null) categories else listOf(selected)
+            shown.forEach { item ->
+                val items = groups[item].orEmpty()
+                val enabled = items.count { it.enabled && (it.switchEnabled || it.locked) }
+                group(title = "${item.title} · 已开启 $enabled/${items.size}", key = item.name) {
+                    items.forEach { feature ->
+                        key(feature.id) { FeatureRow(feature, onOpen = onOpen, onToggle = onToggle) }
+                    }
+                }
             }
         }
     }

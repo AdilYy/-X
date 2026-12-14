@@ -50,14 +50,6 @@ private val openSourceProjects = listOf(
                 "https://github.com/androidx/androidx"
         ),
         OpenSourceProject(
-                "界面",
-                "XMillet 图标",
-                "GPL-3.0",
-                "XMillet / univers629",
-                "主页 Xposed API 标识的矢量来源。",
-                "https://github.com/univers629/XMillet"
-        ),
-        OpenSourceProject(
                 "基础库",
                 "kotlinx.serialization",
                 "Apache-2.0",
@@ -100,7 +92,6 @@ internal fun OpenSourceLicensesScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     XPage(scrollBehavior, topInset = topInset, contentBottomPadding = contentBottomPadding) {
         openSourceProjects.groupBy { it.category }.forEach { (category, projects) ->
-            // 标题与首张卡片同属一项，避免列表间距把标题和卡片拉开。
             item(key = "category:$category") {
                 Column {
                     SmallTitle(text = category)

@@ -28,6 +28,7 @@ object XConfig {
     const val KEY_MESSAGE_TIME = "feature_message_time_enabled"
     const val KEY_PROFILE_ID = "feature_profile_id_enabled"
     const val KEY_REAL_NAME_TAIL = "feature_real_name_tail_enabled"
+    const val KEY_GROUP_MEMBER_INVITER = "feature_group_member_inviter_enabled"
     const val KEY_GROUP_MEMBER_HISTORY = "feature_group_member_history_enabled"
     const val KEY_REPEAT_MESSAGE = "feature_repeat_message_enabled"
     const val KEY_VOICE_FORWARD = "feature_voice_forward_enabled"
@@ -43,12 +44,12 @@ object XConfig {
     const val KEY_FAKE_BALANCE = "feature_fake_balance_enabled"
     const val KEY_DISABLE_HOT_UPDATE = "feature_disable_hot_update_enabled"
     const val KEY_TABLET_MODE = "feature_tablet_mode_enabled"
+    const val KEY_WECHAT_STEP = "feature_wechat_step_enabled"
+    const val KEY_WECHAT_STEP_AUTO_STEP = "wechat_step_auto_step"
+    const val KEY_WECHAT_STEP_AUTO_STOP = "wechat_step_auto_stop"
+    const val KEY_WECHAT_STEP_QUIET_START = "wechat_step_quiet_start"
+    const val KEY_WECHAT_STEP_QUIET_END = "wechat_step_quiet_end"
     const val KEY_PLUS_MENU = "feature_plus_menu_enabled"
-    const val KEY_DY_TOP_TABS = "feature_dy_top_tabs_enabled"
-    const val KEY_DY_BOTTOM_TABS = "feature_dy_bottom_tabs_enabled"
-    const val KEY_DY_BOTTOM_TRANSPARENT = "feature_dy_bottom_transparent_enabled"
-    const val KEY_DY_HIDE_MENU = "feature_dy_hide_menu_enabled"
-    const val KEY_DY_HOME_ALPHA = "feature_dy_home_alpha_enabled"
     const val DEFAULT_ENABLED = true
     const val DEFAULT_VERBOSE_LOG = false
     const val DEFAULT_TYPING_REPORT_BLOCK = false
@@ -67,6 +68,7 @@ object XConfig {
     const val DEFAULT_MESSAGE_TIME = false
     const val DEFAULT_PROFILE_ID = false
     const val DEFAULT_REAL_NAME_TAIL = false
+    const val DEFAULT_GROUP_MEMBER_INVITER = false
     const val DEFAULT_GROUP_MEMBER_HISTORY = false
     const val DEFAULT_REPEAT_MESSAGE = false
     const val DEFAULT_VOICE_FORWARD = false
@@ -80,14 +82,16 @@ object XConfig {
     const val DEFAULT_GAME_EMOJI = false
     const val DEFAULT_FAKE_BALANCE = false
     const val DEFAULT_DISABLE_HOT_UPDATE = false
+    const val DEFAULT_WECHAT_STEP = false
+    const val DEFAULT_WECHAT_STEP_AUTO_STEP = "0"
+    const val DEFAULT_WECHAT_STEP_AUTO_STOP = "100000"
+    const val MAX_WECHAT_STEP_BOOST = 100000
+    const val MAX_WECHAT_STEP_AUTO_STEP = 1000
+    const val MIN_WECHAT_STEP_AUTO_STOP = 10000
+    const val MAX_WECHAT_STEP_AUTO_STOP = 100000
 
     const val DEFAULT_TABLET_MODE = false
     const val DEFAULT_PLUS_MENU = true
-    const val DEFAULT_DY_TOP_TABS = false
-    const val DEFAULT_DY_BOTTOM_TABS = false
-    const val DEFAULT_DY_BOTTOM_TRANSPARENT = false
-    const val DEFAULT_DY_HIDE_MENU = false
-    const val DEFAULT_DY_HOME_ALPHA = false
     const val DEFAULT_ANTI_REVOKE = false
     const val DEFAULT_ANTI_REVOKE_NOTICE = true
     const val DEFAULT_ANTI_REVOKE_NOTICE_TEXT = "{name}撤回了一条消息:{content}"

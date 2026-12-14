@@ -280,6 +280,29 @@ class FeatureInstallationTest {
         assertTrue("required" in hooks.live)
     }
 
+    @Test fun `等待缓存期间关闭总开关会阻止普通功能补装`() {
+        val flags = mutableMapOf(XConfig.KEY_ENABLED to true)
+        val hooks = Hooks()
+        val delayed = feature("late") { it.hooks.hook(target, callback, "late") }
+        val manager = FeatureManager(features = listOf(delayed))
+        val base = context(hooks, config = FakeConfig(flags))
+        flags[XConfig.KEY_ENABLED] = false
+        assertEquals(0, manager.reinstall(base))
+        assertFalse("late" in hooks.live)
+        flags[XConfig.KEY_ENABLED] = true
+        assertEquals(1, manager.reinstall(base))
+    }
+
+    @Test fun `一个目标补解析异常不影响同进程的其他功能`() {
+        val hooks = Hooks()
+        val base = FeatureContext(HookManager(hooks.framework, "test"), FakeConfig(), emptyMap(),
+                javaClass.classLoader!!, fallback = com.x.adapt.TargetFallback { error("missing") })
+        val other = feature("independent") { it.hooks.hook(target, callback, "ok") }
+        val report = FeatureManager(features = listOf(AntiRevokeFeature(), other)).install(base)
+        assertTrue("anti_revoke" in report.failed)
+        assertEquals(setOf("independent"), report.installed)
+    }
+
     @Test fun `补装失败继续回滚而成功补装后不重复安装`() {
         val hooks = Hooks()
         val feature = feature("test_reinstall") { context ->

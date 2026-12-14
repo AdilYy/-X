@@ -16,7 +16,6 @@ import com.x.feature.wechat.UiSupport
 import com.x.ui.components.*
 import java.io.File
 import java.time.LocalDateTime
-import java.time.YearMonth
 import java.time.ZoneId
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -65,13 +64,13 @@ internal fun AiConversationDialog(
     val apiChannel = remember { ApiMediaRuntime.current }
     var apiSnapshot by remember { mutableStateOf<Pair<List<ApiProfile>, String>?>(null) }
     var apiCall by remember { mutableStateOf<AiCancellation?>(null) }
-    // 今天与三个常用跨度，再留自定义；6 小时、12 小时与 24 小时重叠，已删掉。
-    val presets = listOf("今天", "最近1小时", "最近24小时", "最近7天")
+    val presets = listOf("今天", "昨天", "最近1小时", "最近24小时", "最近7天")
     val labels = presets + "自定义"
     fun presetRange(index: Int): AiTimeRange = when (index) {
         0 -> AiTimeRange.today()
-        1 -> AiTimeRange.recent(1)
-        2 -> AiTimeRange.recent(24)
+        1 -> AiTimeRange.yesterday()
+        2 -> AiTimeRange.recent(1)
+        3 -> AiTimeRange.recent(24)
         else -> AiTimeRange.recent(168)
     }
     val colors = MiuixTheme.colorScheme
@@ -282,7 +281,7 @@ internal fun AiConversationDialog(
                             onSelected = { output = AiResultStyle.entries[it] }, horizontalPadding = 0.dp)
                     AiSupportingText("最长30天；文字和图片使用同一份总结结果。")
                 } else AiSupportingText("将这条消息整理为简短要点。")
-                AiDialogStep.DATE -> AiDateTimePicker(date) { date = it }
+                AiDialogStep.DATE -> XDateTimePicker(date) { date = it }
                 AiDialogStep.GENERATING, AiDialogStep.RENDERING, AiDialogStep.SAVING, AiDialogStep.SENDING -> {
                     val shown = when (step) {
                         AiDialogStep.GENERATING -> Triple(progress, AiProgress.hint(progress), AiProgress.fraction(progress))
@@ -311,31 +310,4 @@ internal fun android.content.Context.reportActivity(): android.app.Activity? {
     var current: android.content.Context? = this
     repeat(16) { if (current is android.app.Activity) return current; current = (current as? android.content.ContextWrapper)?.baseContext ?: return null }
     return null
-}
-
-@Composable
-private fun AiDateTimePicker(value: LocalDateTime, onChange: (LocalDateTime) -> Unit) {
-    var tab by remember { mutableIntStateOf(0) }
-    // 换年或换月时先把日收敛到目标月的合法范围内，避免 31 日进入只有 28 天的月份。
-    val resized = { year: Int, month: Int ->
-        val length = YearMonth.of(year, month).lengthOfMonth()
-        value.withDayOfMonth(1).withYear(year).withMonth(month).withDayOfMonth(minOf(value.dayOfMonth, length))
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        XTabs(listOf("日期", "时间"), tab, { tab = it }, horizontalPadding = 0.dp)
-        Row(Modifier.fillMaxWidth()) {
-            if (tab == 0) {
-                NumberPicker(value.year, { onChange(resized(it, value.monthValue)) }, Modifier.weight(1f), range = 2011..LocalDateTime.now().year + 1,
-                        visibleItemCount = 3, textStyle = MiuixTheme.textStyles.main)
-                NumberPicker(value.monthValue, { onChange(resized(value.year, it)) }, Modifier.weight(1f), range = 1..12, label = { "${it}月" },
-                        visibleItemCount = 3, textStyle = MiuixTheme.textStyles.main)
-                NumberPicker(value.dayOfMonth, { onChange(value.withDayOfMonth(it)) }, Modifier.weight(1f), range = 1..YearMonth.of(value.year, value.month).lengthOfMonth(),
-                        label = { "${it}日" }, visibleItemCount = 3, textStyle = MiuixTheme.textStyles.main)
-            } else {
-                NumberPicker(value.hour, { onChange(value.withHour(it)) }, Modifier.weight(1f), range = 0..23, label = { "${it}时" }, visibleItemCount = 3)
-                NumberPicker(value.minute, { onChange(value.withMinute(it)) }, Modifier.weight(1f), range = 0..59, label = { "${it}分" }, visibleItemCount = 3)
-            }
-        }
-        AiSupportingText(AiTimeRange.format(value.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()))
-    }
 }

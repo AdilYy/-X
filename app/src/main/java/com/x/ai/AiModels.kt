@@ -9,10 +9,9 @@ import java.time.format.ResolverStyle
 
 internal enum class AiProviderKind(
         val title: String,
-        val baseAddress: String = "",
         val defaultFormat: AiFormat = AiFormat.CHAT
 ) {
-    OPENAI_COMPATIBLE("OpenAI", "https://api.openai.com/v1", AiFormat.RESPONSES)
+    OPENAI_COMPATIBLE("OpenAI", AiFormat.RESPONSES)
 }
 
 internal enum class AiCapability(val title: String) {
@@ -141,8 +140,20 @@ internal data class AiTimeRange(val start: Long, val end: Long) {
         fun parse(value: String): Long = LocalDateTime.parse(value.trim(), formatter).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         fun recent(hours: Int, now: Long = System.currentTimeMillis()): AiTimeRange = AiTimeRange(now - hours * 3_600_000L, now)
         /** 今天：本地时区零点到此刻。 */
-        fun today(now: Long = System.currentTimeMillis()): AiTimeRange =
-                AiTimeRange(java.time.LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(), now)
+        fun today(now: Long = System.currentTimeMillis()): AiTimeRange {
+            val zone = ZoneId.systemDefault()
+            val date = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+            return AiTimeRange(date.atStartOfDay(zone).toInstant().toEpochMilli(), now)
+        }
+
+        /** 昨天：本地时区昨天零点到今天零点。 */
+        fun yesterday(now: Long = System.currentTimeMillis()): AiTimeRange {
+            val zone = ZoneId.systemDefault()
+            val date = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+            val today = date.atStartOfDay(zone).toInstant().toEpochMilli()
+            val start = date.minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            return AiTimeRange(start, today - 1L)
+        }
     }
 }
 

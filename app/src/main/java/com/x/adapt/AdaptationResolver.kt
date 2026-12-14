@@ -64,7 +64,8 @@ object AdaptationResolver {
                                 },
                                 expectedDexFingerprint = inputs.fingerprint(),
                                 onIndexing = onIndexing,
-                                rules = ruleSet.rules.filter { targetIds == null || it.id in targetIds }
+                                rules = ruleSet.rules.filter { targetIds == null || it.id in targetIds },
+                                inputs = inputs
                         ).also { if (fullPassResolver == null) fullPassResolver = it }
                     }
                 },

@@ -45,34 +45,33 @@ object XAdaptationOverlay {
 
     private const val TAG = "X/AdaptOverlay"
 
-    /** 解析开始到立窗的等待：只留一帧让宿主的页面先落定，解析结论一律走进度条。 */
+    /** 解析进度窗的显示延迟。 */
     private const val SHOW_DELAY_MS = 400L
 
     private const val RETRY_INTERVAL_MS = 500L
 
-    /** 弹窗首帧之后再开始实时重查，避免DEX索引与首帧绘制抢主线程。 */
+    /** 弹窗首帧后的重查延迟。 */
     private const val RECHECK_DELAY_MS = 1_200L
 
     /** 等主线程空闲的上限，超过就直接组合。 */
     private const val IDLE_WAIT_MS = 1_200L
 
-    /** 进度刷新节流，避免每个目标都触发一次重组。 */
+    /** 进度刷新间隔。 */
     private const val PROGRESS_THROTTLE_MS = 80L
 
     private val main = Handler(Looper.getMainLooper())
 
-    // 弹窗要能被外部（宿主页面失效）关掉，只能由单例持有。
     @SuppressLint("StaticFieldLeak")
     @Volatile
     private var current: OverlayMount? = null
     private val dialogVisible = mutableStateOf(false)
     private var afterDismiss: (() -> Unit)? = null
 
-    /** 用户点按钮 / 返回关掉的报告窗，不算「页面失效」，调用方不要再把报告写回去重弹。 */
+    /** 报告窗是否已由用户关闭。 */
     @Volatile
     private var dismissedByUser = false
 
-    /** 解析阶段还在等页面：为 false 时说明解析结束或窗口已交出去。 */
+    /** 进度窗是否在等待宿主页面。 */
     @Volatile
     private var waitingParse = false
 
@@ -86,7 +85,7 @@ object XAdaptationOverlay {
     @Volatile
     private var shownAt = 0L
 
-    /** true 表示窗口停在解析阶段，false 表示已换成结论。 */
+    /** 是否正在显示解析进度。 */
     private val parsing = mutableStateOf(false)
 
     private val parseDialog = mutableStateOf(false)
@@ -106,22 +105,22 @@ object XAdaptationOverlay {
     /** 底部状态行：实时重查结论。 */
     private val status = mutableStateOf("")
 
-    /** 实时重查把缺失项救回来了，主按钮换成重启。 */
+    /** 本次重查是否恢复了缺失项。 */
     private val improved = mutableStateOf(false)
 
     /** 这一轮是全量解析，重启才能接管启动期调用。 */
     private val restart = mutableStateOf(false)
 
-    /** 解析结束、缓存命中且无需重启：窗口停在「适配完成」而不是普通的检查结论。 */
+    /** 适配完成且无需重启。 */
     private val completed = mutableStateOf(false)
 
     /** 问题明细，与正文一起展示，并一起写进「复制诊断」。 */
     private val issues = mutableStateOf<List<AdaptationIssue>>(emptyList())
 
-    /** 受影响的功能数量，按功能去重；与明细条数不是一回事。 */
+    /** 受影响的功能数量。 */
     private val attentionCount = mutableStateOf(0)
 
-    /** 受影响功能的名字，弹窗直接列出，避免只说数量。 */
+    /** 受影响的功能名称。 */
     private val attentionFeatures = mutableStateOf<List<String>>(emptyList())
 
     /** 本轮适配没跑完，正文只说原因，不列功能。 */
@@ -186,11 +185,7 @@ object XAdaptationOverlay {
         XLog.i(TAG, "解析结束，未弹出的进度窗收起")
     }
 
-    /**
-     * 解析结束且有结论：窗口还停在解析阶段就地切换，返回是否切换成功。
-     *
-     * <p>返回 false 时调用方自己排队重挂，避免报告被一个正在关闭的窗口吞掉。</p>
-     */
+    /** 在当前进度窗中显示适配报告。 */
     fun showReportInPlace(
             report: String,
             reportFacts: AdaptationFacts,
@@ -229,12 +224,7 @@ object XAdaptationOverlay {
         return true
     }
 
-    /**
-     * 解析结束时无需重启（缓存命中）：进度窗就地换成「适配完成」，返回是否切换成功。
-     *
-     * <p>解析窗已经出现就说明这一轮不算秒结束，收窗不给结论会让人以为解析没跑完；
-     * 没有进度窗的快速解析返回 false，调用方直接静默收尾。</p>
-     */
+    /** 在当前进度窗中显示适配完成提示。 */
     fun showParsingDone(summary: String, result: AdaptationCheck.Result? = null): Boolean {
         val mount = current
         if (mount == null || !dialogVisible.value || !parsing.value) return false
@@ -280,13 +270,7 @@ object XAdaptationOverlay {
         status.value = ""
     }
 
-    /**
-     * @param report 本次适配检查的内容（多行文本，由 [AdaptationCheck] 生成）
-     * @param reportFacts 正文的逐行事实，为空时展示 [report] 整文本
-     * @param detail 逐条问题，与正文一起展示，并一起写进「复制诊断」
-     * @param needsRestart 这一轮是否需要重启宿主才生效
-     * @return 是否真的挂上了弹窗；false 时调用方会把报告留着下次再弹
-     */
+    /** 在宿主页面展示适配检查结果和问题明细。 */
     fun show(
             activity: Activity,
             report: String,
@@ -321,7 +305,6 @@ object XAdaptationOverlay {
         current = mount
         dialogVisible.value = true
         XLog.i(TAG, "弹窗容器挂载完成，耗时 ${SystemClock.elapsedRealtime() - startedAt}ms")
-        // 首次组合要加载 Compose 运行时与主题，等主线程空下来再做，别和宿主的启动任务互相拖帧。
         shownAt = startedAt
         whenIdle {
             if (current !== mount) return@whenIdle
@@ -341,46 +324,26 @@ object XAdaptationOverlay {
     /** 弹窗是否是用户自己关掉的（点按钮 / 返回键）。 */
     fun wasDismissedByUser(): Boolean = dismissedByUser
 
-    /**
-     * 用户点了「立即重启」：窗口跟着进程一起消失，不算「页面失效」。
-     *
-     * <p>置位后 [com.x.diagnostics.AdaptationCheck] 的收尾检查不会再把这轮报告写回 SP，
-     * 否则宿主重启回来会发现待展示报告还在，于是把同一份结论又弹一遍。</p>
-     */
+    /** 将本轮报告标记为已处理。 */
     fun markRestarting() {
         dismissedByUser = true
     }
 
-    /**
-     * 弹窗是否还挂在指定页面的窗口上。
-     *
-     * <p>宿主切页或重建窗口后 decorView 换了一个，之前的 root 等于已经消失，
-     * 调用方要据此决定是否把报告写回去重弹。</p>
-     */
+    /** 弹窗是否仍挂在指定页面上。 */
     fun isAttachedTo(activity: Activity): Boolean = current?.isAttachedTo(activity) ?: false
 
     internal fun hostActivity(): Activity? = current?.activity
 
-    /**
-     * 窗口是否已经不在前台页面上。
-     *
-     * <p>宿主换页会把窗口一起带走，但容器仍挂在旧 decorView 上，只看 parent 判不出来，
-     * 得比对当前前台页面。</p>
-     */
+    /** 进度窗是否已离开前台页面。 */
     private fun isLost(mount: OverlayMount): Boolean {
         if (mount.activity.isFinishing || mount.activity.isDestroyed || !mount.isAttachedTo(mount.activity)) {
             return true
         }
-        // 取不到前台页面时不能判丢：宿主正在切页不代表窗口已经失效，判丢会让结论白丢一次。
         val host = XActivity.current() ?: return false
         return !mount.isAttachedTo(host)
     }
 
-    /**
-     * 主线程空下来再执行：冷启动期宿主还在忙着建界面，这时插入 Compose 首次组合会被拖成一段长卡顿。
-     *
-     * <p>最多等 [IDLE_WAIT_MS]，等不到就直接执行，弹窗晚一点出来无碍。</p>
-     */
+    /** 主线程空闲或等待超时时执行一次。 */
     private fun whenIdle(action: Runnable) {
         val queue = Looper.getMainLooper().queue
         val fired = AtomicBoolean(false)
@@ -477,7 +440,6 @@ object XAdaptationOverlay {
         recheckStarted = true
         val activity = mount.activity
         AdaptationCheck.recheckAsync { result ->
-            // 正文与事实的拼接留在后台，主线程只赋值，弹窗动画期间不额外掉帧。
             val updated = result.result
             val bodyText = updated?.body()
             val factRows = updated?.facts()
@@ -702,7 +664,7 @@ object XAdaptationOverlay {
         }
     }
 
-    /** 结论标题：只说功能数量，不再用目标条目数。 */
+    /** 结论标题：只显示功能数量。 */
     private fun summaryTitle(): String = when {
         initializationFailed.value -> "适配未完成"
         attentionCount.value > 0 -> "${attentionCount.value} 个功能暂不可用"
@@ -765,8 +727,6 @@ object XAdaptationOverlay {
     private fun openSettings(activity: Activity, mount: OverlayMount) {
         if (current !== mount || restarting.value) return
         dismiss(mount, resumePending = false) {
-            // 隔一帧再挂设置页：同一帧里 detach 一个 ComposeView、再 attach 另一个，
-            // 新页面的触摸节点可能没注册上。
             mount.postAfterDetach { SettingsOverlay.showDiagnostics(activity) }
         }
     }

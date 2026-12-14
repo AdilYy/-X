@@ -142,8 +142,7 @@ internal fun AiConfigScreen(
             val fallback = models.firstOrNull { it.id == modelId && it.enabled }
             listOf(AiCapability.CHAT, AiCapability.SUMMARY, AiCapability.IMAGE_GENERATION).forEach { capability ->
                 val title = capability.title
-                // /models 不返回能力元数据，生图模型由用户直接指定，不按声明过滤。
-                val image = capability !in setOf(AiCapability.CHAT, AiCapability.SUMMARY)
+                val image = capability == AiCapability.IMAGE_GENERATION
                 val pool = candidates.flatMap { provider ->
                     provider.models.filter { it.enabled }
                             .map { model -> provider to model }
@@ -188,7 +187,7 @@ internal fun AiServiceScreen(
     val operation = remember(id) { AiUiOperation() }
     var loaded by remember(id) { mutableStateOf(false) }
     var name by remember(id) { mutableStateOf(if (isNew) "新 AI 服务" else "") }
-    var options by remember(id) { mutableStateOf(AiOptions(AiProviderKind.OPENAI_COMPATIBLE.baseAddress,
+    var options by remember(id) { mutableStateOf(AiOptions(
             format = AiProviderKind.OPENAI_COMPATIBLE.defaultFormat)) }
     var models by remember(id) { mutableStateOf(emptyList<AiModel>()) }
     var confirmingDelete by remember(id) { mutableStateOf(false) }

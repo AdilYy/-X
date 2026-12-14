@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "hostId": "wechat",
-  "rulesVersion": 83,
+  "rulesVersion": 90,
   "signature": "",
   "rules": [
     {
@@ -267,18 +267,7 @@
       "strings": ["onLongClickMenuItemSelected", "do transmit, long click info is %s"],
       "packagePrefix": "Lcom/tencent/mm/plugin/fav/ui/FavoriteIndexUI",
       "paramCount": 4,
-      "returnType": "void",
-      "maxVersionCode": 3219
-    },
-    {
-      "id": "fav_menu_click",
-      "name": "收藏长按菜单点击",
-      "strings": ["onLongClickMenuItemSelected", "do transmit, long click info is %s"],
-      "methodName": "f8",
-      "paramCount": 4,
-      "returnType": "void",
-      "packagePrefix": "Lcom/tencent/mm/plugin/fav/ui/FavoriteIndexUI",
-      "minVersionCode": 3220
+      "returnType": "void"
     },
     {
       "id": "fav_activity_result",
@@ -304,33 +293,14 @@
       "classStrings": ["MicroMsg.Fav.FavApiLogic"],
       "invokes": ["Ljava/lang/String;->trim()Ljava/lang/String;", "Ljava/lang/String;->getBytes()[B"],
       "paramCount": 1,
-      "returnType": "java.lang.String",
-      "maxVersionCode": 3219
-    },
-    {
-      "id": "fav_data_path",
-      "name": "收藏数据路径",
-      "classStrings": ["MicroMsg.Fav.FavApiLogic"],
-      "invokes": ["Ljava/lang/String;->trim()Ljava/lang/String;", "Ljava/lang/String;->getBytes()[B"],
-      "paramCount": 1,
-      "returnType": "java.lang.String",
-      "minVersionCode": 3220
+      "returnType": "java.lang.String"
     },
     {
       "id": "fav_download",
       "name": "收藏下载",
       "strings": ["restartItemDownload"],
       "paramCount": 2,
-      "returnType": "void",
-      "maxVersionCode": 3219
-    },
-    {
-      "id": "fav_download",
-      "name": "收藏下载",
-      "strings": ["restartItemDownload"],
-      "paramCount": 2,
-      "returnType": "void",
-      "minVersionCode": 3220
+      "returnType": "void"
     },
     {
       "id": "fav_vfs_open",
@@ -583,10 +553,14 @@
     {
       "id": "sns_menu_click_improve_2",
       "name": "朋友圈长按菜单点击（备选二）",
-      "strings": ["onMMMenuItemSelected", "com.tencent.mm.plugin.sns.ui.improve.item.click.BaseImproveClick$register$2"],
+      "strings": ["onMMMenuItemSelected"],
       "methodName": "onMMMenuItemSelected",
       "paramCount": 2,
-      "returnType": "void"
+      "returnType": "void",
+      "anyOf": [
+        {"strings": ["com.tencent.mm.plugin.sns.ui.improve.item.click.BaseImproveClick$register$2"]},
+        {"strings": ["com.tencent.mm.plugin.sns.ui.improve.item.click.BaseImproveClick$register$4"]}
+      ]
     },
     {
       "id": "sns_menu_click_improve_3",
@@ -609,8 +583,7 @@
       "name": "游戏表情发送",
       "classStrings": ["MicroMsg.emoji.EmojiMgrImpl"],
       "paramCount": 5,
-      "returnType": "void",
-      "anyOf": [{"methodName": "Y"}, {"methodName": "Z"}]
+      "returnType": "void"
     },
     {
       "id": "revoke_syscmd",
@@ -749,22 +722,14 @@
     {
       "id": "display_name",
       "name": "显示名解析",
-      "strings": [],
       "classStrings": ["setShowSoftInputOnFocus exception!"],
-      "invokes": ["Lcom/tencent/mm/contact/s;->M0()Ljava/lang/String;"],
       "paramCount": 2,
       "returnType": "java.lang.String",
-      "maxVersionCode": 3219
-    },
-    {
-      "id": "display_name",
-      "name": "显示名解析",
-      "strings": [],
-      "classStrings": ["setShowSoftInputOnFocus exception!"],
-      "invokes": ["Lcom/tencent/mm/contact/s;->N0()Ljava/lang/String;"],
-      "paramCount": 2,
-      "returnType": "java.lang.String",
-      "minVersionCode": 3220
+      "minVersionCode": 3220,
+      "anyOf": [
+        {"invokes": ["Lcom/tencent/mm/contact/s;->N0()Ljava/lang/String;"]},
+        {"invokes": ["Lcom/tencent/mm/contact/s;->M0()Ljava/lang/String;"]}
+      ]
     },
     {
       "id": "message_digest",
@@ -873,8 +838,11 @@
       "name": "平板登录按钮",
       "strings": ["loginAsOtherDeviceBtn"],
       "exactStrings": true,
-      "paramCount": 2,
-      "returnType": "void"
+      "returnType": "void",
+      "anyOf": [
+        {"paramCount": 2},
+        {"paramCount": 3}
+      ]
     },
     {
       "id": "plus_menu_on_item_click",
@@ -967,6 +935,42 @@
       ],
       "paramCount": 2,
       "returnType": "void"
+    },
+
+    {
+      "id": "wechat_step_upload",
+      "name": "微信运动步数上传",
+      "strings": ["update device Step time: %s stepCount: %s"],
+      "exactStrings": true,
+      "paramTypes": ["long"],
+      "returnType": "boolean"
+    },
+
+    {
+      "id": "wechat_step_today",
+      "name": "微信运动今日步数",
+      "strings": ["get today step from %s todayStep %d"],
+      "exactStrings": true,
+      "paramCount": 0,
+      "returnType": "long"
+    },
+
+    {
+      "id": "wechat_step_service",
+      "name": "微信运动计步服务",
+      "kind": "class",
+      "strings": ["com.tencent.mm.plugin.sport.uploadstep"],
+      "exactStrings": true,
+      "methodName": "onAccountInitialized",
+      "paramTypes": ["android.content.Context"],
+      "returnType": "void"
+    },
+
+    {
+      "id": "wechat_step_scene",
+      "name": "微信运动步数上传请求",
+      "kind": "class",
+      "classStrings": ["MicroMsg.Sport.NetSceneUploadDeviceStep"]
     }
   ]
 }

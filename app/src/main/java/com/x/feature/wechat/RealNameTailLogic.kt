@@ -1,10 +1,10 @@
 package com.x.feature.wechat
 
-/** 实名校验结果的解析规则与行标题状态。 */
+/** 实名校验结果的解析规则与行右侧状态。 */
 object RealNameTailLogic {
 
-    /** 行标题前缀。 */
-    const val TITLE_PREFIX = "实名校验："
+    /** 行标题。 */
+    const val TITLE = "实名校验"
 
     /** 还没查过时的占位。 */
     const val PENDING = "点击查询"
@@ -85,15 +85,15 @@ object RealNameTailLogic {
     /** 形状检查：等价于 [acceptable] 非空，保留旧名供调用方使用。 */
     fun looksLikeName(value: String): Boolean = acceptable(value).isNotEmpty()
 
-    /** 行标题。 */
-    fun title(state: State): String = TITLE_PREFIX + state.label
+    /** 行右侧的值。 */
+    fun summary(state: State): String = state.label
 
     /** 短提示：和行标题共用前缀，避免每处各写一套文案。 */
-    fun notice(message: String): String = TITLE_PREFIX + message
+    fun notice(message: String): String = "$TITLE：$message"
 
-    /** 按展示值出标题，空值回落到「点击查询」。 */
-    fun title(value: String): String =
-            if (value.isEmpty()) title(State.Pending) else title(State.Found(value))
+    /** 按展示值出右侧文本，空值回落到「点击查询」。 */
+    fun summary(value: String): String =
+            if (value.isEmpty()) summary(State.Pending) else summary(State.Found(value))
 
     private fun isChinese(char: Char): Boolean =
             char in '\u4E00'..'\u9FFF' || char in '\u3400'..'\u4DBF'

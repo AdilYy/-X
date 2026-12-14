@@ -14,6 +14,7 @@ import com.x.config.XSettings
 import com.x.adapt.AdaptationResolver
 import com.x.adapt.HostAdapters
 import com.x.adapt.TargetStatus
+import com.x.adapt.wechat.WeChatSymbols
 import com.x.core.ResourceFallback
 import com.x.core.XLog
 import com.x.compat.CompatibilityStatus
@@ -270,6 +271,7 @@ class XModule : XposedModule() {
             val enabled = config.getBoolean(XConfig.KEY_ENABLED, XConfig.DEFAULT_ENABLED)
             if (mainProcess) {
                 XRestart.consumeScheduled(hostPrefs)
+                AdaptationCheck.clearLegacyKeys(hostPrefs)
                 com.x.ui.PendingRestartState.capture(mapOf(
                         XConfig.KEY_ENABLED to enabled,
                         XConfig.KEY_DISABLE_HOT_UPDATE to config.getBoolean(
@@ -300,6 +302,8 @@ class XModule : XposedModule() {
                 null
             }
             val version = HostVersion.read(application, profile.packageName)
+            // 符号表按宿主版本切换类名与成员名，功能层只认符号 id，不感知版本差异。
+            WeChatSymbols.bind(version.versionCode)
             val ruleSet = loadRules(profile.id, version.versionCode, moduleApk)
             // 设置入口不依赖锚点解析，先装上，避免首次全量扫描期间设置页没有入口。
             val earlyHooks = hooks
@@ -330,23 +334,32 @@ class XModule : XposedModule() {
                     if (patchState == PatchLoadState.PENDING) "" else PatchFingerprint.of(tinkerDir),
                     LoadedDexInputs.capture(loader).fingerprint()
             )
+            scope = DexCacheScope.withLoadedDex(scope, LoadedDexInputs.capture(loader).fingerprint())
             val cachePool = if (profile.usesDexEngine) DexCachePool.from(application, profile.id) else null
-            val gate = if (enabled && !mainProcess && cachePool != null) {
+            // 主进程全量解析比首轮等待窗略长，超时后再等一轮，免得刚好卡在边界上放弃装钩子。
+            var gate = if (enabled && !mainProcess && cachePool != null) {
                 DexReadyGate.await(cachePool, scope, CACHE_WAIT_MS)
             } else {
                 null
             }
-            scope = DexCacheScope.withLoadedDex(scope, LoadedDexInputs.capture(loader).fingerprint())
+            if (gate == DexReadyGate.Result.TIMEOUT && cachePool != null) {
+                XLog.w(TAG, "等待主进程缓存 $CACHE_WAIT_MS ms 未就绪，继续等 ${CACHE_EXTENDED_WAIT_MS}ms")
+                gate = DexReadyGate.await(cachePool, scope, CACHE_EXTENDED_WAIT_MS)
+            }
             // 子进程等不到主进程写完缓存就不再自己扫：多进程同时建索引会把内存峰值翻倍。
             val scanVeto = when {
                 !enabled -> "总开关关闭，仅复用入口缓存"
-                gate == DexReadyGate.Result.TIMEOUT -> "子进程等待主进程缓存超时 ${CACHE_WAIT_MS}ms"
+                gate == DexReadyGate.Result.TIMEOUT ->
+                    "子进程等待主进程缓存超时 ${CACHE_WAIT_MS + CACHE_EXTENDED_WAIT_MS}ms"
                 !mainProcess -> "子进程仅复用主进程缓存"
                 else -> null
             }
-            val targetIds = if (enabled) null else FeatureRegistry.of(profile.id)
-                    .filter { it.locked && it.processes.any { kind -> kind in processKinds } }
-                    .flatMap { it.requiredTargets }.toSet()
+            // 主进程解析整表并负责标记缓存就绪；子进程只解析本进程会安装的功能用到的目标。
+            val targetIds = when {
+                !enabled -> FeatureRegistry.scopedTargets(profile.id, processKinds, onlyLocked = true)
+                mainProcess -> null
+                else -> FeatureRegistry.scopedTargets(profile.id, processKinds)
+            }
             if (scanVeto != null) {
                 XLog.w(TAG, "降级：$scanVeto，本轮只读已有缓存")
             }
@@ -514,6 +527,12 @@ class XModule : XposedModule() {
                     partial = installReport.partial,
                     deferred = installReport.deferred
             )
+            if (gate == DexReadyGate.Result.TIMEOUT && cachePool != null && featureContext != null) {
+                scheduleLateInstall(
+                        application, profile, ruleSet, version, moduleApk, scope, cachePool,
+                        featureManager, featureContext, targetIds
+                )
+            }
             val active = installReport.installed - installReport.disabled
             val triggered = active.count { XDiagnostics.hits(it) > 0L }
             // 环境指纹只属于主进程：子进程的安装报告口径完全不同（只装少量钩子），
@@ -602,6 +621,58 @@ class XModule : XposedModule() {
         }
     }
 
+    /**
+     * 子进程等待缓存超时后，等主进程写完缓存再补装缺少锚点的功能。
+     *
+     * 子进程不在超时后自己扫描，只复用主进程的解析结果；已经装上的功能不会重复安装。
+     */
+    private fun scheduleLateInstall(
+            application: Application,
+            profile: HostProfile,
+            ruleSet: RuleSet,
+            version: HostVersion,
+            moduleApk: String?,
+            scope: String,
+            cachePool: DexCachePool,
+            featureManager: FeatureManager,
+            context: FeatureContext,
+            targetIds: Set<String>?
+    ) {
+        Thread({
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            if (DexReadyGate.await(cachePool, scope, LATE_CACHE_WAIT_MS) == DexReadyGate.Result.TIMEOUT) {
+                XLog.w(TAG, "放弃补装：主进程缓存 ${LATE_CACHE_WAIT_MS}ms 内仍未就绪")
+                return@Thread
+            }
+            val again = try {
+                AdaptationResolver.resolve(
+                        application, profile, ruleSet, version, moduleApk, scope, true, cachePool,
+                        targetIds = targetIds
+                )
+            } catch (t: Throwable) {
+                XLog.w(TAG, "补装解析失败：${t.message ?: t.javaClass.simpleName}")
+                return@Thread
+            }
+            XLog.i(TAG, "缓存就绪后补装解析：命中=${again.targets.size} 报告=${again.report.summary()}")
+            val late = FeatureContext(
+                    context.hooks, context.config, again.targets, context.loader,
+                    context.diagnostics, context.hostPackage, context.processName,
+                    context.hostVersion, context.framework, context.moduleApk,
+                    context.preferences, context.appContext, again.fallback
+            )
+            val added = try {
+                featureManager.reinstall(late)
+            } catch (t: Throwable) {
+                XLog.w(TAG, "补装功能失败：${t.message ?: t.javaClass.simpleName}")
+                return@Thread
+            }
+            XLog.i(TAG, "补齐安装 $added 个功能，钩子总数：${hooks?.count()}")
+        }, "X-LateInstall").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
     /** 模块 APK 指纹，重装或更新后指纹变化。 */
     private fun moduleStamp(moduleApk: String?): String {
         if (moduleApk.isNullOrEmpty()) return "none"
@@ -664,5 +735,11 @@ class XModule : XposedModule() {
 
         /** 其他进程正在解析时，本进程等缓存就绪的上限；主进程全量解析约十秒。 */
         const val CACHE_WAIT_MS = 12_000L
+
+        /** 首轮未就绪时追加的等待窗，留给主进程跑完剩下的锚点。 */
+        const val CACHE_EXTENDED_WAIT_MS = 40_000L
+
+        /** 本轮已降级，等主进程写完缓存后再补装功能的上限。 */
+        const val LATE_CACHE_WAIT_MS = 120_000L
     }
 }

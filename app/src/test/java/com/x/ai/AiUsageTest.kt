@@ -75,6 +75,20 @@ class AiUsageTest {
         assertEquals(12L, stats.total)
     }
 
+    @Test fun `界面和后台使用不同实例时也能收到记账与清空通知`() {
+        val preferences = MemoryPreferences()
+        val reader = AiUsageStore(ContextWrapper(null), preferences)
+        val writer = AiUsageStore(ContextWrapper(null), preferences)
+        val initial = reader.changes.value
+        writer.recordRequest(true)
+        writer.record(AiUsage(total = 21L))
+        assertEquals(initial + 2, reader.changes.value)
+        assertEquals(21L, reader.snapshot().total)
+        writer.clear()
+        assertEquals(initial + 3, reader.changes.value)
+        assertEquals(0L, reader.snapshot().requests)
+    }
+
     @Test fun dailyLedgerKeepsSevenDaysAndBreakdown() {
         val store = AiUsageStore(ContextWrapper(null), MemoryPreferences())
         store.record(AiUsage(10, 5, 15, 3, 2))

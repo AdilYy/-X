@@ -665,6 +665,23 @@ class HostWriteApi internal constructor(private val context: FeatureContext,
         return name
     }
 
+    /** 当前群成员的邀请人。 */
+    @Synchronized
+    internal fun groupMemberInviter(account: String, room: String, member: String): GroupMemberInviter.Inviter {
+        require(account.isNotBlank() && editAccount() == account)
+        require(ProfilePageLogic.isRoom(room) && member.isNotBlank() && !ProfilePageLogic.isRoom(member))
+        val database = messageDb() ?: error("群资料尚未就绪")
+        val query = dbQuery ?: error("群资料查询接口未就绪")
+        val cursor = query.invoke(database, "SELECT roomdata FROM chatroom WHERE chatroomname=? LIMIT 1", arrayOf(room))
+                as? android.database.Cursor ?: error("群资料无法读取")
+        val data = cursor.use { if (it.moveToFirst() && !it.isNull(0)) it.getBlob(0) else null }
+        check(editAccount() == account)
+        val inviter = data?.let { GroupMemberInviter.resolve(it, member) { id -> contactName(id, room) } }
+                ?: GroupMemberInviter.Inviter()
+        check(editAccount() == account)
+        return inviter
+    }
+
     @Synchronized
     internal fun contactName(username: String, talker: String? = null): String {
         return WeChatNames.display(context.target("display_name"), username, talker) { runCatching {

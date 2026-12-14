@@ -50,7 +50,8 @@ internal class VoiceHostSend(private val context: FeatureContext) {
                     it.returnType == Boolean::class.javaPrimitiveType)
             it.isAccessible = true
         }
-        val insert = method(fileClass, "N1", Boolean::class.javaPrimitiveType!!, false, messageClass)
+        val insert = method(fileClass, WeChatSymbols.VOICE_FILE_INSERT,
+                Boolean::class.javaPrimitiveType!!, false, messageClass)
         val record = method(infoClass, "u", Boolean::class.javaPrimitiveType!!, true,
                 String::class.java, Int::class.javaPrimitiveType!!, Int::class.javaPrimitiveType!!,
                 entityClass, String::class.java)
@@ -60,10 +61,12 @@ internal class VoiceHostSend(private val context: FeatureContext) {
         val submit = method(queueClass, "g", Boolean::class.javaPrimitiveType!!, false, sceneBase)
         val sceneCtor = type(WeChatSymbols.VOICE_SCENE)
                 .getDeclaredConstructor(String::class.java, Int::class.javaPrimitiveType).apply { isAccessible = true }
-        val newFile = method(fileClass, "t1", String::class.java, true, String::class.java, String::class.java)
+        val newFile = method(fileClass, WeChatSymbols.VOICE_FILE_NEW, String::class.java, true,
+                String::class.java, String::class.java)
                 .invoke(null, account, prefix) as? String
         check(!newFile.isNullOrEmpty()) { "语音文件名不可用" }
-        val storage = method(type(WeChatSymbols.VOICE_STORAGE), "Hj", fileClass, true).invoke(null)
+        val storage = method(type(WeChatSymbols.VOICE_STORAGE), WeChatSymbols.VOICE_STORAGE_GET,
+                fileClass, true).invoke(null)
         check(storage != null) { "语音存储未就绪" }
         val message = messageClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
         val now = System.currentTimeMillis() / 1000L

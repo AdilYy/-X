@@ -375,7 +375,6 @@ internal object AiReportPoster {
     }
 
     private fun typeRows(stats: AiSummaryStats?): List<Triple<String, Long, Int>> {
-        // 「其他」只在末尾合并成一项，先单独摘出，避免图例出现两个同名项。
         val otherTitle = AiMessageKind.OTHER.title
         val raw = stats?.types().orEmpty().filter { it.second > 0 }
         val other = raw.firstOrNull { it.first == otherTitle }?.second ?: 0L

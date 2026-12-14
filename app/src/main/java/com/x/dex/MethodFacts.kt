@@ -4,12 +4,13 @@ import com.x.rule.AccessFlag
 import com.x.rule.AnchorRule
 import com.x.rule.MatchMode
 import com.x.rule.MatchPattern
+import com.x.rule.MethodShape
 
 /**
  * 候选方法在索引数据上的条件核对。
  *
- * 覆盖方法名、参数个数、参数类型、返回类型、完整签名与访问标志；出现调用、字段、注解、
- * 字符串等索引字段判定不了的条件时，规则整体仍交给引擎 matcher。
+ * 覆盖方法名、参数个数、参数类型、返回类型、完整签名、访问标志以及备选与排除组；
+ * 组内出现调用、字段、字符串等索引字段判定不了的条件时，规则整体仍交给引擎 matcher。
  */
 internal object MethodFacts {
 
@@ -18,8 +19,20 @@ internal object MethodFacts {
         // 多字符串在引擎里按集合语义收窄，集合的成立方式不在本类覆盖范围内。
         if (rule.strings.size != 1) return false
         if (rule.invokes.isNotEmpty() || rule.usingFields.isNotEmpty()) return false
-        if (rule.anyOf.isNotEmpty() || rule.noneOf.isNotEmpty() || rule.classShape != null) return false
-        val shape = rule.methodShape ?: return true
+        if (rule.classShape != null) return false
+        return rule.anyOf.all(::comparable) && rule.noneOf.all(::comparable) &&
+                shapeFilterable(rule.methodShape)
+    }
+
+    /** 备选与排除组只能带当前候选上可核对的条件；组内自带的字符串证据没有种子可依。 */
+    private fun comparable(rule: AnchorRule): Boolean =
+            rule.strings.isEmpty() && rule.classStrings.isEmpty() && rule.classShape == null &&
+                    rule.invokes.isEmpty() && rule.usingFields.isEmpty() &&
+                    rule.anyOf.all(::comparable) && rule.noneOf.all(::comparable) &&
+                    shapeFilterable(rule.methodShape)
+
+    private fun shapeFilterable(shape: MethodShape?): Boolean {
+        if (shape == null) return true
         return shape.params == null && shape.protoShorty == null &&
                 shape.declaredClass == null && shape.declaredClassShape == null &&
                 shape.returnTypeShape == null && shape.paramTypes.isEmpty() &&
@@ -50,6 +63,16 @@ internal object MethodFacts {
             for (index in expected.indices) {
                 if (paramTypes[index] != DexKitMatchers.javaTypeName(expected[index])) return false
             }
+        }
+        if (!rule.anyOf.isEmpty() && rule.anyOf.none {
+                    matches(it, name, paramCount, paramTypes, returnType, descriptor, accessFlags)
+                }) {
+            return false
+        }
+        if (rule.noneOf.any {
+                    matches(it, name, paramCount, paramTypes, returnType, descriptor, accessFlags)
+                }) {
+            return false
         }
         val shape = rule.methodShape ?: return true
         shape.name?.let { if (!it.accepts(name)) return false }

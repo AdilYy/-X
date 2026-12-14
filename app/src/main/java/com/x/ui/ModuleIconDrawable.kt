@@ -58,7 +58,6 @@ class ModuleIconDrawable(context: Context, iconColor: Int = Color.WHITE) : Drawa
         invalidateSelf()
     }
 
-    /** 该方法在 Drawable 里已过时，但仍是抽象方法必须实现，返回值语义与父类一致。 */
     @Suppress("OVERRIDE_DEPRECATION")
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 
@@ -87,7 +86,7 @@ class ModuleIconDrawable(context: Context, iconColor: Int = Color.WHITE) : Drawa
     private companion object {
         const val ICON_SIZE_DP = 24f
 
-        /** 图形在目标方框里的占比，与微信自带菜单图标的留白观感对齐。 */
+        /** 图形在目标方框里的占比。 */
         const val CONTENT_RATIO = 0.94f
 
         const val DESIGN_SIDE = 24f

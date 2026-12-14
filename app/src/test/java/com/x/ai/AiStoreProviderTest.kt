@@ -86,10 +86,9 @@ class AiStoreProviderTest {
         assertTrue(store.mergeModels("mimo", emptyList(), kind).isEmpty())
         val models = store.mergeModels("mimo", listOf("remote-model"), kind)
         val chosen = models.single()
-        store.saveProfile("mimo", "兼容接口", options(chosen.id, "mimo-secret", kind.baseAddress), models, kind)
+        store.saveProfile("mimo", "兼容接口", options(chosen.id, "mimo-secret", "https://mimo.example/v1"), models, kind)
         store.saveRoutes(mapOf(AiCapability.CHAT to AiModelRoute("mimo", chosen.id)))
 
-        assertEquals("https://api.openai.com/v1", kind.baseAddress)
         assertEquals(listOf("remote-model"), models.map { it.id })
         assertEquals(kind, store.resolve(AiCapability.CHAT).profile.kind)
         assertEquals(chosen.id, store.resolve(AiCapability.CHAT).model.id)

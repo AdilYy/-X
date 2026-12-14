@@ -78,18 +78,14 @@ object VoicePathSupport {
 
     internal fun hostPaths(loader: ClassLoader): HostPaths {
         fun type(name: String) = requireNotNull(Reflect.classOf(name, loader))
-        val getter = requireNotNull(Reflect.methodUp(type(WeChatSymbols.VFS_PROVIDER), "c", Class::class.java))
-        check(Modifier.isStatic(getter.modifiers))
-        val provider = requireNotNull(getter.invoke(null, type(WeChatSymbols.VFS_SERVICE)))
+        val provider = fileService(loader)
         val context = requireNotNull(Reflect.readStatic(Reflect.field(type(WeChatSymbols.VFS_CONTEXT), "j")))
         return HostPaths(provider, context, type(WeChatSymbols.VFS_PATH), type(WeChatSymbols.VFS_CONTEXT))
     }
 
     internal fun fileService(loader: ClassLoader): Any {
         val service = requireNotNull(Reflect.classOf(WeChatSymbols.VFS_SERVICE, loader))
-        val getter = requireNotNull(Reflect.methodUp(Reflect.classOf(WeChatSymbols.VFS_PROVIDER, loader), "c", Class::class.java))
-        check(Modifier.isStatic(getter.modifiers))
-        return requireNotNull(getter.invoke(null, service)) { "宿主文件服务尚未就绪" }
+        return requireNotNull(WeChatSymbols.pluginService(loader, service)) { "宿主文件服务尚未就绪" }
     }
 
     /** 宿主语音源路径和目标路径。 */
@@ -99,9 +95,11 @@ object VoicePathSupport {
             private val owner: Class<*>,
             private val contextType: Class<*>
     ) {
-        fun source(name: String): String? = method("hk", false).invoke(provider, context, name, false) as? String
+        fun source(name: String): String? =
+                method(WeChatSymbols.VFS_PATH_SOURCE, false).invoke(provider, context, name, false) as? String
 
-        fun target(name: String): String? = method("ik", true).invoke(provider, context, name, false, true) as? String
+        fun target(name: String): String? =
+                method(WeChatSymbols.VFS_PATH_TARGET, true).invoke(provider, context, name, false, true) as? String
 
         private fun method(name: String, target: Boolean): Method {
             val params = mutableListOf(contextType, String::class.java, Boolean::class.javaPrimitiveType!!)

@@ -9,7 +9,7 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 
-/** 业务数据仓库：朋友圈删除记录与消息编辑备份。 */
+/** 模块业务数据、分区配置与消息编辑备份。 */
 object XDataStore {
 
     private const val TAG = "X/Data"
@@ -351,6 +351,25 @@ object XDataStore {
             XLog.w(TAG, "清空数据分区失败：" + XLog.errorType(throwable))
             0
         }
+    }
+
+    /** 清空模块全部业务数据，返回删除的记录数。 */
+    @Synchronized
+    fun clearAll(): Int {
+        val db = checkNotNull(database) { "模块数据库不可用" }
+        var removed = 0
+        db.beginTransaction()
+        try {
+            for (table in listOf("module_preferences", "sns_deleted", "edit_backup",
+                    "edit_backup_quote", "edit_backup_v2")) {
+                removed += db.delete(table, null, null)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        deletedIds.clear()
+        return removed
     }
 
     /** 插入删除记录。 */

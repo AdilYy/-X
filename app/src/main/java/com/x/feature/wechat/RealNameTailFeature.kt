@@ -19,13 +19,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 private const val TAG = "X/RealNameTail"
 /** 实名缓存所在的数据分区。 */
 internal const val REAL_NAME_NAMESPACE = "x_real_name_tail"
-private const val CONTACT_ANCHOR_TITLE = "朋友资料"
-private const val CONTACT_MOMENTS_TITLE = "朋友圈"
 
 /** 一次查询最多等这么久，超时按失败提示。 */
 private const val QUERY_TIMEOUT_MS = 15_000L
 
-/** 实名校验：资料页 ID 下方显示脱敏实名，点击重新查询。 */
+/** 实名校验：资料页显示脱敏实名，点击重新查询。 */
 class RealNameTailFeature : Feature {
 
     /** 功能元数据。 */
@@ -118,34 +116,28 @@ class RealNameTailFeature : Feature {
             ProfileRows.reportIssue(null, diagnostics, spec.id, "取页面")
             return
         }
-        val title = titleOf(wxid)
+        val summary = summaryOf(wxid)
         val existing = ProfileRows.find(screen, ProfileRows.REAL_NAME_TAIL_KEY)
         if (existing != null) {
             ProfileRows.clearIssue(diagnostics, spec.id)
             ProfileRows.order(screen)
-            applyTitle(activity, title)
+            applySummary(activity, summary)
             return
         }
         val row = ProfileRows.newRow(
-                activity, preferenceClass, ProfileRows.REAL_NAME_TAIL_KEY, title
+                activity, preferenceClass, ProfileRows.REAL_NAME_TAIL_KEY, RealNameTailLogic.TITLE, summary
         )
         if (row == null) {
             ProfileRows.reportIssue(screen, diagnostics, spec.id, "造行")
             return
         }
-        val inserted = ProfileRows.insertAfter(
-                screen,
-                row,
-                listOf(ProfileRows.GROUP_HISTORY_KEY, ProfileRows.PROFILE_ID_KEY),
-                listOf(CONTACT_ANCHOR_TITLE, CONTACT_MOMENTS_TITLE)
-        )
-        if (!inserted) {
+        if (!ProfileRows.insertContact(screen, row)) {
             ProfileRows.reportIssue(screen, diagnostics, spec.id, "插入")
             return
         }
         ProfileRows.clearIssue(diagnostics, spec.id)
-        XLog.i(TAG, "已插入实名校验行，长度=${title.length}")
-        ProfileRows.bind(activity, title) { refresh(activity) }
+        XLog.i(TAG, "已插入实名校验行，长度=${summary.length}")
+        ProfileRows.bind(activity, RealNameTailLogic.TITLE) { refresh(activity) }
     }
 
     /** 点击行：每次都真发一次查询，成功或失败都会给出提示。 */
@@ -158,17 +150,17 @@ class RealNameTailFeature : Feature {
         }
         val realName = query
         if (realName == null) {
-            applyTitle(page, RealNameTailLogic.title(RealNameTailLogic.State.Failed))
+            applySummary(page, RealNameTailLogic.summary(RealNameTailLogic.State.Failed))
             UiSupport.toast(page, RealNameTailLogic.notice("当前版本不支持查询"))
             return
         }
-        applyTitle(page, RealNameTailLogic.title(RealNameTailLogic.State.Querying))
+        applySummary(page, RealNameTailLogic.summary(RealNameTailLogic.State.Querying))
         val finished = AtomicBoolean(false)
 
         fun finish(name: String?, failure: String?) {
             if (!finished.compareAndSet(false, true)) return
             main.post {
-                // 查询期间用户可能已经离开资料页，能对上同一个成员才写回行标题。
+                // 查询期间用户可能已经离开资料页，能对上同一个成员才写回行右侧的值。
                 val target = livePage(wxid) ?: page
                 val shown = RealNameTailLogic.display(name)
                 if (shown.isNotEmpty()) {
@@ -178,17 +170,17 @@ class RealNameTailFeature : Feature {
                 } else if (failure != null) {
                     // 通道或超时：手里还有可用结果就继续显示，没有才明确报失败。
                     val known = cachedName(wxid)
-                    applyTitle(target, if (known.isEmpty()) {
-                        RealNameTailLogic.title(RealNameTailLogic.State.Failed)
+                    applySummary(target, if (known.isEmpty()) {
+                        RealNameTailLogic.summary(RealNameTailLogic.State.Failed)
                     } else {
-                        RealNameTailLogic.title(RealNameTailLogic.State.Found(RealNameTailLogic.display(known)))
+                        RealNameTailLogic.summary(RealNameTailLogic.State.Found(RealNameTailLogic.display(known)))
                     })
                     UiSupport.toast(target, RealNameTailLogic.notice(failure))
                     XLog.w(TAG, "实名查询失败：$wxid")
                 } else {
                     // 查询走完但没有姓名：对方很可能未实名，顺手清掉可能被污染的旧缓存。
                     forget(wxid)
-                    applyTitle(target, RealNameTailLogic.title(RealNameTailLogic.State.NotFound))
+                    applySummary(target, RealNameTailLogic.summary(RealNameTailLogic.State.NotFound))
                     UiSupport.toast(target, RealNameTailLogic.notice("未查到，对方可能未实名"))
                     XLog.w(TAG, "实名查询未取到姓名：$wxid")
                 }
@@ -205,20 +197,20 @@ class RealNameTailFeature : Feature {
     }
 
     private fun render(activity: Activity, value: String) {
-        val title = RealNameTailLogic.title(value)
-        applyTitle(activity, title)
-        XLog.i(TAG, "实名校验已更新，长度=${title.length}")
+        val summary = RealNameTailLogic.summary(value)
+        applySummary(activity, summary)
+        XLog.i(TAG, "实名校验已更新，长度=${summary.length}")
         XDiagnostics.hit(diagnostics, spec.id)
     }
 
-    /** 改行标题并同步已渲染的文本，再绑一次点击。 */
-    private fun applyTitle(activity: Activity, title: String) {
+    /** 改行右侧的值并同步已渲染的文本，再绑一次点击。 */
+    private fun applySummary(activity: Activity, summary: String) {
         val screen = ProfileRows.screen(activity) ?: return
         val row = ProfileRows.find(screen, ProfileRows.REAL_NAME_TAIL_KEY) ?: return
-        val previous = ProfileRows.titleOf(row)
-        ProfileRows.updateTitle(activity, row, previous, title)
+        val previous = ProfileRows.summaryOf(row)
+        ProfileRows.updateSummary(activity, row, previous, summary)
         if (!activity.isFinishing && !activity.isDestroyed) {
-            ProfileRows.bind(activity, title) { refresh(activity) }
+            ProfileRows.bind(activity, RealNameTailLogic.TITLE) { refresh(activity) }
         }
     }
 
@@ -232,12 +224,12 @@ class RealNameTailFeature : Feature {
     private fun wxid(activity: Activity): String =
             ProfilePageLogic.member(ProfilePageLogic.of(activity.intent))
 
-    private fun titleOf(wxid: String): String {
+    private fun summaryOf(wxid: String): String {
         val known = cachedName(wxid)
         return if (known.isEmpty()) {
-            RealNameTailLogic.title(RealNameTailLogic.State.Pending)
+            RealNameTailLogic.summary(RealNameTailLogic.State.Pending)
         } else {
-            RealNameTailLogic.title(RealNameTailLogic.State.Found(RealNameTailLogic.display(known)))
+            RealNameTailLogic.summary(RealNameTailLogic.State.Found(RealNameTailLogic.display(known)))
         }
     }
 

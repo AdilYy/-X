@@ -10,8 +10,8 @@ import com.x.compat.CompatibilityStatus
 import com.x.compat.CompatibilityResolver
 import com.x.compat.HostAdapter
 import com.x.core.XLog
+import com.x.dex.AnchorResolver
 import com.x.host.HostVersion
-import java.io.Closeable
 
 /** 微信宿主适配入口。 */
 object WeChatTargets : HostAdapter {
@@ -37,7 +37,7 @@ object WeChatTargets : HostAdapter {
         if (!request.version.isKnown) {
             return Resolution.failure(this, listOf("宿主版本未知"), fallback = fallback)
         }
-        var resolver: Any? = null
+        var resolver: AnchorResolver? = null
         try {
             if (registry.specifications().isEmpty()) {
                 lastStatus = CompatibilityStatus.UNSUPPORTED
@@ -49,6 +49,10 @@ object WeChatTargets : HostAdapter {
             )
             if (request.targetIds == null) {
                 WeChatSymbols.reportMissing(request.loader, result.report)
+                WeChatSymbols.coverageGap(request.version.versionCode)?.let {
+                    result.report.optionalMissing("wechat_symbols", request.version.versionName, it)
+                    XLog.w(TAG, it)
+                }
             }
             lastStatus = CompatibilityResolver.runtimeStatus(request.version, request.ruleSet, result.report)
             XLog.i(
@@ -65,34 +69,65 @@ object WeChatTargets : HostAdapter {
                     fallback = fallback
             )
         } finally {
-            (resolver as? Closeable)?.let { runCatching { it.close() } }
+            try { resolver?.close() } catch (_: Throwable) { }
         }
     }
 
-    /** 单项补解析：重新建一次会话，只查这一个目标。 */
+    /** 单项补解析共用的一轮会话：同一适配范围内只建一次会话、读一次缓存快照。 */
+    private class FallbackSession(
+            val scope: String?,
+            val registry: TargetRegistry,
+            val resolver: AnchorResolver?,
+            val session: TargetRegistry.Session
+    )
+
+    private val fallbackLock = Any()
+
+    @Volatile
+    private var fallbackSession: FallbackSession? = null
+
+    private fun sessionOf(request: AdaptRequest, registry: TargetRegistry): FallbackSession? =
+            synchronized(fallbackLock) {
+                fallbackSession?.let { if (it.scope == request.scope && it.registry === registry) return it }
+                if (!request.enabled) return null
+                val resolver = runCatching { request.dex() }.getOrNull() ?: return null
+                try { fallbackSession?.resolver?.close() } catch (_: Throwable) { }
+                FallbackSession(
+                        request.scope,
+                        registry,
+                        resolver,
+                        registry.session(ResolveContext(request.loader, resolver))
+                ).also { fallbackSession = it }
+            }
+
+    /** 单项补解析：复用同一会话，只查缺少的那一个目标。 */
     private fun fallbackOf(request: AdaptRequest, registry: TargetRegistry): TargetFallback = TargetFallback { id ->
         if (!registry.contains(id) || request.targetIds?.let { id !in it } == true) {
             // 规则表里没有这个目标：不是解析失败，别为它打开一次 DEX。
             XLog.d(TAG, "目标补解析跳过 $id：规则未登记")
             return@TargetFallback emptyList()
         }
-        var resolver: Any? = null
-        try {
-            resolver = if (request.enabled) runCatching { request.dex() }.getOrNull() else null
-            val session = registry.session(ResolveContext(request.loader, resolver))
-            val target = session.resolve(id)
-            if (target?.isResolved == true) {
-                XLog.d(TAG, "目标补解析命中 $id: ${target.descriptor}")
-                members(target.value)
-            } else {
-                XLog.w(TAG, "目标补解析未命中 $id: ${target?.descriptor ?: id}")
-                emptyList()
+        synchronized(fallbackLock) {
+            val shared = sessionOf(request, registry)
+            if (shared == null) {
+                XLog.w(TAG, "目标补解析未命中 $id：解析引擎不可用")
+                return@TargetFallback emptyList()
             }
-        } catch (t: Throwable) {
-            XLog.w(TAG, "目标补解析失败 $id: ${t.message}")
-            emptyList()
-        } finally {
-            (resolver as? Closeable)?.let { runCatching { it.close() } }
+            try {
+                val target = shared.session.resolve(id)
+                if (target?.isResolved == true) {
+                    XLog.d(TAG, "目标补解析命中 $id: ${target.descriptor}")
+                    members(target.value)
+                } else {
+                    XLog.w(TAG, "目标补解析未命中 $id: ${target?.descriptor ?: id}")
+                    emptyList()
+                }
+            } catch (t: Throwable) {
+                XLog.w(TAG, "目标补解析失败 $id: ${t.message}")
+                emptyList()
+            } finally {
+                shared.resolver?.commit()
+            }
         }
     }
 

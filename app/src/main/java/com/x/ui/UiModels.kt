@@ -55,6 +55,7 @@ internal enum class FeatureKind {
     VOICE_FORWARD,
     FAKE_VOICE_DURATION,
     AUTO_ORIGINAL_IMAGE,
+    WECHAT_STEP,
     DIAGNOSTICS,
     GENERIC
 }
@@ -78,7 +79,11 @@ internal data class ToolsUi(
         val transferFilterMode: String = "0",
         val transferWhitelist: String = "",
         val transferBlacklist: String = "",
-        val transferDelayMs: String = "0"
+        val transferDelayMs: String = "0",
+        val stepAutoStep: String = "",
+        val stepAutoStop: String = "",
+        val stepQuietStart: String = "",
+        val stepQuietEnd: String = ""
 )
 
 internal data class MomentsUi(

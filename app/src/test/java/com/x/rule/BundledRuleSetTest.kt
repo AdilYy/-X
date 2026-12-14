@@ -19,7 +19,15 @@ class BundledRuleSetTest {
         val rules = load("wechat").rules
         assertTrue(rules.size > 60)
         assertTrue(rules.all { it.usable() })
-        assertTrue(rules.any { it.anyOf.isNotEmpty() })
+    }
+
+    @Test
+    fun anyOfParses() {
+        val rule = RuleSetParser.parse(
+                """{"hostId":"wechat","rulesVersion":1,"rules":[{"id":"t","name":"测试","classStrings":["a"],"anyOf":[{"methodName":"Y"},{"methodName":"Z"}]}]}""",
+                "inline"
+        ).rules.single()
+        assertEquals(2, rule.anyOf.size)
     }
 
     @Test
@@ -31,7 +39,7 @@ class BundledRuleSetTest {
 
     @Test fun messageDigestRetainsCompleteOrderedBusinessContractForBothVersions() {
         val bundled = load("wechat")
-        assertEquals(83, bundled.rulesVersion)
+        assertEquals(90, bundled.rulesVersion)
         for (version in listOf(3200L, 3220L)) {
             val digest = bundled.filterByVersion(version).rules.single { it.id == "message_digest" }
             assertEquals(5, digest.paramCount)

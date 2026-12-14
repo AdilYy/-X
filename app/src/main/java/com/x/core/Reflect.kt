@@ -139,7 +139,12 @@ object Reflect {
             result.addAll(current.declaredMethods)
             current = current.superclass
         }
-        for (candidate in result) candidate.isAccessible = true
+        for (candidate in result) {
+            try {
+                candidate.isAccessible = true
+            } catch (_: Throwable) {
+            }
+        }
         return result
     }
 

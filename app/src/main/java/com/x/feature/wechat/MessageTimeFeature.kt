@@ -190,10 +190,7 @@ class MessageTimeFeature : Feature {
                 Configuration.UI_MODE_NIGHT_YES
         var color = MessageTimeLogic.color(config, night)
         if ((color ushr 24) == 0) color = 0xFF888888.toInt()
-        val size = config.getString(
-                XSettings.KEY_MESSAGE_TIME_TEXT_SIZE,
-                XSettings.DEFAULT_MESSAGE_TIME_TEXT_SIZE.toString()
-        ).toFloatOrNull() ?: XSettings.DEFAULT_MESSAGE_TIME_TEXT_SIZE
+        val size = floatOf(config, XSettings.KEY_MESSAGE_TIME_TEXT_SIZE, XSettings.DEFAULT_MESSAGE_TIME_TEXT_SIZE)
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
         label.setTextColor(color)
         label.background = null
@@ -354,7 +351,7 @@ class MessageTimeFeature : Feature {
     ).toInt()
 
     private fun floatOf(config: ConfigSource, key: String, default: Float): Float =
-            config.getString(key, default.toString()).toFloatOrNull() ?: default
+            XSettings.messageTimeDimension(key, config.getString(key, "")) ?: default
 
     private fun reservePadding(anchor: View, labelHeight: Int) {
         if (labelHeight <= 0) return

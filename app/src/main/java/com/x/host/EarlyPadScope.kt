@@ -8,7 +8,23 @@ import java.util.zip.ZipFile
 
 /** 早期平板方法缓存的宿主、规则和加载环境。 */
 internal object EarlyPadScope {
-    const val KEY = "tablet_pad_scope"
+    const val KEY = "tablet_pad_cache"
+
+    /** 早期钩子所需的缓存：环境指纹与上次命中的方法描述符。 */
+    data class Cache(val scope: String, val descriptor: String?, val entries: String?) {
+        fun encode(): String = buildString {
+            append(scope).append('\n')
+            append(descriptor.orEmpty()).append('\n')
+            append(entries.orEmpty())
+        }
+    }
+
+    /** 解析缓存；环境指纹缺失或行数不符时视为没有缓存。 */
+    fun decode(value: String?): Cache? {
+        val parts = value?.split('\n') ?: return null
+        if (parts.size != 3 || parts[0].isEmpty()) return null
+        return Cache(parts[0], parts[1].ifEmpty { null }, parts[2].ifEmpty { null })
+    }
 
     fun of(apkPath: String?, dataDir: String?, moduleApk: String?, loader: ClassLoader): String? = try {
         if (apkPath.isNullOrBlank() || dataDir.isNullOrBlank() || moduleApk.isNullOrBlank()) null else {

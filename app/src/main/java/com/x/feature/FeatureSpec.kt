@@ -62,4 +62,19 @@ object FeatureRegistry {
 
     /** 按编号查功能。 */
     fun find(id: String): FeatureSpec? = all.firstOrNull { it.id == id }
+
+    /**
+     * 本进程会安装的功能所声明的目标。
+     *
+     * <p>[onlyLocked] 用于总开关关闭时，只算常驻入口要用的目标。</p>
+     */
+    fun scopedTargets(
+            hostId: String,
+            processKinds: Set<FeatureProcess>,
+            onlyLocked: Boolean = false
+    ): Set<String> = of(hostId).asSequence()
+            .filter { !onlyLocked || it.locked }
+            .filter { spec -> spec.processes.any { it in processKinds } }
+            .flatMap { spec -> (spec.requiredTargets + spec.optionalTargets).asSequence() }
+            .toSet()
 }

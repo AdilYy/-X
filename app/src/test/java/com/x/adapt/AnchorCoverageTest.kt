@@ -65,6 +65,9 @@ class AnchorCoverageTest {
                         "profile_chatroom_init", "profile_chatroom_click"
                 ),
                 WeChatFeatures.REAL_NAME_TAIL to setOf("profile_contact_init", "profile_contact_click"),
+                WeChatFeatures.GROUP_MEMBER_INVITER to setOf(
+                        "profile_contact_init", "profile_contact_click", "message_identity"
+                ),
                 WeChatFeatures.GROUP_MEMBER_HISTORY to setOf(
                         "profile_contact_init", "profile_contact_click", "group_member_record_page"
                 )

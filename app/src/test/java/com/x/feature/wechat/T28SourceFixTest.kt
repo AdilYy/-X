@@ -118,18 +118,6 @@ class T28SourceFixTest {
         assertNotEquals(utc, pacific)
     }
 
-    /** 原始 ID 展示文案。 */
-    @Test
-    fun profileIdDisplay() {
-        assertEquals("微信号/原始ID：wxid_abc", ProfileIdLogic.display("wxid_abc"))
-    }
-
-    /** 资料页偏好行标题。 */
-    @Test
-    fun profileIdTitle() {
-        assertEquals("ID：wxid_abc", ProfileIdLogic.title("wxid_abc"))
-    }
-
     /** 语音消息类型判定。 */
     @Test
     fun detectsVoiceType() {

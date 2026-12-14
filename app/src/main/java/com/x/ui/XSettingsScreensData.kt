@@ -63,7 +63,8 @@ internal class DataActions(
         val clearFakeComments: () -> Unit,
         val clearRealNameCache: () -> Unit,
         val resetDiagnostics: () -> Unit,
-        val clearAiCache: () -> Unit = {}
+        val clearAiCache: () -> Unit = {},
+        val clearAllData: () -> Unit = {}
 )
 
 internal enum class ClearTarget(val title: String, val message: String, val confirm: String) {
@@ -116,6 +117,11 @@ internal enum class ClearTarget(val title: String, val message: String, val conf
             "清除诊断记录",
             "清除本宿主已保存的适配摘要、功能状态和命中计数；功能设置与适配缓存不受影响。",
             "清除"
+    ),
+    ALL_DATA(
+            "删除模块全部数据",
+            "删除本宿主里的模块配置与开关、AI 与通用接口、用量统计、朋友圈记录、消息编辑备份、诊断记录、适配缓存与媒体缓存。保存的导出文件、宿主聊天与本机相册不受影响；删除后重启宿主回到刚安装的状态。",
+            "全部删除"
     )
 }
 
@@ -128,7 +134,6 @@ internal fun DataDetailScreen(
         contentBottomPadding: Dp
 ) {
     val confirmation = remember { DataActionConfirmationState() }
-    // QQ 没有朋友圈、伪互动、编辑消息和实名查询，对应的数据与清理项不必出现。
     val qq = data.qq
     val idle = data.operation.isEmpty()
 
@@ -160,7 +165,7 @@ internal fun DataDetailScreen(
         group(title = "清理与恢复") {
             if (!qq) {
                 XArrowRow(ClearTarget.AI_CACHE.title, data.aiCacheBytes?.let(::formatSize) ?: UNKNOWN_DATA,
-                        icon = XIcons.Delete, enabled = idle && (data.aiCacheBytes ?: 0L) > 0,
+                        icon = XIcons.Delete, enabled = idle,
                         onClick = { confirmation.open(ClearTarget.AI_CACHE) })
                 RecordActionRow(ClearTarget.DELETED, data.deletedCount, "没有保留的动态", "同时删除动态和记录", idle) {
                     confirmation.open(ClearTarget.DELETED)
@@ -189,6 +194,13 @@ internal fun DataDetailScreen(
                     icon = XIcons.Delete,
                     enabled = idle,
                     onClick = { confirmation.open(ClearTarget.DIAGNOSTICS) }
+            )
+            XArrowRow(
+                    title = ClearTarget.ALL_DATA.title,
+                    summary = if (qq) "清空模块设置、诊断记录与适配缓存" else "清空配置、接口、用量、记录与缓存",
+                    icon = XIcons.Delete,
+                    enabled = idle,
+                    onClick = { confirmation.open(ClearTarget.ALL_DATA) }
             )
         }
     }
@@ -258,6 +270,7 @@ internal fun DataActionConfirmation(
                     ClearTarget.FAKE_COMMENTS -> actions.clearFakeComments()
                     ClearTarget.REAL_NAME -> actions.clearRealNameCache()
                     ClearTarget.DIAGNOSTICS -> actions.resetDiagnostics()
+                    ClearTarget.ALL_DATA -> actions.clearAllData()
                     null -> Unit
                 }
             }
@@ -272,7 +285,11 @@ internal fun DataActionConfirmation(
                     )
                 }
         ) {
-            XDialogHint(target.message)
+            XDialogHint(when {
+                data.qq && target == ClearTarget.ALL_DATA -> "删除 QQ 中的模块设置、诊断记录和适配缓存。重启 QQ 后恢复初始设置。"
+                data.qq && target == ClearTarget.IMPORT -> "选择备份后覆盖 QQ 的模块设置。启动级设置变化时会提示重启 QQ。"
+                else -> target.message
+            })
         }
     }
 }

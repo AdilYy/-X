@@ -36,10 +36,14 @@ class HostAiReadTest {
         var afterRead: () -> Unit = {}
         var broken = ""
         var conversations = emptyList<List<Any>>()
+        val roomData = mutableMapOf<String, ByteArray>()
         var lastSql = ""
         fun update(table: String, values: ContentValues, where: String, args: Array<String>): Int = error("只读任务不应写入")
         fun query(sql: String, args: Array<String>): Cursor {
             lastSql = sql
+            if (sql.contains("FROM chatroom WHERE chatroomname=?")) {
+                return cursor(roomData[args.single()]?.let { listOf(listOf(it)) }.orEmpty(), afterRead)
+            }
             if (sql.contains("sqlite_master")) return cursor(tables.keys.map { listOf(it) })
             if (sql.contains("FROM rconversation")) return cursor(conversations, afterRead)
             if (sql.startsWith("SELECT type,verifyFlag,")) return cursor(conversations.filter { it[0] == args.first() }.map { listOf(it[2], it[3], it[4]) }, afterRead)
@@ -82,6 +86,8 @@ class HostAiReadTest {
                 when (method.name) {
                     "moveToFirst" -> { position = 0; values.isNotEmpty() }
                     "moveToNext" -> { position++; position < values.size }
+                    "isNull" -> false
+                    "getBlob" -> values[position][args!![0] as Int] as ByteArray
                     "getString" -> values[position][args!![0] as Int].toString()
                     "getLong" -> (values[position][args!![0] as Int] as Number).toLong()
                     "getInt" -> (values[position][args!![0] as Int] as Number).toInt()
@@ -108,6 +114,19 @@ class HostAiReadTest {
             val storage = Storage(db)
             api = HostWriteApi(context, { storage }, { owner })
         }
+    }
+
+    @Test fun `仅使用当前群的邀请信息且不复用旧查询或旧账号`() {
+        val s = Setup()
+        val group = "current@chatroom"
+        s.db.roomData[group] = byteArrayOf(10, 6, 10, 1, 97, 34, 1, 98)
+        s.db.conversations = listOf(listOf("b", "好友备注"))
+        assertEquals("好友备注", s.api.groupMemberInviter("self", group, "a").label)
+        assertEquals("无记录", s.api.groupMemberInviter("self", "other@chatroom", "a").label)
+        s.db.roomData[group] = byteArrayOf(10, 6, 10, 1, 97, 34, 1, 99)
+        assertEquals("c", s.api.groupMemberInviter("self", group, "a").label)
+        s.db.afterRead = { s.owner = "other" }
+        assertThrows(IllegalStateException::class.java) { s.api.groupMemberInviter("self", group, "a") }
     }
 
     @Test fun `总结名称先用与防撤回相同的宿主备注或群昵称`() {

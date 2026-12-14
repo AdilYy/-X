@@ -1,5 +1,6 @@
 package com.x.feature
 
+import com.x.config.XConfig
 import com.x.core.XLog
 import com.x.feature.qq.QqAntiRecallFeature
 import com.x.feature.qq.QqFeatures
@@ -31,6 +32,7 @@ import com.x.feature.wechat.OfficialAccountAdsFeature
 import com.x.feature.wechat.MomentsBottomDetailFeature
 import com.x.feature.wechat.PlusMenuFeature
 import com.x.feature.wechat.GroupMemberHistoryFeature
+import com.x.feature.wechat.GroupMemberInviterFeature
 import com.x.feature.wechat.ProfileIdFeature
 import com.x.feature.wechat.RealNameTailFeature
 import com.x.feature.wechat.RedPacketDetailsFeature
@@ -43,6 +45,7 @@ import com.x.feature.wechat.SnsFakeLikeFeature
 import com.x.feature.wechat.TabletModeFeature
 import com.x.feature.wechat.TypingReportBlockFeature
 import com.x.feature.wechat.VoiceForwardFeature
+import com.x.feature.wechat.WeChatStepFeature
 import com.x.feature.wechat.AiTextFeature
 import com.x.feature.wechat.AiAutoReplyFeature
 import com.x.diagnostics.AdaptationCheck
@@ -85,12 +88,7 @@ class FeatureManager(
 
     private var tracked = false
 
-    /**
-     * 安装已登记功能，返回本次安装结果。
-     *
-     * <p>[lockedOnly] 用于总开关关闭时：只装必开入口，否则用户关掉总开关之后
-     * 就再也进不了设置页。</p>
-     */
+    /** 安装当前宿主和进程的功能，总开关关闭时仅安装常驻入口。 */
     fun install(context: FeatureContext, lockedOnly: Boolean = false): InstallReport {
         trackActivities(context)
         val degraded = LinkedHashMap<String, String>()
@@ -111,13 +109,18 @@ class FeatureManager(
                 disabled.add(spec.id)
                 continue
             }
-            val missing = missingTargets(spec, context)
+            val missing = try {
+                missingTargets(spec, context)
+            } catch (error: Throwable) {
+                failed[spec.id] = "目标解析失败：${XLog.errorType(error)}"
+                XLog.e(TAG, "功能目标解析失败 ${spec.id}", error)
+                continue
+            }
             if (missing.isNotEmpty()) {
                 degraded[spec.id] = missing.joinToString("、")
                 XLog.w(TAG, "功能降级 ${spec.id}: 缺少 ${missing.joinToString()}")
                 continue
             }
-            // 钩子装上就不摘，开关只在回调里生效；关掉的功能照样装，只是记成「关闭」。
             fun recordInstalled() {
                 if (spec.toggleable && !spec.locked &&
                         !context.config.getBoolean(spec.configKey, spec.defaultEnabled)
@@ -137,7 +140,6 @@ class FeatureManager(
                     XLog.i(TAG, "功能等待运行时安装 ${spec.id}: ${outcome.deferred}")
                 }
             } catch (t: Throwable) {
-                // 失败时 installFeature 已回滚本轮钩子，可以安全地再试一次。
                 XLog.w(TAG, "功能安装失败，重试一次 ${spec.id}：${t.message.orEmpty()}")
                 try {
                     val outcome = installFeature(feature, context)
@@ -167,13 +169,15 @@ class FeatureManager(
     /** 按当前锚点补装此前降级的功能。 */
     fun reinstall(context: FeatureContext): Int {
         var count = 0
+        val lockedOnly = !context.config.getBoolean(XConfig.KEY_ENABLED, XConfig.DEFAULT_ENABLED)
         for (feature in features) {
             val spec = feature.spec
             if (spec.hostId != hostId) continue
+            if (lockedOnly && !spec.locked) continue
             if (installed.contains(spec.id)) continue
             if (spec.processes.none { it in processKinds }) continue
-            if (missingTargets(spec, context).isNotEmpty()) continue
             try {
+                if (missingTargets(spec, context).isNotEmpty()) continue
                 val outcome = installFeature(feature, context)
                 if (outcome.installed) {
                     count++
@@ -293,6 +297,7 @@ class FeatureManager(
                     MessageTimeFeature(),
                     ProfileIdFeature(),
                     RealNameTailFeature(),
+                    GroupMemberInviterFeature(),
                     GroupMemberHistoryFeature(),
                     RepeatMessageFeature(),
                     VoiceForwardFeature(),
@@ -309,6 +314,7 @@ class FeatureManager(
                     AutoOriginalImageFeature(),
                     RemoveForwardLimitFeature(),
                     TabletModeFeature(),
+                    WeChatStepFeature(),
                     SettingsEntryFeature(),
                     PlusMenuFeature(),
                     AiTextFeature(),

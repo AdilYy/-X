@@ -38,7 +38,6 @@ internal fun LazyListScope.featureFooter(feature: FeatureUi) {
             }
             XInfoRow("命中次数", feature.hits.toString(), icon = XIcons.Statistics)
             if (feature.lastSeen.isNotEmpty()) {
-                // 与诊断页同口径：这是写盘时间，不是功能最后一次真正触发的时间。
                 XInfoRow("统计更新", feature.lastSeen, wrap = true, icon = XIcons.Clock)
             }
             if (feature.failures > 0L) {
@@ -337,11 +336,7 @@ internal fun DiagnosticsDetailScreen(
     }
 }
 
-/**
- * 功能可用性：逐个功能列出没生效的原因，点进去看单项详情。
- *
- * <p>首页与启动诊断只在这里放一个入口，明细都在本页，避免同一份信息散在多个页面。</p>
- */
+/** 功能可用性和各项问题详情。 */
 @Composable
 internal fun AvailabilityScreen(
         overview: HostOverview,

@@ -33,10 +33,12 @@ class DexKitAnchorResolver(
         scanVeto: String? = null,
         private val expectedDexFingerprint: String? = null,
         private val onIndexing: ((ready: Boolean) -> Unit)? = null,
-        rules: List<AnchorRule> = emptyList()
+        rules: List<AnchorRule> = emptyList(),
+        inputs: LoadedDexInputs? = null
 ) : CachedAnchorResolver<MethodData>(cache?.let(::BufferedDexCache), recheck, scanVeto) {
     override val engineName = "dexkit"
-    private val inputs = LoadedDexInputs.capture(host.classLoader)
+    // 一次适配内多次建会话时复用同一份 dex 输入快照，省掉重复的类加载器遍历与文件状态查询。
+    private val inputs = inputs ?: LoadedDexInputs.capture(host.classLoader)
     @Volatile private var bridge: DexKitBridge? = null
     private val queries = DexKitQueries(::obtainBridge,
             { rules.filter { recheck || !hasCachedValue(it) } }) { id, cost, count ->

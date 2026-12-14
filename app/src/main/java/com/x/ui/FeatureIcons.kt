@@ -26,10 +26,11 @@ internal fun FeatureUi.listIcon(): ImageVector = when (id) {
     "article_ads", "official_feed_ads" -> XIcons.AdsOff
     "profile_id" -> XIcons.IdCard
     "real_name_tail" -> XIcons.AuthenticityCheck
-    "group_member_history" -> XIcons.Members
+    "group_member_inviter", "group_member_history" -> XIcons.Members
     "tablet_mode" -> XIcons.Tablet
     "ext_device_login" -> XIcons.DeviceCheck
     "fake_location" -> XIcons.Location
+    "wechat_step" -> XIcons.Steps
     "game_emoji" -> XIcons.Dice
     "fake_balance" -> XIcons.Wallet
     "red_packet_details", "auto_red_packet" -> XIcons.RedPacket

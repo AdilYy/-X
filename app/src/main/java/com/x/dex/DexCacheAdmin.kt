@@ -32,7 +32,8 @@ object DexCacheAdmin {
         }
         for (name in NATIVE_DIRS) {
             try {
-                File(context.cacheDir, name).deleteRecursively()
+                val directory = File(context.cacheDir, name)
+                if (directory.exists() && !directory.deleteRecursively()) cleared = false
             } catch (t: Throwable) {
                 XLog.w(TAG, "清理 $name 原生库失败：${t.message}")
                 cleared = false

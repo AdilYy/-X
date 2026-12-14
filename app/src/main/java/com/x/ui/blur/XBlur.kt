@@ -34,11 +34,7 @@ fun rememberBlurBackdrop(enableBlur: Boolean): LayerBackdrop? {
 @Composable
 fun XPageBlurScope(content: @Composable () -> Unit) {
     val backdrop = rememberBlurBackdrop(LocalEnableBlur.current)
-    if (backdrop == null) {
-        content()
-    } else {
-        CompositionLocalProvider(LocalPageBlurBackdrop provides backdrop) { content() }
-    }
+    CompositionLocalProvider(LocalPageBlurBackdrop provides backdrop) { content() }
 }
 
 /** 顶栏渐变模糊与普通底栏均匀模糊背景。 */

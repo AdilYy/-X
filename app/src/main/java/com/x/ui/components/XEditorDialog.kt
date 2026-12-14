@@ -40,7 +40,7 @@ internal fun XEditorDialog(
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     var showSecret by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf("") }
+    var error by remember(input.text.toString()) { mutableStateOf("") }
     fun close() { keyboard?.hide(); onDismiss() }
     WindowDialog(show = show, title = title, onDismissRequest = ::close, onDismissFinished = onDismissFinished) {
         LaunchedEffect(show) {
@@ -85,7 +85,6 @@ internal fun XEditorDialog(
             if (description.isNotBlank()) XDialogHint(description)
             supportingText(input.text.toString())?.let { XDialogHint(it) }
             if (error.isNotEmpty()) XDialogHint(error, color = MiuixTheme.colorScheme.error)
-            XDialogHint("返回页面后保存生效")
         }
     }
 }

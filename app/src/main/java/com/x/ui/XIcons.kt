@@ -44,13 +44,13 @@ import top.yukonga.miuix.kmp.icon.symbol.PadDevice
 import top.yukonga.miuix.kmp.icon.symbol.Phone
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Scan
-import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.Security2
 import top.yukonga.miuix.kmp.icon.symbol.Send
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.icon.symbol.SharedMembers
 import top.yukonga.miuix.kmp.icon.symbol.Show
 import top.yukonga.miuix.kmp.icon.symbol.Smile
+import top.yukonga.miuix.kmp.icon.symbol.Steps
 import top.yukonga.miuix.kmp.icon.symbol.Stopwatch
 import top.yukonga.miuix.kmp.icon.symbol.SuperXiaoai
 import top.yukonga.miuix.kmp.icon.symbol.Tags
@@ -100,13 +100,13 @@ internal object XIcons {
     val Phone by lazy { MiuixIcons.Symbol.Phone.toImageVector() }
     val Refresh by lazy { MiuixIcons.Symbol.Refresh.toImageVector() }
     val Scan by lazy { MiuixIcons.Symbol.Scan.toImageVector() }
-    val Search by lazy { MiuixIcons.Symbol.Search.toImageVector() }
     val Send by lazy { MiuixIcons.Symbol.Send.toImageVector() }
     val Settings by lazy { MiuixIcons.Symbol.Settings.toImageVector() }
     val Shield by lazy { MiuixIcons.Symbol.Security2.toImageVector() }
     val Show by lazy { MiuixIcons.Symbol.Show.toImageVector() }
     val Smartphone by lazy { MiuixIcons.Symbol.MyDevice.toImageVector() }
     val Statistics by lazy { MiuixIcons.Symbol.DigitalStatistics.toImageVector() }
+    val Steps by lazy { MiuixIcons.Symbol.Steps.toImageVector() }
     val Stopwatch by lazy { MiuixIcons.Symbol.Stopwatch.toImageVector() }
     val Tablet by lazy { MiuixIcons.Symbol.PadDevice.toImageVector() }
     val Tag by lazy { MiuixIcons.Symbol.Tags.toImageVector() }
@@ -143,7 +143,7 @@ internal object XIcons {
         outline("Repeat", "M4 8 H17 A3 3 0 0 1 20 11 M7 5 L4 8 L7 11 M20 16 H7 A3 3 0 0 1 4 13 M17 13 L20 16 L17 19")
     }
     val Heart by lazy {
-        outline("Heart", "M12 20 L4.5 12.5 C-0.5 7.5 7 0.5 12 6.5 C17 0.5 24.5 7.5 19.5 12.5 Z")
+        outline("Heart", "M12 20.2 C12 20.2 3.2 14.3 3.2 8.6 C3.2 5.7 5.5 3.6 8.1 3.6 C10.1 3.6 11.2 4.8 12 5.9 C12.8 4.8 13.9 3.6 15.9 3.6 C18.5 3.6 20.8 5.7 20.8 8.6 C20.8 14.3 12 20.2 12 20.2 Z")
     }
     val Dice by lazy {
         outline("Dice", "M6 3 H18 A3 3 0 0 1 21 6 V18 A3 3 0 0 1 18 21 H6 A3 3 0 0 1 3 18 V6 A3 3 0 0 1 6 3 Z M7.5 7.5 H7.51 M16.5 7.5 H16.51 M12 12 H12.01 M7.5 16.5 H7.51 M16.5 16.5 H16.51")

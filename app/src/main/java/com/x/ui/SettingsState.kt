@@ -178,6 +178,7 @@ internal class SettingsState(
 
     /** 写入字符串配置。 */
     fun updateText(key: String, value: String) {
+        if (preferences.getString(key, null) == value) return
         preferences.edit().putString(key, value).apply()
         chat = applyText(chat, key, value)
         moments = applyMomentsText(moments, key, value)
@@ -213,6 +214,8 @@ internal class SettingsState(
             key.startsWith("ext_login") -> WeChatFeatures.EXT_LOGIN.id
             key.startsWith("red_packet") -> WeChatFeatures.AUTO_RED_PACKET.id
             key.startsWith("transfer") -> WeChatFeatures.AUTO_RECEIVE_TRANSFER.id
+            key.startsWith("wechat_step_auto_") || key.startsWith("wechat_step_quiet_") ->
+                    WeChatFeatures.WECHAT_STEP.id
             else -> null
         } ?: return
         FeatureRuntime.onAppearanceChanged(featureId)
@@ -334,6 +337,7 @@ internal class SettingsState(
                 com.x.ai.AiUsageStore(context).clear()
                 "已清除 ${formatSize(removed)} AI 缓存"
             } },
+            clearAllData = { clearAllData() },
             recheckAdaptation = { force -> recheckAdaptation(force) },
             restart = ::showRestartNotice,
             clearFakeLikes = { clearFakeSns(true) },
@@ -381,7 +385,6 @@ internal class SettingsState(
 
     private fun clearDeleted() {
         runClean("删除朋友圈动态") {
-            // 顺序不能反：先清表就再也认不出该删哪几行。
             val ids = XDataStore.deletedIdList()
             val removed = SnsAntiRecallFeature.purgeMoments(ids)
             when {
@@ -405,7 +408,6 @@ internal class SettingsState(
             } else {
                 val feature = EditMessageFeature.shared()
                 if (feature?.ready() != true) {
-                    // 目标集没解析时每条都会失败，那个失败跟消息还在不在无关。
                     "数据库未就绪，先进一次聊天再试"
                 } else if (feature.backupAccount().isBlank()) {
                     "当前账号未确认，全部备份已保留，请登录后重试"
@@ -473,6 +475,33 @@ internal class SettingsState(
             val cleared = DexCacheAdmin.clear(activity.applicationContext, hostId)
             check(cleared) { "未能清除全部适配缓存，请重试" }
             "重启宿主后重新解析，配置与运行记录已保留。"
+        }
+    }
+
+    /** 删除模块写在宿主里的全部数据。 */
+    private fun clearAllData() {
+        runClean("删除模块全部数据", onSuccess = { message ->
+            refresh()
+            PendingRestartState.updateSettings(preferences.all)
+            PendingRestartState.record("all", "模块数据已清空，重启宿主后回到初始状态。")
+            notice = SettingsNotice("模块数据已删除", message, true)
+        }) {
+            val context = activity.applicationContext
+            check(DexCacheAdmin.clear(context, hostId)) { "适配缓存清除失败，请重试" }
+            if (!FeatureRegistry.isQq(hostId)) {
+                com.x.ai.AiRuntime.cancelAll()
+                com.x.ai.AiRuntime.current?.clearSummaryCache()
+                com.x.feature.wechat.ApiMediaRuntime.current?.cancel()
+                AiStore(context).clearCache()
+                val files = java.io.File(context.filesDir, "x-ai-files")
+                check(!files.exists() || files.deleteRecursively()) { "接口文件清除失败，请重试" }
+            }
+            XDiagnostics.reset(diagnosticsPreferences)
+            val rows = XDataStore.clearAll()
+            com.x.diagnostics.AdaptationCheck.forgetRestartNotice(preferences)
+            check(preferences.edit().clear().commit()) { "配置清除失败，请重试" }
+            com.x.feature.wechat.WeChatStepFeature.current()?.accountChanged()
+            "已删除 $rows 条记录与全部缓存，重启宿主后生效。"
         }
     }
 
@@ -561,6 +590,7 @@ internal class SettingsState(
                 spec.id == WeChatFeatures.VOICE_FORWARD.id -> FeatureKind.VOICE_FORWARD
                 spec.id == WeChatFeatures.FAKE_VOICE_DURATION.id -> FeatureKind.FAKE_VOICE_DURATION
                 spec.id == WeChatFeatures.AUTO_ORIGINAL_IMAGE.id -> FeatureKind.AUTO_ORIGINAL_IMAGE
+                spec.id == WeChatFeatures.WECHAT_STEP.id -> FeatureKind.WECHAT_STEP
                 else -> FeatureKind.GENERIC
             }
             FeatureUi(
@@ -634,6 +664,10 @@ internal class SettingsState(
                 XSettings.KEY_TRANSFER_WHITELIST -> current.copy(transferWhitelist = value)
                 XSettings.KEY_TRANSFER_BLACKLIST -> current.copy(transferBlacklist = value)
                 XSettings.KEY_TRANSFER_DELAY_MS -> current.copy(transferDelayMs = value)
+                XSettings.KEY_WECHAT_STEP_AUTO_STEP -> current.copy(stepAutoStep = value)
+                XSettings.KEY_WECHAT_STEP_AUTO_STOP -> current.copy(stepAutoStop = value)
+                XSettings.KEY_WECHAT_STEP_QUIET_START -> current.copy(stepQuietStart = value)
+                XSettings.KEY_WECHAT_STEP_QUIET_END -> current.copy(stepQuietEnd = value)
                 else -> current
             }
 
@@ -662,7 +696,6 @@ internal class SettingsState(
 
     private fun exportTo(uri: Uri) {
         runClean("导出配置") {
-            // QQ 宿主没有开放智能与通用接口，备份里也不带这两段。
             val ai = if (data.qq) null else AiStore(activity).exportConfig()
             val api = if (data.qq) null else ApiStore(activity).exportConfig()
             val aiCount = (ai?.get("providers") as? JsonArray)?.size ?: 0
@@ -815,6 +848,10 @@ internal class SettingsState(
     }
 
     private fun refresh() {
+        themeMode = ThemeMode.from(preferences.getString(XSettings.KEY_THEME, null))
+        logLevel = XLog.Level.fromId(preferences.getString(XSettings.KEY_LOG_LEVEL, null))
+        XLog.setLevel(logLevel)
+        XLog.setVerbose(logLevel.minPriority <= Log.DEBUG)
         navPrefs = readNavPrefs()
         featureStates = FeatureRegistry.of(hostId).filter { it.toggleable }.associate { spec ->
             spec.id to preferences.getBoolean(spec.configKey, spec.defaultEnabled)
@@ -919,7 +956,11 @@ internal class SettingsState(
                 transferFilterMode = rawOrBlank(XSettings.KEY_TRANSFER_FILTER_MODE).ifBlank { "0" },
                 transferWhitelist = rawOrBlank(XSettings.KEY_TRANSFER_WHITELIST),
                 transferBlacklist = rawOrBlank(XSettings.KEY_TRANSFER_BLACKLIST),
-                transferDelayMs = rawOrBlank(XSettings.KEY_TRANSFER_DELAY_MS).ifBlank { "0" }
+                transferDelayMs = rawOrBlank(XSettings.KEY_TRANSFER_DELAY_MS).ifBlank { "0" },
+                stepAutoStep = rawOrBlank(XSettings.KEY_WECHAT_STEP_AUTO_STEP),
+                stepAutoStop = rawOrBlank(XSettings.KEY_WECHAT_STEP_AUTO_STOP),
+                stepQuietStart = rawOrBlank(XSettings.KEY_WECHAT_STEP_QUIET_START),
+                stepQuietEnd = rawOrBlank(XSettings.KEY_WECHAT_STEP_QUIET_END)
         )
     }
 

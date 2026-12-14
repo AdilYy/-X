@@ -9,7 +9,7 @@ object ProfilePageTargets {
     /** 标题字段。 */
     const val TITLE_FIELD = "h"
 
-    /** 摘要字段。 */
+    /** 右侧值字段。 */
     const val SUMMARY_FIELD = "m"
 
     /** 行顺序表字段，元素是 key，界面按它的顺序渲染。 */
@@ -30,6 +30,6 @@ object ProfilePageTargets {
     /** 写标题的方法名，按优先级。 */
     val TITLE_SETTERS = listOf("N", "setTitle", "L")
 
-    /** 写摘要的方法名，按优先级。 */
+    /** 写右侧值的方法名，按优先级。 */
     val SUMMARY_SETTERS = listOf("setSummary", "R")
 }

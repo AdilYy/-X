@@ -59,6 +59,16 @@ class AiTextTest {
         assertFalse(input.contains("后续闲聊"))
     }
 
+    @Test fun `今天与昨天按同一给定时刻取本地日期且不重复零点消息`() {
+        val now = AiTimeRange.parse("2024-03-01 09:20")
+        val today = AiTimeRange.today(now)
+        val yesterday = AiTimeRange.yesterday(now)
+        assertEquals(AiTimeRange.parse("2024-02-29 00:00"), yesterday.start)
+        assertEquals(AiTimeRange.parse("2024-03-01 00:00"), today.start)
+        assertEquals(today.start, yesterday.end + 1L)
+        assertEquals(now, today.end)
+    }
+
     @Test fun `聊天总结时间范围最长三十天并严格解析具体时间`() {
         val now = System.currentTimeMillis()
         AiTimeRange.recent(720, now).validate(now)

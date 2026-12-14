@@ -1,5 +1,6 @@
 package com.x.feature.wechat
 
+import com.x.adapt.wechat.WeChatSymbols
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -19,6 +20,7 @@ class VoiceHostPathsTest {
     }
 
     @Test fun `保存和发送共用精确签名的路径解析且保留标志`() {
+        WeChatSymbols.bind(3220L)
         val host = Paths()
         val paths = VoicePathSupport.HostPaths(host, Context(), Paths::class.java, Context::class.java)
         assertEquals("source/voice", paths.source("voice"))

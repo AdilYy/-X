@@ -70,12 +70,12 @@ class RealNameTailLogicTest {
     }
 
     @Test
-    fun titleCoversEveryState() {
-        assertEquals("实名校验：点击查询", RealNameTailLogic.title(RealNameTailLogic.State.Pending))
-        assertEquals("实名校验：查询中…", RealNameTailLogic.title(RealNameTailLogic.State.Querying))
-        assertEquals("实名校验：未查到", RealNameTailLogic.title(RealNameTailLogic.State.NotFound))
-        assertEquals("实名校验：查询失败，点此重试", RealNameTailLogic.title(RealNameTailLogic.State.Failed))
-        assertEquals("实名校验：*涛", RealNameTailLogic.title(RealNameTailLogic.State.Found("*涛")))
+    fun summaryCoversEveryState() {
+        assertEquals("点击查询", RealNameTailLogic.summary(RealNameTailLogic.State.Pending))
+        assertEquals("查询中…", RealNameTailLogic.summary(RealNameTailLogic.State.Querying))
+        assertEquals("未查到", RealNameTailLogic.summary(RealNameTailLogic.State.NotFound))
+        assertEquals("查询失败，点此重试", RealNameTailLogic.summary(RealNameTailLogic.State.Failed))
+        assertEquals("*涛", RealNameTailLogic.summary(RealNameTailLogic.State.Found("*涛")))
     }
 
     @Test
@@ -86,7 +86,7 @@ class RealNameTailLogicTest {
 
     @Test
     fun emptyValueFallsBackToPending() {
-        assertEquals("实名校验：点击查询", RealNameTailLogic.title(""))
-        assertEquals("实名校验：*涛", RealNameTailLogic.title("*涛"))
+        assertEquals("点击查询", RealNameTailLogic.summary(""))
+        assertEquals("*涛", RealNameTailLogic.summary("*涛"))
     }
 }

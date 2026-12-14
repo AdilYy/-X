@@ -29,13 +29,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalWindowInfo
 import com.x.ai.AiStore
 import com.x.ai.AiUsageDay
 import com.x.ai.AiUsageStore
 import com.x.ai.AiUsageTotals
+import com.x.ui.components.XDialogForm
 import com.x.ui.components.XDialogSingleAction
 import com.x.ui.components.XTextRow
 import top.yukonga.miuix.kmp.basic.Card
@@ -52,45 +51,31 @@ import java.util.TimeZone
 @Composable
 internal fun AiUsageCards(active: Boolean) {
     val context = LocalContext.current
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val focused = LocalWindowInfo.current.isWindowFocused
     val usage = remember(context) { AiUsageStore(context) }
     val ai = remember(context) { AiStore(context) }
     var snapshot by remember(context) { mutableStateOf<AiUsageSnapshot?>(null) }
     var selectedDay by remember { mutableStateOf<AiUsageDay?>(null) }
-    var error by remember { mutableStateOf(false) }
     var showDetails by remember { mutableStateOf(false) }
     val operation = remember { AiUiOperation() }
     fun refresh() {
         operation.run("正在读取 AI 用量", block = {
             AiUsageSnapshot(usage.snapshot(), usage.daily(), ai.profiles().isNotEmpty())
         }) { response ->
-            response.onSuccess {
-                snapshot = it
-                error = false
-            }.onFailure { error = true }
+            response.onSuccess { snapshot = it }
         }
     }
-    DisposableEffect(lifecycle, usage, active) {
-        val stop = if (active) usage.observe(::refresh) else ({})
-        val observer = LifecycleEventObserver { _, event -> if (active && event == Lifecycle.Event.ON_RESUME) refresh() }
-        lifecycle.addObserver(observer)
-        if (active) refresh()
-        onDispose { stop(); lifecycle.removeObserver(observer); operation.cancel() }
+    LaunchedEffect(usage, active, focused, showDetails) {
+        if (active && (focused || showDetails)) {
+            try { usage.changes.collect { refresh() } } finally { operation.cancel() }
+        }
     }
-    val loaded = snapshot
-    val configured = loaded?.configured ?: true
-    // 还没读到数据或没有配置接口时直接显示 0，不长期停在读取中。
-    val counts = when {
-        error -> null
-        loaded == null || !configured -> AiUsageTotals(input = 0, output = 0, total = 0, cached = 0, reasoning = 0)
-        else -> loaded.totals.zeroWhenEmpty()
-    }
-    val visibleDaily = loaded?.daily.orEmpty().map {
-        if (configured) it else AiUsageDay(it.day, 0, 0, 0, 0, 0, 0)
-    }
+    val loaded = snapshot?.takeIf { it.configured }
+    val counts = loaded?.totals ?: AiUsageTotals()
+    val visibleDaily = loaded?.daily.orEmpty()
     val todayUsage = remember(visibleDaily) { visibleDaily.firstOrNull { it.day == todayIndex() } }
-    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp)
-            .pointerInput(Unit) { detectTapGestures { showDetails = true } },
+    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            onClick = { selectedDay = null; showDetails = true }, showIndication = false,
             insideMargin = PaddingValues(12.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth().padding(vertical = 2.dp),
@@ -104,34 +89,37 @@ internal fun AiUsageCards(active: Boolean) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("总 Token", style = MiuixTheme.textStyles.footnote2,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    Text(counts?.total?.let(::tokens) ?: "读取失败", style = MiuixTheme.textStyles.title1,
+                    Text(tokens(counts.total ?: 0L), style = MiuixTheme.textStyles.title1,
                             fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    AiUsageBars(visibleDaily, onSelect = { selectedDay = it },
+                    AiUsageBars(visibleDaily, onSelect = {
+                        selectedDay = it
+                        showDetails = true
+                    },
                             modifier = Modifier.fillMaxWidth().height(28.dp))
                     AiUsageAxis()
                 }
             }
             val extra: Pair<String, Long>? = when {
-                (counts?.cached ?: 0L) > 0L -> "缓存" to (counts?.cached ?: 0L)
-                (counts?.reasoning ?: 0L) > 0L -> "推理" to (counts?.reasoning ?: 0L)
+                (counts.cached ?: 0L) > 0L -> "缓存" to (counts.cached ?: 0L)
+                (counts.reasoning ?: 0L) > 0L -> "推理" to (counts.reasoning ?: 0L)
                 else -> null
             }
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                AiUsageBar("输入", counts?.input, ratio(counts?.input, counts?.total),
+                AiUsageBar("输入", counts.input, ratio(counts.input, counts.total),
                         MiuixTheme.colorScheme.primary)
-                AiUsageBar("输出", counts?.output, ratio(counts?.output, counts?.total),
+                AiUsageBar("输出", counts.output, ratio(counts.output, counts.total),
                         MiuixTheme.colorScheme.primary.copy(alpha = .6f))
                 extra?.let { (title, value) ->
-                    AiUsageBar(title, value, ratio(value, counts?.total),
+                    AiUsageBar(title, value, ratio(value, counts.total),
                             MiuixTheme.colorScheme.primary.copy(alpha = .35f))
                 }
             }
             Box(Modifier.fillMaxWidth().height(1.dp)
                     .background(MiuixTheme.colorScheme.onSurfaceVariantActions.copy(alpha = .16f)))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                AiMetric("平均每次", counts?.let(::averageTokens) ?: "—", Modifier.weight(1f))
+                AiMetric("平均每次", averageTokens(counts), Modifier.weight(1f))
                 MetricDivider()
                 AiMetric("今日", compactTokens(todayUsage?.tokens ?: 0L), Modifier.weight(1f))
                 MetricDivider()
@@ -139,64 +127,49 @@ internal fun AiUsageCards(active: Boolean) {
             }
         }
     }
-    WindowDialog(show = showDetails, title = "AI 用量", onDismissRequest = { showDetails = false }) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (counts == null) XTextRow("读取失败") else {
-                fun number(value: Long?) = value?.let(::tokens) ?: "未上报"
-                val items = listOf(
-                        "总 Token" to number(counts.total),
-                        "输入" to number(counts.input),
-                        "输出" to number(counts.output),
-                        "缓存命中" to number(counts.cached),
-                        "推理" to number(counts.reasoning),
-                        "聊天请求" to "${counts.requests} 次",
-                        "自动回复" to "${counts.autoReplies} 次",
-                        "已上报" to "${counts.reported} 次")
-                AiUsageGrid(items)
-                Text(buildString {
-                    append("只记录接口实际返回的用量；缓存命中与推理分别包含在输入或输出里，不重复相加。")
-                    if (counts.unreported > 0) append("其中 ${counts.unreported} 次请求接口未返回用量。")
-                }, style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            }
-            XDialogSingleAction("完成", onClick = { showDetails = false })
-        }
-    }
-    selectedDay?.let { day ->
-        WindowDialog(show = true, title = dayTitle(day.day), onDismissRequest = { selectedDay = null }) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                if (day.tokens <= 0L && day.requests <= 0L) {
+    val day = selectedDay?.let { selected -> visibleDaily.firstOrNull { it.day == selected.day } ?: selected }
+    WindowDialog(show = showDetails, title = day?.let { dayTitle(it.day) } ?: "AI 用量",
+            onDismissRequest = { showDetails = false },
+            onDismissFinished = { if (!showDetails) selectedDay = null }) {
+        XDialogForm(actions = { XDialogSingleAction("完成", onClick = { showDetails = false }) }) {
+            if (day != null) {
+                if (day.tokens == 0L && day.requests == 0L) {
                     XTextRow("当天没有用量记录")
                 } else {
                     AiUsageGrid(listOf(
-                            "总 Token" to tokens(day.tokens),
-                            "请求次数" to "${day.requests} 次",
-                            "输入" to tokens(day.input),
-                            "输出" to tokens(day.output),
-                            "缓存命中" to tokens(day.cached),
-                            "推理" to tokens(day.reasoning)))
-                    Text("缓存命中与推理分别包含在输入或输出里，不重复相加。",
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                            "总 Token" to tokens(day.tokens), "请求次数" to "${day.requests} 次",
+                            "输入" to tokens(day.input), "输出" to tokens(day.output),
+                            "缓存命中" to tokens(day.cached), "推理" to tokens(day.reasoning)))
+                    AiSupportingText("缓存命中与推理分别包含在输入或输出里，不重复相加。")
                 }
-                XDialogSingleAction("完成", onClick = { selectedDay = null })
+                return@XDialogForm
             }
+            fun number(value: Long?) = value?.let(::tokens) ?: "0"
+            val items = listOf(
+                    "总 Token" to number(counts.total),
+                    "输入" to number(counts.input),
+                    "输出" to number(counts.output),
+                    "缓存命中" to number(counts.cached),
+                    "推理" to number(counts.reasoning),
+                    "聊天请求" to "${counts.requests} 次",
+                    "自动回复" to "${counts.autoReplies} 次",
+                    "已上报" to "${counts.reported} 次")
+            AiUsageGrid(items)
+            Text(buildString {
+                append("只记录接口实际返回的用量；缓存命中与推理分别包含在输入或输出里，不重复相加。")
+                if (counts.unreported > 0) append("其中 ${counts.unreported} 次请求接口未返回用量。")
+            }, style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         }
     }
 }
 
-/** 用量快照与最近七天数据一起读取，避免主线程重复查询。 */
+/** 用量总计和最近七天的明细。 */
 private data class AiUsageSnapshot(
         val totals: AiUsageTotals,
         val daily: List<AiUsageDay>,
         val configured: Boolean
 )
-
-/** 尚未产生任何请求时，把未上报的计数显示为 0。 */
-private fun AiUsageTotals.zeroWhenEmpty(): AiUsageTotals =
-        if (requests == 0L && reported == 0L && unreported == 0L) {
-            copy(input = 0, output = 0, total = 0, cached = 0, reasoning = 0)
-        } else this
 
 /** 明细弹窗里的两列键值对，标签靠左、数值靠右，两端与弹窗内容边界对齐。 */
 @Composable
@@ -257,11 +230,11 @@ private fun AiUsageBar(title: String, value: Long?, share: Float, color: Color, 
             val radius = CornerRadius(size.height / 2f)
             drawRoundRect(track, size = size, cornerRadius = radius)
             if (share > 0f) {
-                val filled = (size.width * share).coerceIn(size.height, size.width)
+                val filled = (size.width * share).coerceIn(minOf(size.height, size.width), size.width)
                 drawRoundRect(color, size = Size(filled, size.height), cornerRadius = radius)
             }
         }
-        Text(value?.let(::compactTokens) ?: "—", style = MiuixTheme.textStyles.footnote1,
+        Text(compactTokens(value ?: 0L), style = MiuixTheme.textStyles.footnote1,
                 fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.End, modifier = Modifier.width(56.dp))
     }
@@ -287,7 +260,7 @@ private fun AiUsageBars(days: List<AiUsageDay>, onSelect: (AiUsageDay) -> Unit, 
         val maximum = (columns.maxOfOrNull { it?.tokens ?: 0L } ?: 0L).coerceAtLeast(1L)
         val slot = size.width / WEEKDAYS.length
         val bar = minOf(slot * .42f, 14.dp.toPx())
-        val floor = 3.dp.toPx()
+        val floor = minOf(3.dp.toPx(), size.height)
         columns.forEachIndexed { index, day ->
             val value = day?.tokens ?: 0L
             val height = if (value <= 0L) floor
@@ -357,7 +330,7 @@ private fun dailyAverage(days: List<AiUsageDay>): Long {
 /** 每次请求的平均 Token。 */
 private fun averageTokens(totals: AiUsageTotals): String {
     if (totals.requests <= 0L) return "0"
-    val total = totals.total ?: return "—"
+    val total = totals.total ?: return "0"
     return compactTokens(total / totals.requests)
 }
 

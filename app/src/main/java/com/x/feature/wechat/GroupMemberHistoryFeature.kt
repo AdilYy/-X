@@ -15,15 +15,14 @@ import io.github.libxposed.api.XposedInterface
 
 private const val TAG = "X/GroupHistory"
 private const val ROW_KEY = ProfileRows.GROUP_HISTORY_KEY
-private const val ROW_TITLE = "历史发言记录"
+private const val ROW_TITLE = "发言历史"
+private const val ROW_VALUE = "点击查看"
 private const val RECORD_TITLE = "群成员发言历史"
 private const val EXTRA_ROOM = "RoomInfo_Id"
 private const val EXTRA_MEMBER = "room_member"
 private const val EXTRA_TITLE = "title"
-private const val CONTACT_ANCHOR_TITLE = "朋友资料"
-private const val CONTACT_MOMENTS_TITLE = "朋友圈"
 
-/** 群成员发言历史：群成员资料页 ID 下方加一行，打开微信自带的成员聊天记录。 */
+/** 从群成员资料页打开微信自带的成员聊天记录。 */
 class GroupMemberHistoryFeature : Feature {
 
     /** 功能元数据。 */
@@ -107,25 +106,19 @@ class GroupMemberHistoryFeature : Feature {
             ProfileRows.bind(activity, ROW_TITLE) { open(activity) }
             return
         }
-        val row = ProfileRows.newRow(activity, preferenceClass, ROW_KEY, ROW_TITLE)
+        val row = ProfileRows.newRow(activity, preferenceClass, ROW_KEY, ROW_TITLE, ROW_VALUE)
         if (row == null) {
             ProfileRows.reportIssue(screen, diagnostics, spec.id, "造行")
             return
         }
-        val inserted = ProfileRows.insertAfter(
-                screen,
-                row,
-                listOf(ProfileRows.PROFILE_ID_KEY),
-                listOf(CONTACT_ANCHOR_TITLE, CONTACT_MOMENTS_TITLE)
-        )
-        if (!inserted) {
+        if (!ProfileRows.insertContact(screen, row)) {
             ProfileRows.reportIssue(screen, diagnostics, spec.id, "插入")
             return
         }
         ProfileRows.clearIssue(diagnostics, spec.id)
         XLog.i(
                 TAG,
-                "已插入历史发言记录行: room=${ProfilePageLogic.room(extras)} " +
+                "已插入发言历史行: room=${ProfilePageLogic.room(extras)} " +
                         "member=${ProfilePageLogic.member(extras)}"
         )
         ProfileRows.bind(activity, ROW_TITLE) { open(activity) }

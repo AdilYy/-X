@@ -1,5 +1,6 @@
 package com.x.dex
 
+import com.x.core.XLog
 import com.x.rule.AnchorRule
 import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.query.BatchFindClassUsingStrings
@@ -73,31 +74,46 @@ internal class DexKitQueries(
 
     private fun prepare(requested: AnchorRule) {
         if (prepared) return
+        prepared = true
         val plan = DexKitQueryPlan(pendingRules() + requested)
         val bridge = openBridge()
         if (plan.classes.isNotEmpty()) {
-            timed("batch_classes") {
-                val query = BatchFindClassUsingStrings()
-                plan.classes.forEach { (seed, key) -> query.addSearchGroup(key, seed.strings) }
-                val found = bridge.batchFindClassUsingStrings(query)
-                plan.classes.forEach { (seed, key) -> classSeeds[seed] = found[key].orEmpty() }
-                found.values.flatten()
+            attempt("batch_classes") {
+                timed("batch_classes") {
+                    val query = BatchFindClassUsingStrings()
+                    plan.classes.forEach { (seed, key) -> query.addSearchGroup(key, seed.strings) }
+                    val found = bridge.batchFindClassUsingStrings(query)
+                    plan.classes.forEach { (seed, key) -> classSeeds[seed] = found[key].orEmpty() }
+                    found.values.flatten()
+                }
             }
         }
         if (plan.methods.isNotEmpty()) {
-            timed("batch_methods") {
-                val query = BatchFindMethodUsingStrings()
-                plan.methods.forEach { (seed, key) ->
-                    query.addSearchGroup(key, seed.strings,
-                            if (seed.exact) StringMatchType.Equals else StringMatchType.Contains)
+            attempt("batch_methods") {
+                timed("batch_methods") {
+                    val query = BatchFindMethodUsingStrings()
+                    plan.methods.forEach { (seed, key) ->
+                        query.addSearchGroup(key, seed.strings,
+                                if (seed.exact) StringMatchType.Equals else StringMatchType.Contains)
+                    }
+                    val found = bridge.batchFindMethodUsingStrings(query)
+                    plan.methods.forEach { (seed, key) -> methodSeeds[seed] = found[key].orEmpty() }
+                    found.values.flatten()
                 }
-                val found = bridge.batchFindMethodUsingStrings(query)
-                plan.methods.forEach { (seed, key) -> methodSeeds[seed] = found[key].orEmpty() }
-                found.values.flatten()
             }
         }
-        prepared = true
     }
+
+    /** 批量预取失败后该轮仍可逐规则查询，不把一次异常扩大到所有锚点。 */
+    private fun <T> attempt(id: String, block: () -> List<T>): List<T> =
+            try {
+                block()
+            } catch (unavailable: AnchorEngineUnavailableException) {
+                throw unavailable
+            } catch (t: Throwable) {
+                XLog.w("X/Dex", "DexKit 批量查询 $id 失败，改用逐规则查询: ${t.message}")
+                emptyList()
+            }
 
     private fun classesOf(rule: AnchorRule): List<ClassData> =
             if (rule.classShape == null) classesFor(rule.classStrings)

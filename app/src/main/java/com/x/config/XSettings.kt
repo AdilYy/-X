@@ -22,6 +22,10 @@ object XSettings {
     const val KEY_FAVORITE_VOICE_SAVE = "favorite_voice_save"
     const val KEY_FAKE_VOICE_DURATION_MS = "fake_voice_duration_ms"
     const val KEY_FAKE_VOICE_DURATION_APPLY_FORWARD = "fake_voice_duration_apply_forward"
+    const val KEY_WECHAT_STEP_AUTO_STEP = XConfig.KEY_WECHAT_STEP_AUTO_STEP
+    const val KEY_WECHAT_STEP_AUTO_STOP = XConfig.KEY_WECHAT_STEP_AUTO_STOP
+    const val KEY_WECHAT_STEP_QUIET_START = XConfig.KEY_WECHAT_STEP_QUIET_START
+    const val KEY_WECHAT_STEP_QUIET_END = XConfig.KEY_WECHAT_STEP_QUIET_END
     const val KEY_AUTO_ORIGINAL_SEND = "auto_original_send"
     const val KEY_AUTO_ORIGINAL_VIEW = "auto_original_view"
     const val KEY_MESSAGE_TIME_PATTERN = "message_time_pattern"
@@ -73,6 +77,14 @@ object XSettings {
     const val DEFAULT_MESSAGE_TIME_TEXT_SIZE = 10f
     const val DEFAULT_MESSAGE_TIME_MARGIN_H = 10f
     const val DEFAULT_MESSAGE_TIME_MARGIN_V = 6f
+
+    fun messageTimeDimension(key: String, value: String): Float? = value.trim().toFloatOrNull()?.takeIf {
+        when (key) {
+            KEY_MESSAGE_TIME_TEXT_SIZE -> it in 1f..100f
+            KEY_MESSAGE_TIME_MARGIN_H, KEY_MESSAGE_TIME_MARGIN_V -> it in 0f..500f
+            else -> false
+        }
+    }
     const val DEFAULT_MOMENTS_DETAIL_TEXT_FORMAT = "\${originalText} \${time} \${deleted}"
     const val DEFAULT_MOMENTS_DETAIL_TIME_FORMAT = "HH:mm:ss"
     const val DEFAULT_MOMENTS_DETAIL_DELETED_MARK = "已删除"

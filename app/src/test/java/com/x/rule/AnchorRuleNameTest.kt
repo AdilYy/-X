@@ -2,6 +2,8 @@ package com.x.rule
 
 import com.x.adapt.RuleTargetSpecs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -59,7 +61,7 @@ class AnchorRuleNameTest {
     }
 
     @Test
-    fun favoriteMenuUsesOnlyTheApplicableVersionBranch() {
+    fun favoriteMenuUsesOneFormBasedRuleAcrossVersions() {
         val root = com.google.gson.JsonParser.parseString(rulesText("wechat")).asJsonObject
         val candidates = root.getAsJsonArray("rules").mapNotNull { item ->
             val json = item.asJsonObject
@@ -78,12 +80,17 @@ class AnchorRuleNameTest {
         }
         val rules = RuleSet(1, "wechat", root.get("rulesVersion").asInt, "asset", candidates)
 
-        val old = rules.selectForVersion(3219).ruleSet.rules.single()
         val current = rules.selectForVersion(3220).ruleSet.rules.single()
 
-        assertEquals(3219, old.maxVersionCode)
-        assertEquals("f8", current.methodName)
-        assertEquals(3220, current.minVersionCode)
+        assertNull(current.methodName)
+        assertEquals(4, current.paramCount)
+        assertEquals("void", current.returnType)
+        assertNotNull(current.packagePrefix)
+        assertNull(current.minVersionCode)
+        assertNull(current.maxVersionCode)
+        for (version in listOf(3219L, 3220L, 3240L)) {
+            assertEquals(version.toString(), current, rules.selectForVersion(version).ruleSet.rules.single())
+        }
     }
 
     @Test

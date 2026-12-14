@@ -155,7 +155,7 @@ private fun HomeStatusBadge(label: String, foreground: Color) {
             color = foreground,
             modifier = Modifier
                     .background(foreground.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
     )
 }
 

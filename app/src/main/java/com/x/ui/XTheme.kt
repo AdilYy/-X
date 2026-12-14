@@ -1,27 +1,16 @@
 package com.x.ui
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
-import android.content.res.Configuration
-import android.os.Handler
-import android.os.Looper
-import android.util.Log
 import android.view.View
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsControllerCompat
+import java.util.WeakHashMap
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
-
-private const val TAG = "X-StatusBar"
-
-private const val RESTORE_CHECK_DELAY_MS = 150L
 
 enum class ThemeMode(val storageValue: String, val label: String) {
     SYSTEM("system", "跟随系统"),
@@ -45,96 +34,56 @@ fun XTheme(mode: ThemeMode, content: @Composable () -> Unit) {
                 }
         )
     }
-    val dark = when (mode) {
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
+    MiuixTheme(controller = controller) {
+        SystemBarAppearance(MiuixTheme.colorScheme.surface.luminance() < 0.5f)
+        content()
     }
-    SystemBarAppearance(dark)
-    MiuixTheme(controller = controller, content = content)
 }
 
 @Composable
+@Suppress("DEPRECATION")
 private fun SystemBarAppearance(dark: Boolean) {
     val view = LocalView.current
     if (view.isInEditMode) return
-    DisposableEffect(view, dark) {
-        val window = view.context.findActivity()?.window
-        if (window == null) return@DisposableEffect onDispose { }
-        val controller = WindowCompat.getInsetsController(window, view)
-        SystemBarLease.enter(controller.isAppearanceLightStatusBars)
-        Log.i(
-                TAG,
-                "覆盖层设置系统栏：dark=$dark，宿主初始 status=${SystemBarLease.hostStatusWhenOpened}"
-        )
-        controller.isAppearanceLightStatusBars = !dark
-        controller.isAppearanceLightNavigationBars = !dark
-        onDispose {
-            SystemBarLease.exit(view, controller)
-        }
+    val decor = view.rootView
+    val token = remember(decor) { Any() }
+    DisposableEffect(decor) {
+        val lease = systemBars.getOrPut(decor) { SystemBarLease(decor.systemUiVisibility) }
+        onDispose { if (lease.exit(decor, token)) systemBars.remove(decor) }
+    }
+    SideEffect {
+        systemBars[decor]?.update(decor, token, !dark)
     }
 }
 
-private object SystemBarLease {
+private val systemBars = WeakHashMap<View, SystemBarLease>()
 
-    private var layers = 0
+/** 沿用宿主 DecorView 的系统栏明暗标记，按窗口和覆盖层顺序还原。 */
+@Suppress("DEPRECATION")
+private class SystemBarLease(private val hostFlags: Int) {
+    private val layers = linkedMapOf<Any, Int>()
 
-    var hostStatusWhenOpened: Boolean = true
-        private set
-
-    private var pending: Runnable? = null
-
-    fun enter(hostStatus: Boolean) {
-        val continuing = pending != null
-        cancelPending()
-        if (layers == 0 && !continuing) {
-            hostStatusWhenOpened = hostStatus
-        }
-        layers++
+    fun update(decor: View, token: Any, light: Boolean) {
+        val flags = if (light) LIGHT_BARS else 0
+        if (layers.put(token, flags) == flags || layers.keys.last() !== token) return
+        decor.systemUiVisibility = (decor.systemUiVisibility and LIGHT_BARS.inv()) or flags
     }
 
-    fun exit(view: View, controller: WindowInsetsControllerCompat) {
-        layers = (layers - 1).coerceAtLeast(0)
-        if (layers > 0) {
-            return
-        }
-        val hostDark = view.context.isHostNightMode()
-        val task = Runnable {
-            pending = null
-            if (layers > 0) {
-                Log.i(TAG, "覆盖层重新出现，跳过系统栏还原")
-                return@Runnable
-            }
-            val actual = controller.isAppearanceLightStatusBars
-            if (actual == !hostDark) {
-                Log.i(TAG, "宿主已自行还原系统栏 status=$actual，不处理")
-                return@Runnable
-            }
-            controller.isAppearanceLightStatusBars = !hostDark
-            controller.isAppearanceLightNavigationBars = !hostDark
-            Log.i(TAG, "系统栏还原：hostDark=$hostDark，覆盖前 status=$actual")
-        }
-        pending = task
-        Handler(Looper.getMainLooper()).postDelayed(task, RESTORE_CHECK_DELAY_MS)
+    fun exit(decor: View, token: Any): Boolean {
+        val top = layers.keys.lastOrNull() === token
+        val applied = layers.remove(token) ?: return layers.isEmpty()
+        if (!top) return false
+        val current = decor.systemUiVisibility
+        // 只还原仍由该层控制的栏，保留宿主期间对另一栏和布局的修改。
+        val mask = LIGHT_BARS and (current xor applied).inv()
+        val previous = layers.values.lastOrNull() ?: hostFlags
+        decor.systemUiVisibility = (current and mask.inv()) or (previous and mask)
+        return layers.isEmpty()
     }
 
-    private fun cancelPending() {
-        pending?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
-        pending = null
+    private companion object {
+        const val LIGHT_BARS = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
     }
-}
-
-private fun Context.isHostNightMode(): Boolean =
-        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                Configuration.UI_MODE_NIGHT_YES
-
-private fun Context.findActivity(): Activity? {
-    var context: Context? = this
-    while (context is ContextWrapper) {
-        if (context is Activity) return context
-        context = context.baseContext
-    }
-    return null
 }
 
 

@@ -38,14 +38,16 @@ internal object ConfigDocument {
             XSettings.KEY_RED_PACKET_FILTER_MODE, XSettings.KEY_RED_PACKET_WHITELIST,
             XSettings.KEY_RED_PACKET_BLACKLIST, XSettings.KEY_RED_PACKET_DELAY_MS,
             XSettings.KEY_TRANSFER_FILTER_MODE, XSettings.KEY_TRANSFER_WHITELIST,
-            XSettings.KEY_TRANSFER_BLACKLIST, XSettings.KEY_TRANSFER_DELAY_MS)
+            XSettings.KEY_TRANSFER_BLACKLIST, XSettings.KEY_TRANSFER_DELAY_MS,
+            XSettings.KEY_WECHAT_STEP_AUTO_STEP, XSettings.KEY_WECHAT_STEP_AUTO_STOP,
+            XSettings.KEY_WECHAT_STEP_QUIET_START, XSettings.KEY_WECHAT_STEP_QUIET_END)
 
     private fun schema(host: String): Map<String, Boolean> {
         require(host in setOf("wechat", "qq")) { "未知宿主" }
         return buildMap {
             commonBooleans.forEach { put(it, true) }
             commonStrings.forEach { put(it, false) }
-            FeatureRegistry.of(host).filter { it.toggleable }.forEach { put(it.configKey, true) }
+            FeatureRegistry.of(host).filter { it.toggleable && !it.locked }.forEach { put(it.configKey, true) }
             if (host == "wechat") {
                 wechatBooleans.forEach { put(it, true) }
                 wechatStrings.forEach { put(it, false) }
@@ -67,8 +69,10 @@ internal object ConfigDocument {
         }
         val bytes = buildJsonObject {
             put("version", 3); put("host", host); put("settings", settings)
-            ai?.let { put("ai", it) }
-            api?.let { put("api", it) }
+            if (host == FeatureRegistry.WECHAT) {
+                ai?.let { put("ai", it) }
+                api?.let { put("api", it) }
+            }
         }.toString().toByteArray(Charsets.UTF_8)
         require(bytes.size <= MAX_BYTES) { "配置文件过大" }
         return bytes
@@ -94,10 +98,24 @@ internal object ConfigDocument {
                     put(key, primitive.booleanOrNull ?: error("配置类型错误：$key"))
                 } else {
                     require(primitive.isString && primitive.content.length <= MAX_STRING) { "配置类型或长度错误：$key" }
-                    put(key, primitive.content)
+                    val text = primitive.content
+                    val valid = when (key) {
+                        XSettings.KEY_MESSAGE_TIME_TEXT_SIZE, XSettings.KEY_MESSAGE_TIME_MARGIN_H,
+                        XSettings.KEY_MESSAGE_TIME_MARGIN_V -> XSettings.messageTimeDimension(key, text) != null
+                        XSettings.KEY_WECHAT_STEP_AUTO_STEP -> text.toIntOrNull()?.let { it in 0..XConfig.MAX_WECHAT_STEP_AUTO_STEP } == true
+                        XSettings.KEY_WECHAT_STEP_AUTO_STOP -> text.toIntOrNull()?.let {
+                            it in XConfig.MIN_WECHAT_STEP_AUTO_STOP..XConfig.MAX_WECHAT_STEP_AUTO_STOP
+                        } == true
+                        XSettings.KEY_WECHAT_STEP_QUIET_START, XSettings.KEY_WECHAT_STEP_QUIET_END ->
+                                com.x.feature.wechat.StepQuietWindow.parseMinute(text) != null
+                        else -> true
+                    }
+                    require(text.isBlank() || valid) { "配置值无效：$key" }
+                    put(key, text)
                 }
             }
         }
+        require(host == FeatureRegistry.WECHAT || ("ai" !in root && "api" !in root)) { "当前宿主不支持接口配置" }
         val ai = root["ai"]?.let { it as? JsonObject ?: error("AI 接口配置格式错误") }
         val api = root["api"]?.let { it as? JsonObject ?: error("通用接口配置格式错误") }
         return ConfigContent(values, ai, api)

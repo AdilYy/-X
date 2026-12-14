@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults.flingBehavior
@@ -16,7 +15,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,7 +67,6 @@ import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
 import top.yukonga.miuix.kmp.nav.transition.NavTransitions
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PagerNavigationSpringSpec
-import top.yukonga.miuix.kmp.utils.springAnimateToPage
 
 internal const val TAB_FEATURES = "tab:features"
 internal const val TAB_SETTINGS = "tab:settings"
@@ -155,13 +152,16 @@ internal fun XApp(
     val pagerState = rememberPagerState(pageCount = { items.size })
     val scope = rememberCoroutineScope()
 
+    fun openDetail(route: String) {
+        val destination = XNavRoute.Detail(route)
+        if (navController.backStack.lastOrNull() != destination) navController.push(destination)
+    }
+
     LaunchedEffect(diagnosticsRequest) {
         if (diagnosticsRequest > 0) {
             val diagnostic = features.firstOrNull { it.kind == FeatureKind.DIAGNOSTICS }
             val route = diagnostic?.let { FEATURE_PREFIX + it.id } ?: ROUTE_COMPATIBILITY
-            if (navController.backStack.lastOrNull() != XNavRoute.Detail(route)) {
-                navController.push(XNavRoute.Detail(route))
-            }
+            openDetail(route)
         }
     }
 
@@ -196,7 +196,6 @@ internal fun XApp(
 
     val floatingBar = navPrefs.floatingBar
     val mainPagerState = rememberMainPagerState(pagerState, scope)
-    // 手势拖动时按 pager 的当前页同步底栏选中；用 snapshotFlow 订阅，不把 currentPage 变成组合依赖。
     LaunchedEffect(mainPagerState) {
         snapshotFlow { pagerState.currentPage }.collect { mainPagerState.syncFromPager() }
     }
@@ -204,7 +203,6 @@ internal fun XApp(
     val blurEnabled = navPrefs.blur
     val bottomBlurBackdrop = rememberBlurBackdrop(blurEnabled)
 
-    // 首页卡片与版本适配页共用同一份结论，避免两处各算一次导致文案不一致。
     val overview = remember(hostVersion, hostAdapter, diagnostics, features, adaptationDiagnostic, pendingRestart) {
         hostOverview(hostVersion, hostVersion?.let { hostAdapter?.statusFor(it) }, diagnostics, features,
                 adaptationDiagnostic, pendingRestart)
@@ -240,8 +238,8 @@ internal fun XApp(
                             settingsScrollBehavior = settingsScrollBehavior,
                             contentBottomPadding = padding.calculateBottomPadding(),
                             navigationBackdrop = bottomBlurBackdrop,
-                             appVersion = appVersion,
-                             deviceModel = deviceModel,
+                            appVersion = appVersion,
+                            deviceModel = deviceModel,
                             overview = overview,
                             hostVersion = hostVersion,
                             hostAdapter = hostAdapter,
@@ -257,7 +255,7 @@ internal fun XApp(
                             onLogLevelChange = onLogLevelChange,
                             pendingRestart = pendingRestart,
                             onOpenRestart = onOpenRestart,
-                            onOpenDetail = { navController.push(XNavRoute.Detail(it)) }
+                            onOpenDetail = ::openDetail
                     )
                 }
             }
@@ -269,7 +267,6 @@ internal fun XApp(
                     }
             ) { destination ->
                 val detailScrollBehavior = MiuixScrollBehavior()
-                // 详情页也配一份页面级背板：顶栏读、下面的列表录制。
                 XPageBlurScope {
                     Scaffold(
                             modifier = Modifier.fillMaxSize(),
@@ -288,17 +285,12 @@ internal fun XApp(
                                 contentBottomPadding = detailPadding.calculateBottomPadding(),
                                 overview = overview,
                                 pendingRestart = pendingRestart,
-                                onOpenFeature = { id -> navController.push(XNavRoute.Detail(FEATURE_PREFIX + id)) },
-                                onOpenAvailability = {
-                                    navController.push(XNavRoute.Detail(ROUTE_AVAILABILITY))
-                                },
+                                onOpenFeature = { id -> openDetail(FEATURE_PREFIX + id) },
+                                onOpenAvailability = { openDetail(ROUTE_AVAILABILITY) },
                                 onOpenRestart = onOpenRestart,
-                                onOpenData = { navController.push(XNavRoute.Detail(ROUTE_DATA)) },
-                                onOpenAiService = { id ->
-                                    navController.push(XNavRoute.Detail(ROUTE_AI_SERVICE + "/" + (id ?: AI_SERVICE_NEW)))
-                                },
-                                onOpenApiService = { id -> navController.push(XNavRoute.Detail(ROUTE_API_SERVICE + "/" + (id ?: AI_SERVICE_NEW))) },
-                                onOpenApi = { navController.push(XNavRoute.Detail(ROUTE_API)) },
+                                onOpenData = { openDetail(ROUTE_DATA) },
+                                onOpenAiService = { id -> openDetail(ROUTE_AI_SERVICE + "/" + (id ?: AI_SERVICE_NEW)) },
+                                onOpenApiService = { id -> openDetail(ROUTE_API_SERVICE + "/" + (id ?: AI_SERVICE_NEW)) },
                                 hostVersion = hostVersion,
                                 hostAdapter = hostAdapter,
                                 diagnostics = diagnostics,
@@ -337,9 +329,9 @@ private fun MainTabs(
         settingsScrollBehavior: ScrollBehavior,
         contentBottomPadding: Dp,
         navigationBackdrop: LayerBackdrop?,
-         appVersion: String,
-         deviceModel: String?,
-         overview: HostOverview,
+        appVersion: String,
+        deviceModel: String?,
+        overview: HostOverview,
         hostVersion: HostVersion?,
         hostAdapter: HostAdapter?,
         diagnostics: DiagnosticsSnapshot?,
@@ -363,7 +355,6 @@ private fun MainTabs(
                     if (navigationBackdrop != null) Modifier.layerBackdrop(navigationBackdrop) else Modifier
             ),
             key = { page -> items[page].tab },
-            beyondViewportPageCount = items.size - 1,
             overscrollEffect = null,
             flingBehavior = flingBehavior(state = pagerState, snapAnimationSpec = PagerNavigationSpringSpec)
     ) { page ->
@@ -480,7 +471,7 @@ private class MainPagerState(
         navigating = true
         navJob = scope.launch {
             try {
-                pagerState.springAnimateToPage(index)
+                pagerState.scrollToPage(index)
             } finally {
                 if (token == revision) {
                     navigating = false
@@ -526,7 +517,6 @@ private fun MainNavigation(
         backdrop: LayerBackdrop?,
         onSelect: (Int) -> Unit
 ) {
-    // 模糊开启时底栏自身必须透明，否则组件底色会把糊出来的内容整块盖掉。
     BlurredBar(backdrop) {
         NavigationBar(
                 color = if (backdrop != null) Color.Transparent
@@ -599,7 +589,6 @@ private fun XDestinationContent(
         onOpenData: () -> Unit,
         onOpenAiService: (String?) -> Unit,
         onOpenApiService: (String?) -> Unit,
-        onOpenApi: () -> Unit,
         hostVersion: HostVersion?,
         hostAdapter: HostAdapter?,
         diagnostics: DiagnosticsSnapshot?,
@@ -638,9 +627,8 @@ private fun XDestinationContent(
                 onUpdateText = onUpdateText,
                 onUpdateFlag = onUpdateFlag,
                 onPickLocation = onPickLocation,
-                onOpenFeature = onOpenFeature,
                 onOpenAvailability = onOpenAvailability,
-                onOpenApi = onOpenApi,
+                onOpenApiService = onOpenApiService,
                 onBack = onBack
         )
 
@@ -742,13 +730,12 @@ private fun FeatureDetailContent(
         onUpdateText: (String, String) -> Unit,
         onUpdateFlag: (String, Boolean) -> Unit,
         onPickLocation: () -> Unit,
-        onOpenFeature: (String) -> Unit,
         onOpenAvailability: () -> Unit,
-        onOpenApi: () -> Unit,
+        onOpenApiService: (String?) -> Unit,
         onBack: () -> Unit
 ) {
     when (feature.kind) {
-        FeatureKind.API -> Unit
+        FeatureKind.API -> ApiConfigScreen(scrollBehavior, topInset, contentBottomPadding, onOpenApiService)
         FeatureKind.AI -> AiFeatureScreen(
                 feature, scrollBehavior, topInset, contentBottomPadding,
                 { onToggleFeature(feature.id, it) }, onBack
@@ -892,6 +879,16 @@ private fun FeatureDetailContent(
                 topInset = topInset,
                 contentBottomPadding = contentBottomPadding,
                 onBack = onBack
+        )
+
+        FeatureKind.WECHAT_STEP -> WeChatStepDetailScreen(
+                tools = tools,
+                feature = feature,
+                onToggleFeature = onToggleFeature,
+                onUpdateText = onUpdateText,
+                scrollBehavior = scrollBehavior,
+                topInset = topInset,
+                contentBottomPadding = contentBottomPadding
         )
 
         FeatureKind.DIAGNOSTICS -> DiagnosticsDetailScreen(

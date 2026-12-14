@@ -120,7 +120,7 @@ internal fun AiFeatureScreen(
                 XArrowRow("自定义提示词", prompt.replace('\n', ' ').take(48).ifBlank { "使用默认提示词" },
                         icon = XIcons.Notes, enabled = enabled && !operation.busy, onClick = {
                     dialogs.edit("自定义提示词", prompt, hint = AiText.DEFAULT_REPLY_PROMPT, multiline = true,
-                            description = "留空使用默认提示词。") { text ->
+                            description = "留空使用默认提示词，返回页面后保存生效。") { text ->
                         prompt = text.trim().takeIf { it != AiText.DEFAULT_REPLY_PROMPT }.orEmpty()
                     }
                 })
@@ -150,7 +150,7 @@ internal fun AiFeatureScreen(
                 XArrowRow("总结要求", prompt.replace('\n', ' ').take(48).ifBlank { "使用默认总结要求" },
                         icon = XIcons.Notes, enabled = enabled && !operation.busy, onClick = {
                     dialogs.edit("总结要求", prompt, hint = AiText.DEFAULT_SUMMARY_PROMPT, multiline = true,
-                            description = "留空使用默认要求。保留【核心摘要】等四个段标题，否则该卡片显示「本时段没有这一项」。") { text ->
+                            description = "留空使用默认要求，返回页面后保存生效。请保留【核心摘要】等四个段标题，缺少对应段落的卡片会显示「本时段没有这一项」。") { text ->
                         prompt = text.trim().takeIf { it != AiText.DEFAULT_SUMMARY_PROMPT }.orEmpty()
                     }
                 })
@@ -162,7 +162,7 @@ internal fun AiFeatureScreen(
         group {
             XHelpContent(when {
                     reply -> "处理当前登录并开启自动回复之后的新文字、图片、可读引用与链接，群聊仍要求真实 @我。暂不识别收到的语音和视频。连续问题按顺序回复，本人手动回复、切号或关闭功能会取消未完成任务。\n\n联网搜索与网页读取默认可用，由模型按需调用，没有开关。默认不限制工具轮数和回复篇幅。图片生成模型在“AI 接口”的能力路由里配置，通用接口需分别允许 AI 调用。密钥与固定参数留在本地。\n\n接口或媒体失败会报错，不会静默删除图片或工具再重提。通用接口返回的音频仍可转换为微信语音，单条最长60秒；视频与文件可保存在本地。上下文可按账号或会话清空，不删除微信聊天。"
-                      else -> "长按当前聊天“＋”打开聊天总结。\n\n可选今天、最近1小时、24小时、7天或自定义时间，总结内容按「总结要求」生成，留空使用默认要求，可自定义篇幅、组织方式与侧重。按真实消息统计类型、小时分布及发言排行，总结文字、引用正文和链接资料；图片、视频与语音只统计数量。\n\n文字与图片在结果内切换，无需再次总结；可复制、保存或发送。每次生成独立读取所选时段，关闭弹窗释放本次结果，微信聊天记录保留。"
+                    else -> "长按当前聊天“＋”打开聊天总结。\n\n可选今天、昨天、最近1小时、24小时、7天或自定义时间。总结内容按「总结要求」生成，留空使用默认要求。统计消息类型、小时分布及发言排行，总结文字、引用正文和链接资料。图片、视频与语音只统计数量。\n\n文字与图片在结果内切换，无需再次总结。可复制、保存或发送。每次生成独立读取所选时段，关闭弹窗释放本次结果，微信聊天记录保留。"
                 }, summary = if (reply) "触发规则与用量" else "长按聊天“＋”快速打开")
         }
         featureFooter(feature)

@@ -213,7 +213,7 @@ class QqMessageTimeFeature : Feature {
             (value * view.resources.displayMetrics.density).toInt()
 
     private fun floatOf(key: String, default: Float): Float =
-            config.getString(key, default.toString()).toFloatOrNull() ?: default
+            XSettings.messageTimeDimension(key, config.getString(key, "")) ?: default
 
     /** 一行消息的时间标签：原始内边距在首次挂上时记下，关掉功能时原样还原。 */
     private inner class Row(private val root: ViewGroup) {
