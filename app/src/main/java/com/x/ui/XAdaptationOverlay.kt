@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -118,7 +119,7 @@ object XAdaptationOverlay {
     private val issues = mutableStateOf<List<AdaptationIssue>>(emptyList())
 
     /** 受影响的功能数量。 */
-    private val attentionCount = mutableStateOf(0)
+    private val attentionCount = mutableIntStateOf(0)
 
     /** 受影响的功能名称。 */
     private val attentionFeatures = mutableStateOf<List<String>>(emptyList())
@@ -213,7 +214,7 @@ object XAdaptationOverlay {
             restart.value = needsRestart
             improved.value = false
             issues.value = detail
-            attentionCount.value = attention
+            attentionCount.intValue = attention
             attentionFeatures.value = features
             initializationFailed.value = detail.any { it.id == "initialization" }
             body.value = report
@@ -256,7 +257,7 @@ object XAdaptationOverlay {
         completed.value = true
         restart.value = false
         improved.value = false
-        attentionCount.value = 0
+        attentionCount.intValue = 0
         attentionFeatures.value = emptyList()
         initializationFailed.value = false
         issues.value = result?.issues.orEmpty()
@@ -293,7 +294,7 @@ object XAdaptationOverlay {
         restart.value = needsRestart
         improved.value = "recovered" in PendingRestartState.pending.reasons
         issues.value = detail
-        attentionCount.value = attention
+        attentionCount.intValue = attention
         attentionFeatures.value = features
         initializationFailed.value = detail.any { it.id == "initialization" }
         restarting.value = false
@@ -393,7 +394,7 @@ object XAdaptationOverlay {
                 restart.value = false
                 improved.value = false
                 issues.value = emptyList()
-                attentionCount.value = 0
+                attentionCount.intValue = 0
                 attentionFeatures.value = emptyList()
                 initializationFailed.value = false
                 restarting.value = false
@@ -457,7 +458,7 @@ object XAdaptationOverlay {
                         bodyText?.let { body.value = it }
                         factRows?.let { facts.value = it }
                         issueList?.let { issues.value = it }
-                        attentionCount.value = attention
+                        attentionCount.intValue = attention
                         attentionFeatures.value = titles
                         initializationFailed.value = initFailed
                         completed.value = !updated.requiresAttention && !restart.value && !result.improved
@@ -520,7 +521,7 @@ object XAdaptationOverlay {
             }
         }
         LaunchedEffect(mount, parsing.value, completed.value) {
-            if (!parsing.value && !completed.value && attentionCount.value > 0) {
+            if (!parsing.value && !completed.value && attentionCount.intValue > 0) {
                 withFrameNanos { }
                 delay(RECHECK_DELAY_MS)
                 if (current === mount) startRecheck(mount)
@@ -528,7 +529,7 @@ object XAdaptationOverlay {
         }
         val title = when {
             parsing.value -> "正在适配"
-            attentionCount.value > 0 -> "适配检查"
+            attentionCount.intValue > 0 -> "适配检查"
             restart.value || improved.value || completed.value -> "适配完成"
             else -> "适配检查"
         }
@@ -575,7 +576,7 @@ object XAdaptationOverlay {
             ParsePhase.INSTALLING -> "正在安装功能"
             ParsePhase.COMPLETE -> when {
                 parsing.value -> "正在完成适配"
-                attentionCount.value > 0 -> "部分功能待适配"
+                attentionCount.intValue > 0 -> "部分功能待适配"
                 improved.value -> "部分功能待重启生效"
                 needsRestart -> "适配完成，建议重启"
                 else -> "适配已完成"
@@ -667,7 +668,7 @@ object XAdaptationOverlay {
     /** 结论标题：只显示功能数量。 */
     private fun summaryTitle(): String = when {
         initializationFailed.value -> "适配未完成"
-        attentionCount.value > 0 -> "${attentionCount.value} 个功能暂不可用"
+        attentionCount.intValue > 0 -> "${attentionCount.intValue} 个功能暂不可用"
         else -> "适配已完成"
     }
 
@@ -675,7 +676,7 @@ object XAdaptationOverlay {
     private fun summaryHint(): String = buildString {
         when {
             initializationFailed.value -> append("宿主适配没有跑完，可在诊断页查看原因。")
-            attentionCount.value > 0 -> append("其余功能不受影响，完整明细见诊断页。")
+            attentionCount.intValue > 0 -> append("其余功能不受影响，完整明细见诊断页。")
             else -> append("已就绪功能可继续使用。")
         }
         if (improved.value) append("恢复的功能重启后生效。")
@@ -691,7 +692,7 @@ object XAdaptationOverlay {
                 parsing = parsing.value,
                 finishing = progressState.value.phase == ParsePhase.COMPLETE,
                 needsRestart = restart.value || improved.value,
-                requiresAttention = attentionCount.value > 0
+                requiresAttention = attentionCount.intValue > 0
         )
         when (action) {
             AdaptationDialogAction.BACKGROUND -> XDialogSingleAction("后台继续") { dismissParsing(mount) }

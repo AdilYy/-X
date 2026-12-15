@@ -274,24 +274,22 @@ internal class AiSummaryProcessor(
         }
     }
 
-    /** 上下文不足时左右两半同时整理，单路并行时不额外开线程。 */
+    private val branches = java.util.concurrent.Semaphore(parallel - 1)
+    private val requests = java.util.concurrent.Semaphore(parallel)
+
+    /** 分片共享并发额度，递归时优先复用当前线程。 */
     private fun splitParallel(left: String, right: String): Pair<String, String> {
-        if (parallel < 2) return Pair(
-                adaptiveCached(left, intermediate, MERGE_OUTPUT_TOKENS),
-                adaptiveCached(right, intermediate, MERGE_OUTPUT_TOKENS))
-        val leftTask = java.util.concurrent.FutureTask { adaptiveCached(left, intermediate, MERGE_OUTPUT_TOKENS) }
-        val rightTask = java.util.concurrent.FutureTask { adaptiveCached(right, intermediate, MERGE_OUTPUT_TOKENS) }
-        val leftThread = Thread(leftTask, "X-AI-summary-split").apply { isDaemon = true; start() }
-        val rightThread = Thread(rightTask, "X-AI-summary-split").apply { isDaemon = true; start() }
+        fun process(input: String) = adaptiveCached(input, intermediate, MERGE_OUTPUT_TOKENS)
+        if (!branches.tryAcquire()) return process(left) to process(right)
+        val task = java.util.concurrent.FutureTask { process(right) }
+        val worker = Thread({
+            try { task.run() } finally { branches.release() }
+        }, "X-AI-summary-split").apply { isDaemon = true }
         try {
-            return Pair(awaitTask(leftTask), awaitTask(rightTask))
-        } catch (error: Throwable) {
-            leftTask.cancel(true)
-            rightTask.cancel(true)
-            throw error
+            worker.start()
+            return process(left) to awaitTask(task)
         } finally {
-            leftThread.interrupt()
-            rightThread.interrupt()
+            task.cancel(true)
         }
     }
 
@@ -311,7 +309,7 @@ internal class AiSummaryProcessor(
         catch (error: AiContextLimitException) { throw error }
         catch (error: Exception) {
             check()
-            if (!retryable(error)) throw error
+            if (!retryableTextRequest(error)) throw error
             if (error.message.orEmpty().contains("HTTP 429")) {
                 progress("请求过于频繁，稍后重试")
                 try { Thread.sleep(1_000) }
@@ -326,19 +324,20 @@ internal class AiSummaryProcessor(
         }
     }
 
-    /** 超时、限流与网关 5xx 值得再试一次；鉴权、额度与上下文类错误直接上抛。 */
-    private fun retryable(error: Exception): Boolean {
-        if (error is java.net.SocketTimeoutException) return true
-        val message = error.message.orEmpty()
-        if (message.contains("超时")) return true
-        return HTTP_RETRY.containsMatchIn(message)
-    }
-
     private fun request(text: String, instruction: String, outputTokens: Int,
                         onDelta: ((String) -> Unit)? = null): String {
         check()
-        if (onDelta != null && generateStream != null) return generateStream(text, instruction, outputTokens, onDelta)
-        return generateLimited?.invoke(text, instruction, outputTokens) ?: generate(text, instruction)
+        try { requests.acquire() } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw CancellationException()
+        }
+        try {
+            check()
+            if (onDelta != null && generateStream != null) return generateStream(text, instruction, outputTokens, onDelta)
+            return generateLimited?.invoke(text, instruction, outputTokens) ?: generate(text, instruction)
+        } finally {
+            requests.release()
+        }
     }
 
     /** 按非空消息的总长度决定分块数，再均分成同样大小的有界片段。 */
@@ -403,6 +402,12 @@ internal class AiSummaryProcessor(
         const val LEAF_OUTPUT_TOKENS = 8_192
         const val MERGE_OUTPUT_TOKENS = 4_096
         const val DEFAULT_FINAL_OUTPUT_TOKENS = 4_096
-        val HTTP_RETRY = Regex("HTTP (429|5\\d{2})")
     }
+}
+
+
+internal fun retryableTextRequest(error: Exception): Boolean {
+    val message = error.message.orEmpty()
+    return error is java.net.SocketTimeoutException || message.startsWith("模型响应超时") ||
+            Regex("HTTP (429|5[0-9]{2})\\b").containsMatchIn(message.substringBefore('：'))
 }

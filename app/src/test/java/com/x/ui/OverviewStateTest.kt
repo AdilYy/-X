@@ -53,6 +53,13 @@ class OverviewStateTest {
         assertEquals(2, state.enabled)
     }
 
+    @Test fun lockedFeatureWithRealFailureNeedsAttention() {
+        val locked = feature.copy(locked = true, switchEnabled = false)
+        val state = hostOverview(version, CompatibilityStatus.AUTO, snapshot(HealthState.ERROR), listOf(locked))
+        assertEquals(OverviewTone.ATTENTION, state.tone)
+        assertEquals(feature.id, state.unavailable.single().id)
+    }
+
     @Test fun lockedFeatureIsNotCountedAsUnavailable() {
         val locked = feature.copy(id = "settings_entry", switchEnabled = false, locked = true)
         val state = hostOverview(version, CompatibilityStatus.AUTO, snapshot(), listOf(feature, locked))
@@ -99,11 +106,12 @@ class OverviewStateTest {
         assertTrue(state.unavailable.isEmpty())
     }
 
-    @Test fun disabledFeatureProblemsShowAsUnavailableButNeedNoAction() {
+    @Test fun disabledFeatureProblemsNeedHomeAttention() {
         val state = hostOverview(version, CompatibilityStatus.AUTO,
                 snapshot(HealthState.ERROR), listOf(feature.copy(enabled = false)))
         assertEquals(OverviewTone.ATTENTION, state.tone)
-        assertEquals("部分失效", state.title)
+        assertEquals("功能异常", state.title)
+        assertEquals("1 项功能异常，均未开启", state.summary)
         assertFalse(state.unavailable.single().enabled)
         assertEquals(1, state.unavailable.size)
     }
@@ -133,7 +141,7 @@ class OverviewStateTest {
         val issue = hostOverview(version, CompatibilityStatus.PARTIAL, snapshot(HealthState.ERROR), listOf(feature),
                 pendingRestart = restart)
         assertEquals("部分失效", issue.title)
-        assertTrue(issue.summary.contains("暂不可用"))
+        assertEquals("1 项功能异常，均已开启", issue.summary)
         val unsupported = hostOverview(version, null, snapshot(), listOf(feature))
         assertEquals("版本阻断", unsupported.title)
         assertEquals("等待重启",
@@ -146,7 +154,8 @@ class OverviewStateTest {
         val broken = feature.copy(id = "broken", title = "功能b", blockedReason = "缺少 会话列表")
         val disabled = feature.copy(id = "disabled", enabled = false, blockedReason = "缺少 会话列表")
         val overview = hostOverview(version, CompatibilityStatus.AUTO, snapshot(),
-                listOf(healthy, broken, disabled))
+                listOf(healthy, disabled, broken, broken))
+        assertEquals("2 项功能异常，其中 1 项已开启", overview.summary)
         assertEquals(listOf("broken", "disabled"), overview.unavailable.map { it.id })
         assertEquals("缺少 会话列表", overview.unavailable.first().pendingReason())
         assertTrue(overview.unavailable.first().enabled)

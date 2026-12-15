@@ -11,7 +11,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 
-/** XMillet 使用的 Xposed 标识。 */
+/** Xposed 标识。 */
 internal fun xposedIcon(): ImageVector = ImageVector.Builder(
         name = "Xposed",
         defaultWidth = 24.dp,

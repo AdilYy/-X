@@ -16,6 +16,7 @@ import com.x.diagnostics.DiagnosticsSnapshot
 import com.x.diagnostics.HealthState
 import com.x.host.HostVersion
 import com.x.ui.components.XArrowRow
+import com.x.ui.components.XBottomBar
 import com.x.ui.components.XDropdownRow
 import com.x.ui.components.XExpandRow
 import com.x.ui.components.XInfoRow
@@ -25,6 +26,21 @@ import com.x.ui.components.XTextRow
 import com.x.ui.components.group
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 
+
+/** 需要确认保存的功能详情页。 */
+@Composable
+internal fun FeatureSettingsPage(
+        scrollBehavior: ScrollBehavior, topInset: Dp, contentBottomPadding: Dp,
+        onBack: () -> Unit, canSave: Boolean = true, save: () -> Unit,
+        content: LazyListScope.() -> Unit
+) {
+    XPage(scrollBehavior, topInset = topInset, contentBottomPadding = contentBottomPadding, bottomBar = {
+        XBottomBar("保存设置", enabled = canSave) {
+            save()
+            onBack()
+        }
+    }, content = content)
+}
 
 internal fun LazyListScope.featureFooter(feature: FeatureUi) {
     group {
@@ -53,7 +69,7 @@ private fun unavailableGroupTitle(features: List<FeatureUi>): String =
 
 /** 功能问题清单：可用性页与版本适配页共用同一行样式。 */
 @Composable
-internal fun unavailableFeatureRows(
+internal fun UnavailableFeatureRows(
         features: List<FeatureUi>,
         onOpenFeature: (String) -> Unit
 ) {
@@ -62,7 +78,7 @@ internal fun unavailableFeatureRows(
                 title = feature.title,
                 summary = buildString {
                     append(feature.pendingReason())
-                    if (!feature.enabled) append(" · 未开启")
+                    append(if (feature.enabled) " · 已开启" else " · 未开启")
                 },
                 icon = XIcons.Warning,
                 onClick = { onOpenFeature(feature.id) }
@@ -137,13 +153,13 @@ internal fun SettingsScreen(
         group(title = "数据管理") {
             XArrowRow(
                     title = "导出配置",
-                    summary = if (qq) "导出模块设置" else "模块设置与接口服务、参数，包含密钥",
+                    summary = if (qq) "导出模块设置" else "包含设置、接口参数和明文密钥，不含模型及能力路由，请妥善保管",
                     icon = XIcons.Forward, enabled = idle,
                     onClick = dataActions.export
             )
             XArrowRow(
                     title = "导入配置",
-                    summary = if (qq) "从备份恢复模块设置" else "覆盖模块设置与接口配置，包含密钥",
+                    summary = if (qq) "从备份恢复模块设置" else "覆盖备份中的设置与接口配置，导入 AI 服务后需重新选择模型与能力路由",
                     icon = XIcons.Import, enabled = idle,
                     onClick = { confirmation.open(ClearTarget.IMPORT) }
             )
@@ -354,7 +370,7 @@ internal fun AvailabilityScreen(
         val unavailable = overview.unavailable
         group(title = unavailableGroupTitle(unavailable)) {
             when {
-                unavailable.isNotEmpty() -> unavailableFeatureRows(unavailable, onOpenFeature)
+                unavailable.isNotEmpty() -> UnavailableFeatureRows(unavailable, onOpenFeature)
                 !overview.recorded -> XTextRow(
                         title = "等待检查结果",
                         summary = "本轮接口和功能安装检查尚未完成，不提前判断正常或缺失。",
@@ -369,7 +385,7 @@ internal fun AvailabilityScreen(
         }
         if (pendingRestart.isPending || data.failedBackups != null) {
             group(key = "availability_notes") {
-                pendingNoteRows(pendingRestart, data, onRestart, onData)
+                PendingNoteRows(pendingRestart, data, onRestart, onData)
             }
         }
         val interfaceIssues = issues.filter { it.kind == DiagnosticsIssueKind.INTERFACE }
@@ -481,9 +497,10 @@ internal fun CompatibilityDetailScreen(
             scrollBehavior, topInset = topInset, contentBottomPadding = contentBottomPadding,
             bottomBar = if (data.showInlineProgress) { { DataOperationFeedback(data) } } else null
     ) {
-        if (overview.unavailable.isNotEmpty()) {
-            group(title = unavailableGroupTitle(overview.unavailable)) {
-                unavailableFeatureRows(overview.unavailable, onOpenFeature)
+        val affected = overview.unavailable
+        if (affected.isNotEmpty()) {
+            group(title = unavailableGroupTitle(affected)) {
+                UnavailableFeatureRows(affected, onOpenFeature)
             }
         }
         group(title = "当前版本") {
@@ -493,6 +510,7 @@ internal fun CompatibilityDetailScreen(
                     icon = XIcons.Info
             )
             XTextRow(title = "适配状态", summary = hostAdapter.statusLabel(hostVersion), icon = XIcons.Tasks)
+            overview.checkHistory?.let { XTextRow("最近检查", it, icon = XIcons.Clock) }
         }
         adaptationActionRows(data, actions) { confirmation.open(ClearTarget.DEX_CACHE) }
     }

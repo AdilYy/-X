@@ -153,6 +153,7 @@ object SettingsOverlay {
 
         private var closing = false
         private var detached = false
+        private var stopObserving: (() -> Unit)? = null
         private var entered = false
         private var cornerRadius = 0f
         private var cornerAnimator: ValueAnimator? = null
@@ -187,6 +188,7 @@ object SettingsOverlay {
         }
 
         fun show() {
+            stopObserving = com.x.diagnostics.AdaptationCheck.observe(state::refreshDiagnostics)
             page.isClickable = true
             page.setOnClickListener { }
             page.tag = PAGE_TAG
@@ -375,6 +377,8 @@ object SettingsOverlay {
         private fun detach() {
             if (detached) return
             detached = true
+            stopObserving?.invoke()
+            stopObserving = null
             rootBackHandler.remove()
             cornerAnimator?.cancel()
             cornerAnimator = null

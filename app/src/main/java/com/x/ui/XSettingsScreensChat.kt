@@ -9,7 +9,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.input.KeyboardType
 import com.x.config.XSettings
 import com.x.feature.wechat.WeChatFeatures
-import com.x.ui.components.XBottomBar
 import com.x.ui.components.XDropdownRow
 import com.x.ui.components.XPage
 import com.x.ui.components.XSwitchRow
@@ -49,45 +48,34 @@ internal fun AntiRevokeDetailScreen(
     var noticeText by rememberSaveable { mutableStateOf(chat.noticeText) }
     var timeFormat by rememberSaveable { mutableStateOf(chat.noticeTimeFormat) }
 
-    XPage(
-            scrollBehavior,
-            topInset = topInset,
-            contentBottomPadding = contentBottomPadding,
-            bottomBar = {
-                XBottomBar(
-                        primaryText = "保存设置",
-                        onPrimary = {
-                            if (antiRevoke != chat.antiRevokeEnabled) {
-                                onToggleFeature(feature.id, antiRevoke)
-                            }
-                            if (noticeEnabled != chat.noticeEnabled) {
-                                onUpdateFlag(XSettings.KEY_ANTI_REVOKE_NOTICE, noticeEnabled)
-                            }
-                            if (hasSelfRecallOptions &&
-                                    selfCustomNotice != chat.selfCustomNoticeEnabled) {
-                                onUpdateFlag(
-                                        XSettings.KEY_ANTI_REVOKE_SELF_CUSTOM_NOTICE,
-                                        selfCustomNotice
-                                )
-                            }
-                            if (hasSelfRecallOptions &&
-                                    showNativeNotice != chat.showNativeNoticeEnabled) {
-                                onUpdateFlag(
-                                        XSettings.KEY_ANTI_REVOKE_SHOW_NATIVE_NOTICE,
-                                        showNativeNotice
-                                )
-                            }
-                            if (noticeText != chat.noticeText) {
-                                onUpdateText(XSettings.KEY_ANTI_REVOKE_NOTICE_TEXT, noticeText)
-                            }
-                            if (timeFormat != chat.noticeTimeFormat) {
-                                onUpdateText(XSettings.KEY_ANTI_REVOKE_TIME_FORMAT, timeFormat)
-                            }
-                            onBack()
-                        }
-                )
-            }
-    ) {
+    FeatureSettingsPage(scrollBehavior, topInset, contentBottomPadding, onBack, save = {
+        if (antiRevoke != chat.antiRevokeEnabled) {
+            onToggleFeature(feature.id, antiRevoke)
+        }
+        if (noticeEnabled != chat.noticeEnabled) {
+            onUpdateFlag(XSettings.KEY_ANTI_REVOKE_NOTICE, noticeEnabled)
+        }
+        if (hasSelfRecallOptions &&
+                selfCustomNotice != chat.selfCustomNoticeEnabled) {
+            onUpdateFlag(
+                    XSettings.KEY_ANTI_REVOKE_SELF_CUSTOM_NOTICE,
+                    selfCustomNotice
+            )
+        }
+        if (hasSelfRecallOptions &&
+                showNativeNotice != chat.showNativeNoticeEnabled) {
+            onUpdateFlag(
+                    XSettings.KEY_ANTI_REVOKE_SHOW_NATIVE_NOTICE,
+                    showNativeNotice
+            )
+        }
+        if (noticeText != chat.noticeText) {
+            onUpdateText(XSettings.KEY_ANTI_REVOKE_NOTICE_TEXT, noticeText)
+        }
+        if (timeFormat != chat.noticeTimeFormat) {
+            onUpdateText(XSettings.KEY_ANTI_REVOKE_TIME_FORMAT, timeFormat)
+        }
+    }) {
         unavailableNotice(feature, "当前宿主版本里没有找到拦截撤回所需的接口。")
         group(title = "开关") {
             XSwitchRow(
@@ -218,21 +206,7 @@ internal fun MessageTimeDetailScreen(
         }
     }
 
-    XPage(
-            scrollBehavior,
-            topInset = topInset,
-            contentBottomPadding = contentBottomPadding,
-            bottomBar = {
-                XBottomBar(
-                        primaryText = "保存设置",
-                        enabled = !enabled || layoutValid,
-                        onPrimary = {
-                            save()
-                            onBack()
-                        }
-                )
-            }
-    ) {
+    FeatureSettingsPage(scrollBehavior, topInset, contentBottomPadding, onBack, canSave = !enabled || layoutValid, save = ::save) {
         unavailableNotice(feature, "当前宿主版本里没有找到消息时间的插入位置。")
         group(title = "开关") {
             XSwitchRow(
@@ -428,21 +402,7 @@ internal fun FakeVoiceDurationDetailScreen(
         }
     }
 
-    XPage(
-            scrollBehavior,
-            topInset = topInset,
-            contentBottomPadding = contentBottomPadding,
-            bottomBar = {
-                XBottomBar(
-                        primaryText = "保存设置",
-                        enabled = durationValid,
-                        onPrimary = {
-                            save()
-                            onBack()
-                        }
-                )
-            }
-    ) {
+    FeatureSettingsPage(scrollBehavior, topInset, contentBottomPadding, onBack, canSave = durationValid, save = ::save) {
         unavailableNotice(feature, "当前宿主版本里没有找到录音时长的设置位置。")
         group(title = "开关") {
             XSwitchRow(
@@ -517,20 +477,7 @@ internal fun AutoOriginalImageDetailScreen(
         }
     }
 
-    XPage(
-            scrollBehavior,
-            topInset = topInset,
-            contentBottomPadding = contentBottomPadding,
-            bottomBar = {
-                XBottomBar(
-                        primaryText = "保存设置",
-                        onPrimary = {
-                            save()
-                            onBack()
-                        }
-                )
-            }
-    ) {
+    FeatureSettingsPage(scrollBehavior, topInset, contentBottomPadding, onBack, save = ::save) {
         unavailableNotice(feature, "当前宿主版本里没有找到相册发送页或聊天大图页。")
         group(title = "开关") {
             XSwitchRow(

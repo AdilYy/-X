@@ -27,8 +27,9 @@ internal fun FeaturesScreen(
     val listState = rememberLazyListState()
     val searchList = rememberLazyListState()
     val words = query.trim()
-    val hits = remember(features, words) {
-        if (words.isBlank()) emptyList() else features.filter { it.matchesSearch(words) }
+    val search = remember(features) { FeatureSearch(features) }
+    val hits = remember(search, words) {
+        if (words.isBlank()) emptyList() else search.find(words)
     }
     val keyboard = LocalSoftwareKeyboardController.current
     val tabLabels = remember(categories) { listOf("全部") + categories.map { it.title } }
@@ -68,7 +69,7 @@ internal fun FeaturesScreen(
             val shown = if (selected == null) categories else listOf(selected)
             shown.forEach { item ->
                 val items = groups[item].orEmpty()
-                val enabled = items.count { it.enabled && (it.switchEnabled || it.locked) }
+                val enabled = items.count { it.enabled }
                 group(title = "${item.title} · 已开启 $enabled/${items.size}", key = item.name) {
                     items.forEach { feature ->
                         key(feature.id) { FeatureRow(feature, onOpen = onOpen, onToggle = onToggle) }

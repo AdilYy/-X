@@ -317,17 +317,17 @@ internal fun LazyListScope.pendingOverview(
     group(key = "home_pending") {
         if (overview.unavailable.isNotEmpty()) XArrowRow(
                 title = "功能可用性",
-                summary = "${overview.unavailable.size} 项功能有问题，点开查看原因",
+                summary = "查看 ${overview.unavailable.size} 项异常的原因和处理建议",
                 icon = XIcons.Warning,
                 onClick = onOpenAvailability
         )
-        pendingNoteRows(pendingRestart, data, onRestart, onOpenData)
+        PendingNoteRows(pendingRestart, data, onRestart, onOpenData)
     }
 }
 
 /** 首页与可用性页共用的待处理提示：待重启、备份恢复失败。 */
 @Composable
-internal fun pendingNoteRows(
+internal fun PendingNoteRows(
         pendingRestart: PendingRestart,
         data: DataUi,
         onRestart: () -> Unit,

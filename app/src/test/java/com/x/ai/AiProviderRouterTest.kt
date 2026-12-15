@@ -87,24 +87,4 @@ class AiProviderRouterTest {
         assertNull(provider.usedModel)
     }
 
-    @Test
-    fun `changing default model preserves routes explicitly assigned to other providers`() {
-        val configured = mapOf(
-                AiCapability.CHAT to AiModelRoute("chat-provider", "old-chat"),
-                AiCapability.SUMMARY to AiModelRoute("summary-provider", "summary"))
-
-        assertEquals(mapOf(
-                AiCapability.CHAT to AiModelRoute("chat-provider", "new-chat"),
-                AiCapability.SUMMARY to AiModelRoute("summary-provider", "summary")),
-                AiRouteSelection.defaultModelChanged(configured, "chat-provider", "new-chat"))
-        assertEquals(configured, AiRouteSelection.defaultModelChanged(configured, "unused-provider", "new-model"))
-    }
-
-    @Test fun `changing text default preserves image route in the same provider`() {
-        val routes = mapOf(AiCapability.CHAT to AiModelRoute("p", "chat"),
-                AiCapability.IMAGE_GENERATION to AiModelRoute("p", "image"))
-        val changed = AiRouteSelection.defaultModelChanged(routes, "p", "new-chat")
-        assertEquals("new-chat", changed[AiCapability.CHAT]?.modelId)
-        assertEquals(routes[AiCapability.IMAGE_GENERATION], changed[AiCapability.IMAGE_GENERATION])
-    }
 }

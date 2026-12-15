@@ -53,7 +53,7 @@ internal fun ApiQuickPanel(talker: String, enabled: Boolean,
     var audio by remember { mutableStateOf<ApiAudioCodec.Result?>(null) }
     var message by remember { mutableStateOf("") }
     var stage by remember { mutableStateOf("") }
-    var fraction by remember { mutableStateOf(0f) }
+    var fraction by remember { mutableFloatStateOf(0f) }
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
     var playing by remember { mutableStateOf(false) }
     val usable = profiles.filter { it.enabled }
@@ -225,8 +225,8 @@ internal fun ApiQuickPanel(talker: String, enabled: Boolean,
                 ApiInvocationFields(selected, inputs, dialogs, enabled && !busy) { id, value -> inputs = inputs + (id to value) }
             }
             ApiQuickStep.GENERATING, ApiQuickStep.CONVERTING -> XProgressCard(stage,
-                    if (step == ApiQuickStep.GENERATING) "请求已按接口配置发出，返回内容会自动识别。"
-                    else "音频将在本机转换为微信语音格式。", fraction)
+                    description = if (step == ApiQuickStep.GENERATING) "请求已按接口配置发出，返回内容会自动识别。"
+                    else "音频将在本机转换为微信语音格式。", progress = fraction)
             ApiQuickStep.RESULT, ApiQuickStep.SENDING, ApiQuickStep.SENT -> {
                 val shown = media?.media
                 XTextRow(when (shown?.kind) {
@@ -246,7 +246,8 @@ internal fun ApiQuickPanel(talker: String, enabled: Boolean,
                     else -> "可发送至原会话或复制"
                 }, icon = when (shown?.kind) {
                     ApiKind.AUDIO, ApiKind.CARD -> XIcons.Audio
-                    ApiKind.IMAGE, ApiKind.VIDEO -> XIcons.Image
+                    ApiKind.IMAGE -> XIcons.Image
+                    ApiKind.VIDEO -> XIcons.Video
                     ApiKind.FILE -> XIcons.Document
                     else -> XIcons.Notes
                 })

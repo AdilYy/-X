@@ -29,6 +29,15 @@ class AdaptationResultTest {
     )
 
     @Test
+    fun recheckKeepsDeferredReasons() {
+        val deferred = mapOf("pending" to "等待宿主就绪")
+        val initial = result().copy(report = InstallReport(emptySet(), emptyMap(), emptyMap(), deferred = deferred))
+        val updated = initial.rechecked(TargetReport(), emptyList(), "正常", "new")
+        assertEquals(deferred, updated.report.deferred)
+        assertTrue(updated.waitingFeatures.isEmpty())
+    }
+
+    @Test
     fun optionalMissingDoesNotBlockButUnresolvedTargetsDo() {
         assertTrue(result().isHealthy)
         val optional = result(targets = TargetReport().apply {

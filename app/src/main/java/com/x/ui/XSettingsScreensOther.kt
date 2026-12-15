@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -19,7 +20,6 @@ import com.x.feature.wechat.WeChatStepFeature
 import com.x.feature.wechat.WeChatStepMath
 import com.x.feature.wechat.WeChatStepRuntime
 import com.x.ui.components.XArrowRow
-import com.x.ui.components.XBottomBar
 import com.x.ui.components.XDialogActions
 import com.x.ui.components.XDialogForm
 import com.x.ui.components.XDialogHint
@@ -60,37 +60,26 @@ internal fun FakeLocationDetailScreen(
     var longitude by rememberSaveable(tools.longitude) { mutableStateOf(tools.longitude) }
     val controlsEnabled = feature.switchEnabled && enabled
 
-    XPage(
-            scrollBehavior,
-            topInset = topInset,
-            contentBottomPadding = contentBottomPadding,
-            bottomBar = {
-                XBottomBar(
-                        primaryText = "保存设置",
-                        onPrimary = {
-                            if (enabled != feature.enabled) {
-                                onToggleFeature(feature.id, enabled)
-                            }
-                            if (appletEnabled != tools.appletEnabled) {
-                                onUpdateFlag(XSettings.KEY_FAKE_LOCATION_APPLET, appletEnabled)
-                            }
-                            val coordsChanged = latitude != tools.latitude
-                                    || longitude != tools.longitude
-                            if (latitude != tools.latitude) {
-                                onUpdateText(XSettings.KEY_FAKE_LOCATION_LAT, latitude)
-                            }
-                            if (longitude != tools.longitude) {
-                                onUpdateText(XSettings.KEY_FAKE_LOCATION_LNG, longitude)
-                            }
-                            if ((coordsChanged || (latitude.isBlank() && longitude.isBlank()))
-                                    && tools.locationName.isNotBlank()) {
-                                onUpdateText(XSettings.KEY_FAKE_LOCATION_NAME, "")
-                            }
-                            onBack()
-                        }
-                )
-            }
-    ) {
+    FeatureSettingsPage(scrollBehavior, topInset, contentBottomPadding, onBack, save = {
+        if (enabled != feature.enabled) {
+            onToggleFeature(feature.id, enabled)
+        }
+        if (appletEnabled != tools.appletEnabled) {
+            onUpdateFlag(XSettings.KEY_FAKE_LOCATION_APPLET, appletEnabled)
+        }
+        val coordsChanged = latitude != tools.latitude
+                || longitude != tools.longitude
+        if (latitude != tools.latitude) {
+            onUpdateText(XSettings.KEY_FAKE_LOCATION_LAT, latitude)
+        }
+        if (longitude != tools.longitude) {
+            onUpdateText(XSettings.KEY_FAKE_LOCATION_LNG, longitude)
+        }
+        if ((coordsChanged || (latitude.isBlank() && longitude.isBlank()))
+                && tools.locationName.isNotBlank()) {
+            onUpdateText(XSettings.KEY_FAKE_LOCATION_NAME, "")
+        }
+    }) {
         unavailableNotice(feature, "当前宿主版本里没有找到改写定位所需的接口。")
         group(title = "开关") {
             XSwitchRow(
@@ -259,34 +248,23 @@ internal fun FakeBalanceDetailScreen(
     var enabled by rememberSaveable { mutableStateOf(feature.enabled) }
     var amount by rememberSaveable { mutableStateOf(tools.balanceAmount) }
     var modeIndex by rememberSaveable {
-        mutableStateOf(balanceModeValues.indexOf(tools.balanceMode).coerceAtLeast(0))
+        mutableIntStateOf(balanceModeValues.indexOf(tools.balanceMode).coerceAtLeast(0))
     }
 
-    XPage(
-            scrollBehavior,
-            topInset = topInset,
-            contentBottomPadding = contentBottomPadding,
-            bottomBar = {
-                XBottomBar(
-                        primaryText = "保存设置",
-                        onPrimary = {
-                            if (enabled != feature.enabled) {
-                                onToggleFeature(feature.id, enabled)
-                            }
-                            if (amount != tools.balanceAmount) {
-                                onUpdateText(XSettings.KEY_FAKE_BALANCE_AMOUNT, amount)
-                            }
-                            val mode = balanceModeValues.getOrElse(modeIndex) {
-                                XSettings.FAKE_BALANCE_MODE_FIXED
-                            }
-                            if (mode != tools.balanceMode) {
-                                onUpdateText(XSettings.KEY_FAKE_BALANCE_MODE, mode)
-                            }
-                            onBack()
-                        }
-                )
-            }
-    ) {
+    FeatureSettingsPage(scrollBehavior, topInset, contentBottomPadding, onBack, save = {
+        if (enabled != feature.enabled) {
+            onToggleFeature(feature.id, enabled)
+        }
+        if (amount != tools.balanceAmount) {
+            onUpdateText(XSettings.KEY_FAKE_BALANCE_AMOUNT, amount)
+        }
+        val mode = balanceModeValues.getOrElse(modeIndex) {
+            XSettings.FAKE_BALANCE_MODE_FIXED
+        }
+        if (mode != tools.balanceMode) {
+            onUpdateText(XSettings.KEY_FAKE_BALANCE_MODE, mode)
+        }
+    }) {
         unavailableNotice(feature, "当前宿主版本里没有找到零钱金额的显示入口。")
         group(title = "开关") {
             XSwitchRow(
@@ -413,10 +391,10 @@ internal fun WeChatStepDetailScreen(
         contentBottomPadding: Dp
 ) {
     var increment by remember(tools.stepAutoStep) {
-        mutableStateOf(WeChatStepMath.increment(tools.stepAutoStep))
+        mutableIntStateOf(WeChatStepMath.increment(tools.stepAutoStep))
     }
     var stop by remember(tools.stepAutoStop) {
-        mutableStateOf(WeChatStepMath.stopAt(tools.stepAutoStop).toInt())
+        mutableIntStateOf(WeChatStepMath.stopAt(tools.stepAutoStop).toInt())
     }
     val quietStart = tools.stepQuietStart
     val quietEnd = tools.stepQuietEnd

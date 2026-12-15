@@ -58,6 +58,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Tasks
 import top.yukonga.miuix.kmp.icon.symbol.Theme
 import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.icon.symbol.Undo
+import top.yukonga.miuix.kmp.icon.symbol.Video
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.toImageVector
 
@@ -113,6 +114,7 @@ internal object XIcons {
     val Tasks by lazy { MiuixIcons.Symbol.Tasks.toImageVector() }
     val Theme by lazy { MiuixIcons.Symbol.Theme.toImageVector() }
     val Tune by lazy { MiuixIcons.Symbol.Tune.toImageVector() }
+    val Video by lazy { MiuixIcons.Symbol.Video.toImageVector() }
     val Undo by lazy { MiuixIcons.Symbol.Undo.toImageVector() }
 
     val Blur by lazy {

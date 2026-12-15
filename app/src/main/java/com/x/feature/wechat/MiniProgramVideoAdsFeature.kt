@@ -256,7 +256,7 @@ class MiniProgramVideoAdsFeature : Feature {
                         }
                         val payload = chain.args.getOrNull(0) as? JSONObject
                         if (payload != null && !payload.optBoolean(PLAYABLE_END_KEY, false)) {
-                            runCatching { payload.put(PLAYABLE_END_KEY, true) }
+                            if (runCatching { payload.put(PLAYABLE_END_KEY, true) }.isFailure) return@Hooker chain.proceed()
                             XDiagnostics.hit(context.diagnostics, spec.id)
                             XLog.i(TAG, "试玩广告状态已强制完成：${type.name}#t")
                         }

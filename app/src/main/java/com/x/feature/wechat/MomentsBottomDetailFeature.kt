@@ -485,10 +485,7 @@ class MomentsBottomDetailFeature : Feature {
         val recent = byAdapter.getOrPut(adapter) { LinkedHashMap() }
         recent[createTime] = info
         while (recent.size > PROFILE_RECENT_ITEM_LIMIT) {
-            val iterator = recent.keys.iterator()
-            if (!iterator.hasNext()) break
-            iterator.next()
-            iterator.remove()
+            recent.remove(recent.keys.first())
         }
     }
 

@@ -100,9 +100,10 @@ object XRestart {
         val pending = PendingIntent.getActivity(
                 app, 0, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val scheduled = setAlarmClock(alarm, at, pending) ||
-                setExact(alarm, at, pending) ||
-                setFallback(alarm, at, pending)
+        val canScheduleExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                runCatching { alarm.canScheduleExactAlarms() }.getOrDefault(false)
+        val scheduled = (canScheduleExact && (setAlarmClock(alarm, at, pending) ||
+                setExact(alarm, at, pending))) || setFallback(alarm, at, pending)
         if (!scheduled) clearScheduled(preferences)
         return scheduled
     }
@@ -118,14 +119,9 @@ object XRestart {
     }
 
     private fun setExact(alarm: AlarmManager, at: Long, pending: PendingIntent): Boolean = try {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarm.canScheduleExactAlarms()) {
-            XLog.w(TAG, "精确闹钟权限不足")
-            false
-        } else {
-            alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
-            XLog.i(TAG, "已安排精确闹钟")
-            true
-        }
+        alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+        XLog.i(TAG, "已安排精确闹钟")
+        true
     } catch (t: Throwable) {
         XLog.w(TAG, "精确闹钟不可用：${t.message}")
         false

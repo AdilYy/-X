@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AiTextTest {
+    @Test fun captionRequiresRequest() {
+        assertTrue(AiText.wantsCaption("来首歌，附上歌词"))
+        assertTrue(AiText.wantsCaption("画图并附上说明"))
+        assertFalse(AiText.wantsCaption("画一只猫"))
+        assertFalse(AiText.wantsCaption("画一只猫，不要附带文字"))
+    }
+
     @Test fun `上下文按时间排序并保留消息编号`() {
         val input = listOf(AiMessage(2, 20, true, "第二条"), AiMessage(1, 10, false, "第一条"))
         assertEquals("[1] 对方：第一条\n[2] 我：第二条", AiText.transcript(input))

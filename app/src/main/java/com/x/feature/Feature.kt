@@ -69,6 +69,11 @@ class FeatureContext(
         private val retried: MutableMap<String, List<Any>> = LinkedHashMap()
 ) {
 
+    internal fun withTargets(updated: Map<String, List<Any>>): FeatureContext = FeatureContext(
+            hooks, config, updated, loader, diagnostics, hostPackage, processName,
+            hostVersion, framework, moduleApk, preferences, appContext
+    )
+
     fun withHooks(manager: HookManager): FeatureContext = FeatureContext(
             manager, config, targets, loader, diagnostics, hostPackage, processName,
             hostVersion, framework, moduleApk, preferences, appContext, fallback, installationSignal, retried

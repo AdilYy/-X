@@ -15,6 +15,20 @@ internal data class ChangelogItem(
 
 internal val changelogEntries = listOf(
         ChangelogEntry(
+                version = "2.2.0",
+                title = "自动适配与回复设置",
+                summary = "更新后自动复查，回复可按会话设置。",
+                changes = listOf(
+                        ChangelogItem("自动适配", "宿主更新后自动复查，显示最近检查和通过时间，完整扫描失败时保留可用缓存。"),
+                        ChangelogItem("运行状态", "首页汇总全部异常功能，优先列出已开启项，标明未开启项和待重启状态。"),
+                        ChangelogItem("设置界面", "统一单选、滑杆和能力图标，优化搜索、分类切换与开关计数，补全 DexKit 开源声明。"),
+                        ChangelogItem("自动回复", "可仅响应系统提及、合并连续文字、按会话设置提示词和上下文，失败记录显示提交进度。"),
+                        ChangelogItem("模型与工具", "显示实际模型并保留多服务选择，支持调整工具上限、修正参数和识别网页验证提示。"),
+                        ChangelogItem("媒体与总结", "按明确要求附带文字，限制长聊天总结的并发请求，保留文字和图片共用的总结内容。"),
+                        ChangelogItem("配置与隐私", "备份默认包含明文密钥，覆盖导入失败时恢复原配置，普通工具日志不再保留输入片段。")
+                )
+        ),
+        ChangelogEntry(
                 version = "2.1.0",
                 title = "回复与总结优化",
                 summary = "群聊 @ 触发，总结与回复更自然。",

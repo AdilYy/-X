@@ -31,6 +31,15 @@ internal class AiCall(
     @Volatile var streamDelta: ((String) -> Unit)? = null
     var toolRegistry: AiToolRegistry? = null
     var mediaOutput: ((ByteArray, String) -> Unit)? = null
+    var limits = ToolLimits()
+    var captionRequested = false
+    private val pendingOutputs = ThreadLocal<MutableList<() -> Unit>>()
+
+    fun onToolOutput(block: () -> Unit) {
+        val pending = pendingOutputs.get()
+        if (pending == null) block() else pending.add(block)
+    }
+
     var hasMedia: () -> Boolean = { false }
     @Volatile var toolsExecuted: Boolean = false
         private set
@@ -52,7 +61,9 @@ internal class AiCall(
 
     override fun cancel() {
         stopped.set(true)
-        children.forEach { runCatching { it.cancel() } }
+        children.forEach { child ->
+            try { child.cancel() } catch (_: Exception) { }
+        }
         webToolJobs.forEach { it.cancel(true) }
         webToolJobs.clear()
         connections.toList().forEach { connection ->
@@ -158,12 +169,19 @@ internal class AiCall(
         AiWebTools.register(this, this@AiCall)
     }
 
-    /** 同一轮内同名同参工具只执行一次；全部为只读工具时并行执行，结果按调用顺序返回。 */
+    private data class ToolSignature(val name: String, val arguments: Any)
+
+    private fun signature(name: String, raw: String): ToolSignature {
+        val args = try { Json.parseToJsonElement(raw.ifBlank { "{}" }) } catch (_: IllegalArgumentException) { raw }
+        return ToolSignature(name, args)
+    }
+
+    /** 同轮同参调用去重，只读工具并行执行，结果按调用顺序返回。 */
     private fun runTools(names: List<String>, arguments: List<String>, actions: List<() -> String>): List<String> {
         require(names.size == arguments.size && names.size == actions.size)
-        val positions = LinkedHashMap<String, MutableList<Int>>()
+        val positions = LinkedHashMap<ToolSignature, MutableList<Int>>()
         for (index in names.indices) {
-            positions.getOrPut("${names[index]}\n${arguments[index]}") { ArrayList() }.add(index)
+            positions.getOrPut(signature(names[index], arguments[index])) { ArrayList() }.add(index)
         }
         val unique = positions.values.map { it.first() }
         if (unique.size < names.size) XLog.trace("X/AI", "同轮工具去重 count=${names.size - unique.size}")
@@ -176,11 +194,17 @@ internal class AiCall(
         else {
             check()
             XLog.trace("X/AI", "并行执行工具 count=${allowed.size}")
-            val jobs = allowed.map { index -> WEB_TOOL_EXECUTOR.submit<String> { check(); actions[index]() } }
+            val pending = List(names.size) { mutableListOf<() -> Unit>() }
+            val jobs = allowed.map { index -> WEB_TOOL_EXECUTOR.submit<String> {
+                pendingOutputs.set(pending[index])
+                try { check(); actions[index]() } finally { pendingOutputs.remove() }
+            } }
             webToolJobs.addAll(jobs)
             if (stopped.get()) jobs.forEach { it.cancel(true) }
             try {
-                jobs.map { job -> check(); job.get() }
+                jobs.map { job -> check(); job.get() }.also {
+                    pending.forEach { effects -> effects.forEach { effect -> check(); effect() } }
+                }
             } catch (error: InterruptedException) {
                 jobs.forEach { it.cancel(true) }
                 Thread.currentThread().interrupt()
@@ -201,28 +225,62 @@ internal class AiCall(
         overflow.forEach { index ->
             byIndex[index] = AiToolRegistry.errorResult("单轮工具调用超过上限（$MAX_TOOL_CALLS_PER_ROUND 个），本次未执行")
         }
-        unique.forEach { index ->
-            val value = byIndex.getValue(index)
-            positions.getValue("${names[index]}\n${arguments[index]}").forEach { results[it] = value }
+        positions.values.forEach { group ->
+            val value = byIndex.getValue(group.first())
+            group.forEach { results[it] = value }
         }
         return results.map { requireNotNull(it) }
     }
 
-    private fun toolLimitError(toolRegistry: AiToolRegistry, name: String): String? {
-        if (toolCallCount.incrementAndGet() > MAX_TOOL_CALLS) {
-            return "工具调用次数已达上限（$MAX_TOOL_CALLS 次），请简化问题后重试"
+    /** 只在尚未执行工具的文本请求中允许一次短暂重试。 */
+    private fun toolResponse(options: AiOptions, body: JsonObject, chars: Int): JsonObject {
+        fun send() = request(options, options.endpoint(), body, inputCharacters = chars)
+        return try { send() } catch (error: IllegalStateException) {
+            if (toolsExecuted || hasMedia() || !retryableTextRequest(error)) throw error
+            check()
+            requestStage?.invoke("服务暂时不可用，正在重试")
+            try { Thread.sleep(1000) } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw CancellationException()
+            }
+            check()
+            send()
         }
+    }
+
+    private inner class ToolSession(private val registry: AiToolRegistry) {
+        private val receipts = ConcurrentHashMap<String, Pair<ToolSignature, String>>()
+        val consume = ConcurrentHashMap.newKeySet<String>()
+        fun recordReceipt(id: String, name: String, arguments: String, result: String) {
+            val signature = signature(name, arguments)
+            val prior = receipts.putIfAbsent(id, signature to result)
+            if (prior != null) require(prior.first == signature) { "服务端重复使用工具调用编号" }
+        }
+        fun invokeTool(id: String, name: String, arguments: String): String {
+            check()
+            val signature = signature(name, arguments)
+            receipts[id]?.let { require(it.first == signature) { "服务端重复使用工具调用编号" }; return it.second }
+            return registry.run(name, arguments) {
+                check(toolCallCount.incrementAndGet() <= limits.calls) { "本条回复的工具调用次数已达上限" }
+                toolLimitError(registry, name)?.let { error(it) }
+                if (registry.isOnce(name)) consume += name
+                toolsExecuted = true
+            }.also { recordReceipt(id, name, arguments, it) }
+        }
+    }
+
+    private fun toolLimitError(toolRegistry: AiToolRegistry, name: String): String? {
         if (toolRegistry.isOnce(name) && !onceCalled.add(name)) {
             return "工具 $name 每条回复只能调用一次"
         }
-        if (toolRegistry.isMedia(name) && mediaToolCallCount.incrementAndGet() > MAX_MEDIA_TOOL_CALLS) {
-            return "本条回复媒体生成次数已达上限（$MAX_MEDIA_TOOL_CALLS 次），请直接使用已生成结果"
+        if (toolRegistry.isMedia(name) && mediaToolCallCount.incrementAndGet() > limits.media) {
+            return "本条回复媒体生成次数已达上限（${limits.media} 次），请直接使用已生成结果"
         }
         return null
     }
 
     private fun finalText(value: String): String {
-        if (hasMedia()) return MEDIA_ONLY
+        if (hasMedia() && (!captionRequested || AiPseudoCalls.strip(value).isBlank())) return MEDIA_ONLY
         return AiPseudoCalls.strip(value).ifBlank { error("模型没有生成可发送的正文") }
     }
 
@@ -240,8 +298,7 @@ internal class AiCall(
                               images: List<ByteArray>, maxOutputTokens: Int?): String {
         val messages = mutableListOf<JsonObject>()
         val registry = registry()
-        val receipts = ConcurrentHashMap<String, Pair<String, String>>()
-        val consume = ConcurrentHashMap.newKeySet<String>()
+        val session = ToolSession(registry)
         messages += buildJsonObject { put("role", "system"); put("content", instructions) }
         messages += buildJsonObject {
             put("role", "user")
@@ -251,36 +308,23 @@ internal class AiCall(
                 images.forEach { bytes -> add(imagePart(bytes)) }
             })
         }
-        fun recordReceipt(id: String, name: String, arguments: String, result: String) {
-            val signature = "$name\n$arguments"
-            val prior = receipts.putIfAbsent(id, signature to result)
-            if (prior != null) require(prior.first == signature) { "服务端重复使用工具调用编号" }
-            if (name.startsWith(AiToolRegistry.API_TOOL_PREFIX) || registry.isOnce(name)) consume += name
-        }
-        fun invokeTool(id: String, name: String, arguments: String): String {
-            check(); toolsExecuted = true
-            val signature = "$name\n$arguments"
-            receipts[id]?.let { require(it.first == signature) { "服务端重复使用工具调用编号" }; return it.second }
-            toolLimitError(registry, name)?.let { return AiToolRegistry.errorResult(it) }
-            return registry.run(name, arguments).also { recordReceipt(id, name, arguments, it) }
-        }
         var lastText = ""
         var round = 0
         while (true) {
             check()
-            require(round < MAX_TOOL_ROUNDS) { "工具调用轮数已达上限（$MAX_TOOL_ROUNDS 轮），请简化问题后重试" }
+            require(round < limits.rounds) { "工具调用轮数已达上限（${limits.rounds} 轮），请简化问题后重试" }
             val body = buildJsonObject {
                 put("model", options.model.trim())
                 maxOutputTokens?.let { put("max_tokens", it) }
                 put("messages", JsonArray(messages.toList()))
-                val schemas = registry.schema(AiFormat.CHAT, consume)
+                val schemas = registry.schema(AiFormat.CHAT, session.consume)
                 if (schemas.isNotEmpty()) {
                     put("tools", JsonArray(schemas))
                     put("tool_choice", "auto")
                 }
                 put("stream", false)
             }
-            val root = request(options, options.endpoint(), body, inputCharacters = input.length)
+            val root = toolResponse(options, body, input.length)
             try { recordUsage(AiUsage.parse(root, AiFormat.CHAT)) }
             catch (error: Exception) { XLog.w("X/AI", "用量记录失败：${XLog.errorType(error)}") }
             val choice = (root["choices"] as? JsonArray)?.firstOrNull() as? JsonObject
@@ -311,10 +355,10 @@ internal class AiCall(
                     })
                 }
                 val toolResults = runTools(pseudo.map { it.first }, pseudo.map { it.second }, pseudo.mapIndexed { index, (name, arguments) ->
-                    { invokeTool("call_${round}_$index", name, arguments) }
+                    { session.invokeTool("call_${round}_$index", name, arguments) }
                 })
                 pseudo.forEachIndexed { index, (name, arguments) ->
-                    recordReceipt("call_${round}_$index", name, arguments, toolResults[index])
+                    session.recordReceipt("call_${round}_$index", name, arguments, toolResults[index])
                     messages += buildJsonObject {
                         put("role", "tool"); put("tool_call_id", "call_${round}_$index"); put("name", name)
                         put("content", toolResults[index])
@@ -334,10 +378,10 @@ internal class AiCall(
             }
             require(parsedCalls.map { it.first }.distinct().size == parsedCalls.size) { "工具调用编号重复" }
             val toolResults = runTools(parsedCalls.map { it.second }, parsedCalls.map { it.third }, parsedCalls.map { (id, name, arguments) ->
-                { invokeTool(id, name, arguments) }
+                { session.invokeTool(id, name, arguments) }
             })
             parsedCalls.forEachIndexed { index, (id, name, arguments) ->
-                recordReceipt(id, name, arguments, toolResults[index])
+                session.recordReceipt(id, name, arguments, toolResults[index])
                 messages += buildJsonObject {
                     put("role", "tool"); put("tool_call_id", id); put("name", name)
                     put("content", toolResults[index])
@@ -351,21 +395,7 @@ internal class AiCall(
     private fun responsesWithTools(options: AiOptions, instructions: String, input: String,
                                     images: List<ByteArray>, maxOutputTokens: Int?): String {
         val registry = registry()
-        val receipts = ConcurrentHashMap<String, Pair<String, String>>()
-        val consume = ConcurrentHashMap.newKeySet<String>()
-        fun recordReceipt(id: String, name: String, arguments: String, result: String) {
-            val signature = "$name\n$arguments"
-            val prior = receipts.putIfAbsent(id, signature to result)
-            if (prior != null) require(prior.first == signature) { "服务端重复使用工具调用编号" }
-            if (name.startsWith(AiToolRegistry.API_TOOL_PREFIX) || registry.isOnce(name)) consume += name
-        }
-        fun invokeTool(id: String, name: String, arguments: String): String {
-            check(); toolsExecuted = true
-            val signature = "$name\n$arguments"
-            receipts[id]?.let { require(it.first == signature) { "服务端重复使用工具调用编号" }; return it.second }
-            toolLimitError(registry, name)?.let { return AiToolRegistry.errorResult(it) }
-            return registry.run(name, arguments).also { recordReceipt(id, name, arguments, it) }
-        }
+        val session = ToolSession(registry)
         val items = mutableListOf<JsonElement>()
         items += buildJsonObject {
             put("role", "user")
@@ -378,13 +408,13 @@ internal class AiCall(
         var round = 0
         while (true) {
             check()
-            require(round < MAX_TOOL_ROUNDS) { "工具调用轮数已达上限（$MAX_TOOL_ROUNDS 轮），请简化问题后重试" }
+            require(round < limits.rounds) { "工具调用轮数已达上限（${limits.rounds} 轮），请简化问题后重试" }
             val body = buildJsonObject {
                 put("model", options.model.trim())
                 maxOutputTokens?.let { put("max_output_tokens", it) }
                 put("instructions", instructions)
                 put("input", JsonArray(items.toList()))
-                val schemas = registry.schema(AiFormat.RESPONSES, consume)
+                val schemas = registry.schema(AiFormat.RESPONSES, session.consume)
                 if (schemas.isNotEmpty()) {
                     put("tools", JsonArray(schemas))
                     put("tool_choice", "auto")
@@ -393,7 +423,7 @@ internal class AiCall(
                 put("store", false)
                 put("stream", false)
             }
-            val root = request(options, options.endpoint(), body, inputCharacters = input.length)
+            val root = toolResponse(options, body, input.length)
             try { recordUsage(AiUsage.parse(root, AiFormat.RESPONSES)) }
             catch (error: Exception) { XLog.w("X/AI", "用量记录失败：${XLog.errorType(error)}") }
             val status = (root["status"] as? JsonPrimitive)?.contentOrNull
@@ -414,10 +444,10 @@ internal class AiCall(
                 items.addAll(output.filter { it.text("type") != "message" })
                 XLog.trace("X/AI", "正文伪调用 round=$round count=${pseudo.size} names=${pseudo.map { it.first }}")
                 val toolResults = runTools(pseudo.map { it.first }, pseudo.map { it.second }, pseudo.mapIndexed { index, (name, arguments) ->
-                    { invokeTool("call_${round}_$index", name, arguments) }
+                    { session.invokeTool("call_${round}_$index", name, arguments) }
                 })
                 pseudo.forEachIndexed { index, (name, arguments) ->
-                    recordReceipt("call_${round}_$index", name, arguments, toolResults[index])
+                    session.recordReceipt("call_${round}_$index", name, arguments, toolResults[index])
                     items += buildJsonObject {
                         put("type", "function_call")
                         put("call_id", "call_${round}_$index")
@@ -442,10 +472,10 @@ internal class AiCall(
             }
             require(parsedCalls.map { it.first }.distinct().size == parsedCalls.size) { "工具调用编号重复" }
             val toolResults = runTools(parsedCalls.map { it.second }, parsedCalls.map { it.third }, parsedCalls.map { (id, name, arguments) ->
-                { invokeTool(id, name, arguments) }
+                { session.invokeTool(id, name, arguments) }
             })
             parsedCalls.forEachIndexed { index, (id, name, arguments) ->
-                recordReceipt(id, name, arguments, toolResults[index])
+                session.recordReceipt(id, name, arguments, toolResults[index])
                 items += buildJsonObject {
                     put("type", "function_call_output")
                     put("call_id", id)
@@ -762,11 +792,11 @@ internal class AiCall(
             if (code !in 200..299) {
                 val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
                 val detail = safeServiceMessage(response, options.key.trim())
-                XLog.w("X/AI", "请求失败 host=$host operation=$operation http=$code detail=${detail.ifBlank { "none" }}")
+                XLog.w("X/AI", "请求失败 host=$host operation=$operation http=$code")
                 val reason = when (code) {
                     401 -> "接口鉴权失败（401），请检查密钥与模型权限"
                     403 -> "接口拒绝访问（403），请检查模型权限、服务开关与服务要求的 User-Agent"
-                    429 -> "接口请求过于频繁或额度不足（429）"
+                    429 -> "接口请求过于频繁或额度不足（HTTP 429）"
                     in 300..399 -> "接口发生重定向，请填写最终服务地址"
                     else -> "接口请求失败（HTTP $code），请检查地址、模型和服务状态"
                 }
@@ -897,11 +927,11 @@ internal class AiCall(
             }
             if (code !in 200..299) {
                 val detail = safeServiceMessage(response, options.key.trim())
-                XLog.w("X/AI", "请求失败 host=$host operation=$operation format=${options.format} ua=$uaKind http=$code detail=${detail.ifBlank { "none" }}")
+                XLog.w("X/AI", "请求失败 host=$host operation=$operation format=${options.format} ua=$uaKind http=$code")
                 val reason = when (code) {
                     401 -> "接口鉴权失败（401），请检查密钥与模型权限"
                     403 -> "接口拒绝访问（403），请检查模型权限与服务要求的 User-Agent"
-                    429 -> "接口请求过于频繁或额度不足（429）"
+                    429 -> "接口请求过于频繁或额度不足（HTTP 429）"
                     400 -> if (detail.contains("image endpoint", true) || detail.contains("image model", true) ||
                             detail.contains("not supported on image", true))
                         "图片接口拒绝了当前模型，请在「AI 接口 → 能力路由 → 图片生成」中选择图片模型，或让 Responses 模型使用 image_generation 工具"

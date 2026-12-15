@@ -1,0 +1,43 @@
+DexKit 2.3.0 (org.luckypray:dexkit:2.3.0)
+Copyright (C) 2022 LuckyPray
+https://github.com/LuckyPray/DexKit/tree/2.3.0
+https://github.com/LuckyPray/DexKit/archive/c9cd12a14b75409bebd2f73e4dfc5ff575df3eb8.zip
+
+The module uses DexKit's native library libdexkit.so.
+DexKit Core is distributed under the GNU Lesser General Public License v3.
+See LGPL-3 and the incorporated GPL-3 in this directory.
+The rest of DexKit is distributed under Apache License 2.0. See Apache-2.0.
+Third-party code in Core retains its own notices and licenses.
+
+Core/third_party/flatbuffers
+Copyright 2014, 2015, 2017, 2021, 2022, 2023 Google Inc. All rights reserved.
+
+Core/third_party/slicer
+Copyright (C) 2017, 2019 The Android Open Source Project
+
+Core/third_party/parallel_hashmap
+Copyright (c) 2019, Gregory Popovitch
+Copyright 2018 The Abseil Authors.
+The hash combine functions in phmap_utils.h include code by Daniel James.
+Copyright 2005-2014 Daniel James. See BSL-1.0.
+
+Core/third_party/thread_helper/ThreadPool.h
+/** Credits to Jakob Progsch (@progschj)
+ https://github.com/progschj/thread_pool
+ Copyright (c) 2012 Jakob Progsch, Václav Zeman
+ This software is provided 'as-is', without any express or implied
+ warranty. In no event will the authors be held liable for any damages
+ arising from the use of this software.
+ Permission is granted to anyone to use this software for any purpose,
+ including commercial applications, and to alter it and redistribute it
+ freely, subject to the following restrictions:
+ 1. The origin of this software must not be misrepresented; you must not
+ claim that you wrote the original software. If you use this software
+ in a product, an acknowledgment in the product documentation would be
+ appreciated but is not required.
+ 2. Altered source versions must be plainly marked as such, and must not be
+ misrepresented as being the original software.
+ 3. This notice may not be removed or altered from any source
+ distribution.
+ Modified by teble at LuckyPray, 2022.
+*/

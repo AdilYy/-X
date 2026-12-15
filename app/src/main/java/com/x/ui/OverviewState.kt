@@ -19,8 +19,18 @@ internal data class HostOverview(
         val total: Int,
         /** 缺接口、安装失败或能力受限的功能，含未开启；开启状态只作为标注。 */
         val unavailable: List<FeatureUi>,
-        val recorded: Boolean
+        val recorded: Boolean,
+        val checkHistory: String? = null
 )
+
+private fun List<FeatureUi>.issueCounts(): String {
+    val active = count { it.enabled }
+    return when (active) {
+        0 -> "$size 项功能异常，均未开启"
+        size -> "$size 项功能异常，均已开启"
+        else -> "$size 项功能异常，其中 $active 项已开启"
+    }
+}
 
 internal fun deviceDescription(
         manufacturer: String,
@@ -56,7 +66,7 @@ internal fun hostOverview(
             feature.withHealth(state, feature.blockedReason)
         } else feature
     }
-    val unavailable = effective.filter { it.unavailable() }
+    val unavailable = effective.filter { it.unavailable() }.distinctBy { it.id }.sortedByDescending { it.enabled }
     val tone: OverviewTone
     val baseTitle: String
     val baseSummary: String
@@ -83,8 +93,8 @@ internal fun hostOverview(
         }
         unavailable.isNotEmpty() -> {
             tone = OverviewTone.ATTENTION
-            baseTitle = "部分失效"
-            baseSummary = "${unavailable.size} 项功能暂不可用，点开查看缺少什么或哪部分受限"
+            baseTitle = if (unavailable.any { it.enabled }) "部分失效" else "功能异常"
+            baseSummary = unavailable.issueCounts()
         }
         else -> {
             tone = OverviewTone.READY
@@ -104,6 +114,7 @@ internal fun hostOverview(
             host = if (known) "${version.hostLabel} ${version.displayName()}" else "宿主信息未就绪",
             title = title, summary = summary, tone = finalTone,
             enabled = features.count { it.enabled }, total = features.size,
-            unavailable = unavailable, recorded = snapshot != null
+            unavailable = unavailable, recorded = snapshot != null,
+            checkHistory = adaptationDiagnostic?.history?.display()
     )
 }

@@ -4,7 +4,8 @@ package com.x.diagnostics
 data class AdaptationDiagnostic(
         val report: String,
         val facts: AdaptationFacts,
-        val issues: List<AdaptationIssue>
+        val issues: List<AdaptationIssue>,
+        val history: AdaptationHistory? = null
 ) {
     fun text(): String = buildString {
         append(report)
@@ -20,5 +21,14 @@ data class AdaptationDiagnostic(
             if (issue.name.isNotBlank()) append("（").append(issue.name).append('）')
             if (issue.detail.isNotBlank()) append('：').append(issue.detail)
         }
+    }
+}
+
+/** 当前检查与最近一次完整通过的时间。 */
+data class AdaptationHistory(val reason: String, val checkedAt: Long, val passedAt: Long) {
+    fun display(): String {
+        val format = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.ROOT)
+        val last = if (passedAt == 0L) "暂无" else format.format(java.util.Date(passedAt))
+        return "$reason · ${format.format(java.util.Date(checkedAt))}\n最近全部通过 · $last"
     }
 }

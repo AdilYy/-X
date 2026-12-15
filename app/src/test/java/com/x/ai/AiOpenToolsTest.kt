@@ -56,6 +56,42 @@ class AiOpenToolsTest {
         }
     }
 
+    @Test fun `两种协议参数修正后仍可使用单次工具和最后一个配额`() {
+        for (format in AiFormat.entries) {
+            val count = AtomicInteger()
+            val executed = AtomicInteger()
+            val advertised = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
+            serve({ body ->
+                advertised.add("tools" in body)
+                when (val round = count.getAndIncrement()) {
+                    0 -> toolReply(format, round)
+                    1 -> toolReply(format, round).replace("{}", JsonPrimitive("""{"ok":true}""").toString().removeSurrounding("\""))
+                    else -> finalReply(format)
+                }
+            }) { address ->
+                val call = AiCall().apply {
+                    limits = ToolLimits(rounds = 3, calls = 1)
+                    toolRegistry = AiToolRegistry().apply {
+                        add("lookup", "lookup", AiToolRegistry.objectSchema(emptyMap()), once = true,
+                                validate = { require(it["ok"] == JsonPrimitive(true)) }) {
+                            executed.incrementAndGet().toString()
+                        }
+                    }
+                }
+                assertEquals("完整答案", call.generate(AiOptions(address, "key", "model", format), AiTask.REPLY, "问题", tools = true))
+                assertEquals(listOf(true, true, false), advertised)
+                assertEquals(1, executed.get())
+            }
+        }
+    }
+
+    @Test fun `仅短暂故障允许文本重试`() {
+        assertTrue(retryableTextRequest(java.net.SocketTimeoutException()))
+        assertTrue(retryableTextRequest(IllegalStateException("模型请求失败（HTTP 503）")))
+        assertTrue(retryableTextRequest(IllegalStateException("接口请求过于频繁或额度不足（HTTP 429）")))
+        assertFalse(retryableTextRequest(IllegalStateException("模型请求失败（HTTP 400）：HTTP 500")))
+    }
+
     @Test fun `工具调用超过轮数上限时停止继续请求`() {
         val count = AtomicInteger()
         serve({ body ->
@@ -115,7 +151,7 @@ class AiOpenToolsTest {
         serve({ body ->
             val round = count.getAndIncrement()
             if (round == 0) {
-                """{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":null,"tool_calls":[{"id":"a","type":"function","function":{"name":"lookup","arguments":"{}"}},{"id":"b","type":"function","function":{"name":"lookup","arguments":"{}"}}]}}]}"""
+                """{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":null,"tool_calls":[{"id":"a","type":"function","function":{"name":"lookup","arguments":"{\"a\":1,\"b\":2}"}},{"id":"b","type":"function","function":{"name":"lookup","arguments":"{ \"b\":2, \"a\":1 }"}}]}}]}"""
             } else {
                 val results = body["messages"]!!.jsonArray.mapNotNull { it as? JsonObject }
                         .filter { it["role"] == JsonPrimitive("tool") }.map { it["content"]!!.jsonPrimitive.content }
@@ -216,6 +252,19 @@ data: {"type":"response.completed","response":{"status":"completed","output":[{"
                         "识别图片", images = listOf(bytes), tools = true))
                 assertEquals(2, count.get())
             }
+        }
+    }
+
+    @Test fun `工具枚举按类型匹配并保留接口选项原值`() {
+        val option = ApiParameter(name = "size", source = ApiSource.INPUT, type = ApiType.INTEGER,
+                choices = listOf(ApiChoice("01", "小"), ApiChoice("2", "大")))
+        val profile = ApiProfile(parameters = listOf(option))
+        val schema = AiToolRegistry.apiSchema(profile)["properties"]!!.jsonObject["p0"]!!.jsonObject
+        assertTrue(schema["description"]!!.jsonPrimitive.content.contains("小"))
+        assertEquals("[1,2]", schema["enum"].toString())
+        assertEquals(mapOf(option.id to "01"), AiToolRegistry.apiInputs(profile, buildJsonObject { put("p0", 1) }))
+        assertThrows(IllegalArgumentException::class.java) {
+            AiToolRegistry.apiInputs(profile, buildJsonObject { put("p0", 3) })
         }
     }
 
@@ -464,7 +513,7 @@ data: {"type":"response.completed","response":{"status":"completed","output":[{"
         assertEquals(2, count.get())
     }
 
-    @Test fun `工具参数日志隐藏敏感字段并截断长文本`() {
+    @Test fun `工具参数日志不记录字段名称和内容`() {
         val secret = "sk-secret-value-123"
         val prompt = "很长的私密正文".repeat(10)
         val log = AiToolLog.arguments(buildJsonObject {
@@ -473,14 +522,12 @@ data: {"type":"response.completed","response":{"status":"completed","output":[{"
             put("url", "https://example.com/private?token=abc")
         }.toString())
         assertFalse(log.contains(secret))
-        assertTrue(log.contains("api_key=[已隐藏]"))
-        assertTrue(log.contains("prompt=\""))
+        assertFalse(log.contains("api_key"))
+        assertFalse(log.contains("私密正文"))
         assertTrue(log.contains("(70字)"))
         assertTrue(log.contains("[接口地址]"))
         assertFalse(log.contains("example.com"))
         assertTrue(log.length <= 200)
-        assertEquals("Bearer [已隐藏]", AiToolLog.redact("Bearer abcdef"))
-        assertEquals("[已隐藏]", AiToolLog.redact(secret))
     }
 
     @Test fun `媒体回复按账号会话消息隔离且旧清理不能删除新结果`() {
@@ -525,6 +572,21 @@ data: [DONE]
         val result = AiWebTools.searchResults("""<rss><channel><item><title>真实标题</title><link>https://example.com/source</link><description>摘要&amp;详情</description></item></channel></rss>""")
         assertTrue(result.contains("真实标题")); assertTrue(result.contains("https://example.com/source")); assertTrue(result.contains("摘要&详情"))
         assertThrows(Exception::class.java) { AiWebTools.searchResults("""<!DOCTYPE rss [<!ENTITY x SYSTEM "file:///secret">]><rss><channel><item><title>&x;</title></item></channel></rss>""") }
+    }
+
+    @Test fun `网页正文优先文章区且拦截登录和空页面`() {
+        val page = AiWebTools.pageText("example.com", "<nav>导航</nav><article>正文</article>")
+        assertTrue(page.contains("example.com") && page.contains("正文") && !page.contains("导航"))
+        assertTrue(AiWebTools.pageText("example.org", "甲".repeat(12001)).contains("已截断"))
+        assertThrows(IllegalArgumentException::class.java) { AiWebTools.pageText("example.org", "<title>请先登录</title>") }
+        assertThrows(IllegalArgumentException::class.java) { AiWebTools.pageText("example.org", "<script>onlyCode()</script>") }
+    }
+
+    @Test fun `卡片缺少信息时仅使用匹配的歌曲资料`() {
+        val meta = ApiCard("甲", "歌手", "", coverUrl = "cover")
+        assertEquals("", AiApiTools.merge(ApiCard("乙", "", "url"), meta, "接口").coverUrl)
+        assertEquals("", AiApiTools.merge(ApiCard("甲", "另一个人", "url"), meta, "接口").coverUrl)
+        assertEquals("cover", AiApiTools.merge(ApiCard("接口", "", "url"), meta, "接口").coverUrl)
     }
 
     @Test fun `联网搜索结果数量与摘要长度有上限并去重`() {

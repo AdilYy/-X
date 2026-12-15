@@ -70,7 +70,7 @@ internal class DataActions(
 internal enum class ClearTarget(val title: String, val message: String, val confirm: String) {
     IMPORT(
             "导入配置",
-            "选择备份后覆盖模块设置与接口服务信息、请求参数，包含密钥；模型、能力路由、统计与缓存不会导入。启动级设置变化时会提示重启宿主。",
+            "仅覆盖备份中包含的设置和接口列表。导入 AI 接口会清空原有模型和能力路由，需要重新配置。备份可能包含明文密钥，请选择可信文件。启动级设置变化时会提示重启宿主。",
             "选择备份"
     ),
     DELETED(
@@ -224,15 +224,17 @@ internal fun LazyListScope.adaptationActionRows(
     val idle = data.operation.isEmpty()
     group(title = "适配操作") {
         XArrowRow(
-                title = "检查当前版本适配", summary = "有可用缓存时直接复用",
+                title = "检查并修复适配", summary = "核对缓存，按需重新扫描失效的接口",
                 icon = XIcons.Scan, enabled = idle,
                 onClick = { actions.recheckAdaptation(false) }
         )
         XArrowRow(
-                title = "强制重查当前版本", summary = "不复用当前环境的缓存，保留历史版本缓存",
+                title = "完整重新扫描", summary = "跳过缓存，扫描完成后更新适配结果",
                 icon = XIcons.Refresh, enabled = idle,
                 onClick = { actions.recheckAdaptation(true) }
         )
+    }
+    group(title = "高级操作") {
         XArrowRow(
                 title = ClearTarget.DEX_CACHE.title,
                 summary = "${data.dexCacheBytes?.let(::formatSize) ?: UNKNOWN_DATA} · 重启后重新解析",

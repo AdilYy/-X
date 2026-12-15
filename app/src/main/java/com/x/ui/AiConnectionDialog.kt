@@ -98,7 +98,7 @@ internal fun AiConnectionDialog(
         }) {
             when {
                 requesting -> XProgressCard(if (request.kind == AiConnectionKind.MODELS) "正在读取模型列表" else "正在验证模型生成能力",
-                        if (request.kind == AiConnectionKind.MODELS) "正在连接已配置的服务。" else "${request.options.model} · ${request.options.format.title}")
+                        description = if (request.kind == AiConnectionKind.MODELS) "正在连接已配置的服务。" else "${request.options.model} · ${request.options.format.title}")
                 failure.isNotBlank() -> AiSupportingText(failure)
                 completed -> AiSupportingText("连接成功，当前模型可用。")
             }

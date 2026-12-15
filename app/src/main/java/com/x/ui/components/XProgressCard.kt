@@ -93,8 +93,8 @@ internal fun XProgressBar(progress: Float?, modifier: Modifier = Modifier, smoot
 
 /** 任务进度卡片：说明行、进度条、当前阶段，以及百分比或等待时长。 */
 @Composable
-internal fun XProgressCard(stage: String, description: String = "正在处理，请稍候。", progress: Float? = null,
-                           smooth: Boolean = true, detail: String = "", modifier: Modifier = Modifier) {
+internal fun XProgressCard(stage: String, modifier: Modifier = Modifier, description: String = "正在处理，请稍候。",
+                           progress: Float? = null, smooth: Boolean = true, detail: String = "") {
     val displayed = rememberProgress(progress, smooth)
     val elapsed = rememberElapsed()
     Card(modifier.fillMaxWidth()) {

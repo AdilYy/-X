@@ -50,7 +50,8 @@ internal class AiStore(
     }
 
     fun saveProfile(id: String, name: String, options: AiOptions, models: List<AiModel>,
-                    kind: AiProviderKind = AiProviderKind.OPENAI_COMPATIBLE, activate: Boolean = true) {
+                    kind: AiProviderKind = AiProviderKind.OPENAI_COMPATIBLE, activate: Boolean = true,
+                    explicitRoutes: Map<AiCapability, AiModelRoute>? = null) {
         options.validate(requireModel = false)
         require(id.matches(Regex("[a-zA-Z0-9_-]{1,64}")))
         val current = profiles()
@@ -68,14 +69,8 @@ internal class AiStore(
                         options.userAgent.trim()), catalog, defaultModel)
         val row = encodeProvider(profile)
         val result = profileRows().filterNot { it["id"]?.jsonPrimitive?.contentOrNull == id } + row
-        val routeRows = routes().toMutableMap()
-        if (defaultModel.isNotBlank()) {
-            for (capability in listOf(AiCapability.CHAT, AiCapability.SUMMARY)) {
-                if (routeRows[capability] == null || routeRows[capability]?.providerId == id) {
-                    routeRows[capability] = AiModelRoute(id, defaultModel)
-                }
-            }
-        }
+        val routeRows = explicitRoutes ?: routes()
+        if (explicitRoutes != null) validateRoutes(routeRows, current.associateBy { it.id } + (id to profile))
         val currentActive = activeProfileId()?.takeIf { activeId -> current.any { it.id == activeId } }
         val nextActive = when {
             activate -> id
@@ -85,6 +80,28 @@ internal class AiStore(
         check(preferences.edit().putString("api_profiles", JsonArray(result).toString())
                 .putString("api_active_profile", nextActive).putString("capability_routes", encodeRoutes(routeRows)).commit()) {
             "AI 接口配置保存失败"
+        }
+    }
+
+    /** 一次提交所有服务的模型草稿与能力路由，保留各服务的连接信息。 */
+    fun saveSelections(active: String, selections: List<AiProviderProfile>, routes: Map<AiCapability, AiModelRoute>) {
+        val drafts = selections.associateBy { it.id }
+        val rows = profileRows()
+        val current = rows.map { decodeProvider(it, false) }
+        require(active in drafts && drafts.keys == current.map { it.id }.toSet()) { "服务列表已变化，请重新打开设置" }
+        val updated = rows.zip(current).map { (row, profile) ->
+            val selected = drafts.getValue(profile.id)
+            require(selected.models.map { it.id } == profile.models.map { it.id }) { "模型列表已变化，请重新打开设置" }
+            require(selected.defaultModelId.isBlank() || selected.models.any { it.enabled && it.id == selected.defaultModelId }) {
+                "请为${profile.name}重新选择默认模型"
+            }
+            JsonObject(row + mapOf("models" to JsonArray(selected.models.map(::encodeModel)),
+                    "defaultModelId" to JsonPrimitive(selected.defaultModelId)))
+        }
+        validateRoutes(routes, drafts)
+        check(preferences.edit().putString("api_profiles", JsonArray(updated).toString())
+                .putString("api_active_profile", active).putString("capability_routes", encodeRoutes(routes)).commit()) {
+            "模型配置保存失败"
         }
     }
 
@@ -107,7 +124,7 @@ internal class AiStore(
 
     fun updateModels(id: String, models: List<AiModel>) {
         val rows = profileRows()
-        require(rows.any { it["id"]?.jsonPrimitive?.contentOrNull == id }) { "AI Provider 不存在" }
+        require(rows.any { it["id"]?.jsonPrimitive?.contentOrNull == id }) { "AI 服务不存在" }
         val updated = rows.map { row ->
             if (row["id"]?.jsonPrimitive?.contentOrNull != id) row
             else JsonObject(row + ("models" to JsonArray(models.distinctBy { it.id }.map(::encodeModel))))
@@ -116,7 +133,7 @@ internal class AiStore(
     }
 
     fun markModelTested(id: String, modelId: String, capabilities: Set<AiCapability>) {
-        val profile = profiles().firstOrNull { it.id == id } ?: error("AI Provider 不存在")
+        val profile = profiles().firstOrNull { it.id == id } ?: error("AI 服务不存在")
         val target = profile.models.firstOrNull { it.id == modelId } ?: error("模型不存在")
         require(capabilities.all { it in target.declaredCapabilities }) { "不能验证模型未声明的能力" }
         val models = profile.models.map { model ->
@@ -126,9 +143,13 @@ internal class AiStore(
     }
 
     fun saveRoutes(routes: Map<AiCapability, AiModelRoute>) {
-        val profiles = profiles().associateBy { it.id }
+        validateRoutes(routes, profiles().associateBy { it.id })
+        check(preferences.edit().putString("capability_routes", encodeRoutes(routes)).commit()) { "AI 能力路由保存失败" }
+    }
+
+    private fun validateRoutes(routes: Map<AiCapability, AiModelRoute>, profiles: Map<String, AiProviderProfile>) {
         routes.forEach { (capability, route) ->
-            val profile = profiles[route.providerId] ?: error("${capability.title} 路由 Provider 不存在")
+            val profile = profiles[route.providerId] ?: error("${capability.title} 路由服务不存在")
             val provider = AiProviderRouter().supports(profile.kind, capability)
             require(provider) { "${profile.name} 不支持${capability.title}" }
             // 语音生成可让服务使用默认语音模型，允许不指定模型编号。
@@ -136,7 +157,6 @@ internal class AiStore(
             val model = profile.models.firstOrNull { it.id == route.modelId && it.enabled }
                     ?: error("${capability.title} 路由模型不存在或已停用")
         }
-        check(preferences.edit().putString("capability_routes", encodeRoutes(routes)).commit()) { "AI 能力路由保存失败" }
     }
 
     fun routes(): Map<AiCapability, AiModelRoute> {
@@ -155,7 +175,7 @@ internal class AiStore(
 
     /** 只导出接口地址、密钥与请求参数，模型和能力路由由导入后重新配置。 */
     fun exportConfig(): JsonObject {
-        val values = profiles().map { summary -> runCatching { profile(summary.id) }.getOrNull() ?: summary }
+        val values = profileRows().map { decodeProvider(it, true) }
         return buildJsonObject {
             put("activeProfileId", activeProfileId().orEmpty())
             put("providers", JsonArray(values.map(::encodeTransferProvider)))
@@ -163,7 +183,15 @@ internal class AiStore(
     }
 
     fun importConfig(root: JsonObject): Int {
-        val rows = root["providers"] as? JsonArray ?: return 0
+        val editor = preferences.edit()
+        val count = stageImport(root, editor)
+        check(editor.commit()) { "AI 接口配置导入失败" }
+        return count
+    }
+
+    fun stageImport(root: JsonObject, editor: SharedPreferences.Editor): Int {
+        val rows = root["providers"] as? JsonArray ?: error("AI 接口列表格式错误")
+        require(rows.isNotEmpty()) { "AI 接口列表为空" }
         val profiles = rows.mapIndexed { index, value ->
             decodeTransferProvider(value as? JsonObject ?: error("第 ${index + 1} 个 AI 接口格式错误"))
         }
@@ -172,11 +200,9 @@ internal class AiStore(
         require(profiles.map { it.name.trim().lowercase() }.distinct().size == profiles.size) { "AI 接口名称重复" }
         val active = root["activeProfileId"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 .takeIf { id -> profiles.any { it.id == id } } ?: profiles.firstOrNull()?.id.orEmpty()
-        check(preferences.edit().putString("api_profiles", JsonArray(profiles.map(::encodeProvider)).toString())
+        editor.putString("api_profiles", JsonArray(profiles.map(::encodeProvider)).toString())
                 .putString("api_active_profile", active)
-                .putString("capability_routes", encodeRoutes(emptyMap())).commit()) {
-            "AI 接口配置导入失败"
-        }
+                .putString("capability_routes", encodeRoutes(emptyMap()))
         return profiles.size
     }
 
@@ -198,10 +224,10 @@ internal class AiStore(
         if (capability !in setOf(AiCapability.CHAT, AiCapability.SUMMARY) && route == null) error("未配置${capability.title}模型")
         val available = profiles()
         val providerId = route?.providerId ?: activeProfile()?.id ?: available.firstOrNull()?.id
-                ?: error("请先配置 AI Provider")
-        require(available.any { it.id == providerId }) { "${capability.title} 路由 Provider 不存在" }
+                ?: error("请先配置 AI 服务")
+        require(available.any { it.id == providerId }) { "${capability.title} 路由服务不存在" }
         val row = profileRows().firstOrNull { it["id"]?.jsonPrimitive?.contentOrNull == providerId }
-                ?: error("${capability.title} 路由 Provider 配置不存在")
+                ?: error("${capability.title} 路由服务配置不存在")
         val profile = decodeProvider(row, true)
         val modelId = route?.modelId ?: profile.defaultModelId
         val model = if (capability == AiCapability.AUDIO_GENERATION && modelId.isBlank()) AiModel("", "服务默认语音")
@@ -348,11 +374,34 @@ internal class AiStore(
         val key = digest(if (talker == null) account else "$account:$talker")
         check(preferences.edit().putLong("context_start_$key", System.currentTimeMillis() + 1).commit()) { "上下文清空失败" }
     }
-    fun saveReply(account: String, contacts: Set<String>, prompt: String, context: Int) {
+    fun replyPreferences() = ReplyPreferences(
+            preferences.getBoolean("strict_mention", false), preferences.getBoolean("combine_reply", false),
+            apiTools(), ToolLimits(preferences.getInt("tool_rounds", 8), preferences.getInt("tool_calls", 12),
+                    preferences.getInt("media_calls", 2)))
+
+    fun conversationPreferences(owner: String, talker: String): ConversationPreferences {
+        val key = digest("$owner:$talker")
+        return ConversationPreferences(preferences.getString("prompt_$key", "").orEmpty(),
+                preferences.getInt("context_$key", 0).takeIf { it > 0 })
+    }
+
+    fun saveReply(account: String, contacts: Set<String>, prompt: String, context: Int,
+                  options: ReplyPreferences = replyPreferences(),
+                  overrides: Map<String, ConversationPreferences> = emptyMap()) {
         require(account.isNotBlank() && account == SelfAccount.wxid(app)) { "当前登录账号已变化" }
         require(contacts.all(AiText::conversation)) { "请选择有效的联系人或群聊" }
         require(context > 0) { "上下文条数必须为正整数" }
-        check(preferences.edit().putStringSet("contacts_" + digest(account), contacts.toSet())
+        val editor = preferences.edit()
+        for ((talker, value) in overrides) {
+            require(AiText.conversation(talker) && (value.context == null || value.context > 0))
+            val key = digest("$account:$talker")
+            if (value.prompt.isBlank()) editor.remove("prompt_$key") else editor.putString("prompt_$key", value.prompt)
+            if (value.context == null) editor.remove("context_$key") else editor.putInt("context_$key", value.context)
+        }
+        check(editor.putStringSet("contacts_" + digest(account), contacts.toSet())
+                .putBoolean("api_tools", options.apiTools).putBoolean("strict_mention", options.strictMention)
+                .putBoolean("combine_reply", options.combine).putInt("tool_rounds", options.limits.rounds)
+                .putInt("tool_calls", options.limits.calls).putInt("media_calls", options.limits.media)
                 .putString("reply_prompt", prompt).putInt("reply_context", context).commit()) { "回复设置保存失败" }
     }
 

@@ -58,7 +58,15 @@ internal class ApiStore(
         put("profiles", Json.parseToJsonElement(ApiJson.format.encodeToString(profiles())))
     }
     @Synchronized fun importConfig(root: JsonObject): Int {
-        val array = root["profiles"] as? JsonArray ?: return 0
+        val editor = preferences.edit()
+        val count = stageImport(root, editor)
+        check(editor.commit()) { "通用接口配置导入失败" }
+        return count
+    }
+
+    fun stageImport(root: JsonObject, editor: SharedPreferences.Editor): Int {
+        val array = root["profiles"] as? JsonArray ?: error("通用接口列表格式错误")
+        require(array.isNotEmpty()) { "通用接口列表为空" }
         val rows = array.map { element ->
             runCatching { ApiJson.format.decodeFromJsonElement<ApiProfile>(element) }
                     .getOrElse { throw IllegalArgumentException("通用接口配置格式错误", it) }
@@ -71,8 +79,8 @@ internal class ApiStore(
         val selected = root["defaultProfileId"]?.jsonPrimitive?.content.orEmpty().takeIf { it in usable }
                 ?: usable.firstOrNull().orEmpty()
         val encrypted = rows.map(::encrypt)
-        check(preferences.edit().putString("profiles", ApiJson.format.encodeToString(encrypted))
-                .putString(DEFAULT_KEY, selected).commit()) { "接口配置导入失败" }
+        editor.putString("profiles", ApiJson.format.encodeToString(encrypted))
+                .putString(DEFAULT_KEY, selected)
         return rows.size
     }
     @Synchronized fun save(profile: ApiProfile) {

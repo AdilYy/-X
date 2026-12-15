@@ -823,7 +823,7 @@ class SnsAntiRecallFeature : Feature {
             val type = info?.javaClass ?: return 0L
             val text = Reflect.invoke(
                     info,
-                    SNS_ID_METHODS.getOrPut(type) { Reflect.methodByCount(type, "getSnsId", 0) }
+                    SNS_ID_METHODS.getOrPut(type) { Reflect.methodByCount(type, "getSnsId", 0) ?: return 0L }
             ) as? String
             if (text.isNullOrEmpty()) return 0L
             return try {

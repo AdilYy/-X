@@ -9,6 +9,18 @@ import org.junit.Test
 
 class FeatureSearchTest {
 
+    private fun FeatureUi.matchesSearch(query: String) = FeatureSearch(listOf(this)).find(query).isNotEmpty()
+
+    @Test fun choiceSearchCombinesFieldsAndKeepsTheDefaultOptionAcrossTabs() {
+        val fallback = XChoiceOverlay.Choice("", "默认")
+        val friend = XChoiceOverlay.Choice("Alex", "小明", "北京", "好友")
+        val group = XChoiceOverlay.Choice("team", "小明群", "北京", "群聊")
+        val choices = listOf(fallback, friend, group)
+        assertEquals(listOf(friend), filterChoices(choices, "小明  ALEX 北京", "全部"))
+        assertEquals(listOf(fallback, group), filterChoices(choices, "", "群聊"))
+        assertTrue(filterChoices(choices, "team", "好友").isEmpty())
+    }
+
     private val feature = FeatureUi(
             id = "fake_sns_like",
             title = "朋友圈伪集赞",

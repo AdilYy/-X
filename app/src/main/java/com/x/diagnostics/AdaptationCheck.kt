@@ -104,6 +104,22 @@ object AdaptationCheck {
 
     @Volatile
     private var latestResult: Result? = null
+    @Volatile private var history: AdaptationHistory? = null
+    private const val LAST_PASS = "adaptation_last_pass"
+    private val observers = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>()
+
+    internal fun observe(observer: () -> Unit): () -> Unit {
+        observers.add(observer)
+        return { observers.remove(observer) }
+    }
+
+    private fun recordCheck(prefs: SharedPreferences, result: Result, reason: String) {
+        val now = System.currentTimeMillis()
+        val passed = result.isHealthy && result.report.partial.isEmpty() && result.report.deferred.isEmpty() &&
+                !result.environmentIncomplete && result.waitingFeatures.isEmpty()
+        if (passed) prefs.edit().putLong(LAST_PASS, now).apply()
+        history = AdaptationHistory(reason, now, if (passed) now else prefs.getLong(LAST_PASS, 0L))
+    }
 
     @Volatile
     private var initializationFailure: String? = null
@@ -111,7 +127,7 @@ object AdaptationCheck {
     /** 当前进程最近一次适配的完整诊断。 */
     fun diagnostic(): AdaptationDiagnostic? {
         val result = latestResult
-        if (result != null) return AdaptationDiagnostic(result.body(), result.facts(), result.issues)
+        if (result != null) return AdaptationDiagnostic(result.body(), result.facts(), result.issues, history)
         val failure = initializationFailure ?: return null
         return AdaptationDiagnostic(
                 "适配未完成：$failure", AdaptationFacts.EMPTY,
@@ -165,7 +181,12 @@ object AdaptationCheck {
                     list.add(
                             AdaptationIssue(
                                     entry.id,
-                                    "缺失",
+                                    when (entry.status) {
+                                        TargetStatus.AMBIGUOUS -> "多个候选"
+                                        TargetStatus.BLOCKED -> "依赖未就绪"
+                                        TargetStatus.OPTIONAL_MISSING -> "可选能力缺失"
+                                        else -> "缺失"
+                                    },
                                     entry.detail(),
                                     expected = entry.status == TargetStatus.OPTIONAL_MISSING,
                                     name = names[entry.id] ?: entry.label
@@ -256,12 +277,21 @@ object AdaptationCheck {
                 val missing = spec.requiredTargets.filter { targets.statusOf(it) != TargetStatus.RESOLVED }
                 if (missing.isEmpty()) null else id to missing.joinToString("、")
             }.toMap()
-            val recovered = (report.degraded.keys - degraded.keys).intersect(enabledFeatures)
+            val previous = this.targets?.entries().orEmpty().associateBy { it.id }
+            val changed = targets.entries().filter { entry ->
+                entry.status == TargetStatus.RESOLVED && previous[entry.id]?.let {
+                    it.status == TargetStatus.RESOLVED && it.descriptor != entry.descriptor
+                } == true
+            }.mapTo(HashSet()) { it.id }
+            val changedBindings = report.installed.filter { id ->
+                specs[id]?.requiredTargets?.any { it in changed } == true
+            }
+            val recovered = (report.degraded.keys - degraded.keys + changedBindings).intersect(enabledFeatures)
             return copy(
-                    targets = targets, missing = targets.unresolvedIds(), adaptation = targets.summary(),
+                    targets = targets, missing = targets.blockingUnresolvedIds(), adaptation = targets.summary(),
                     literalIds = targets.idsWithLiteralNames(), failures = failures,
                     status = status, environment = environment,
-                    report = InstallReport(report.installed, degraded, report.failed, report.disabled, report.partial),
+                    report = InstallReport(report.installed, degraded, report.failed, report.disabled, report.partial, report.deferred),
                     waitingFeatures = recovered, environmentIncomplete = environmentIncomplete
             )
         }
@@ -438,6 +468,11 @@ object AdaptationCheck {
      * 记录检查结果，决定是否需要提示。
      */
     fun evaluate(preferences: SharedPreferences?, result: Result) {
+        if (preferences != null) recordCheck(preferences, result, "启动检查")
+        evaluateNotice(preferences, result)
+    }
+
+    private fun evaluateNotice(preferences: SharedPreferences?, result: Result) {
         if (preferences == null) return
         lastPreferences = preferences
         clearStalePending(preferences)
@@ -571,6 +606,7 @@ object AdaptationCheck {
         latestResult = null
         initializationFailure = reason
         rechecker = null
+        onForeground = null
         lastPreferences = prefs
         val issue = AdaptationIssue("initialization", "未完成", reason, name = "宿主适配")
         prefs.edit()
@@ -602,6 +638,8 @@ object AdaptationCheck {
             )
     )
 
+    @Volatile internal var onForeground: (() -> Unit)? = null
+
     /** 绑定完整的实时适配重查。 */
     fun bindRecheck(block: (Boolean) -> Result) {
         rechecker = block
@@ -612,7 +650,7 @@ object AdaptationCheck {
      *
      * <p>同一时间只允许一次，避免同时打开两套 DEX 索引。</p>
      */
-    fun recheckAsync(force: Boolean = false, callback: (Recheck) -> Unit) {
+    fun recheckAsync(force: Boolean = false, automatic: Boolean = false, callback: (Recheck) -> Unit) {
         val block = rechecker
         if (block == null) {
             callback(Recheck(false, "", false))
@@ -625,7 +663,7 @@ object AdaptationCheck {
         Thread({
             val outcome = try {
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
-                recheck { block(force) }
+                recheck(automatic, force) { block(force) }
             } catch (t: Throwable) {
                 XLog.w(TAG, "实时重查失败：${t.message}")
                 Recheck(true, "实时重查失败：" + t.message.orEmpty(), false)
@@ -691,6 +729,7 @@ object AdaptationCheck {
     /** 宿主 Activity 恢复时调用：有报告就弹一次；页面不可用就原样留着，等下一次。 */
     fun maybeShow(target: Activity?, preferences: SharedPreferences?) {
         val activity = target ?: return
+        onForeground?.invoke()
         XLog.i(TAG, "maybeShow 进入：" + activity.javaClass.name)
         if (preferences == null) {
             XLog.i(TAG, "回到前台但没拿到配置实例")
@@ -863,7 +902,7 @@ object AdaptationCheck {
         }, SETTLE_DELAY_MS)
     }
 
-    private fun recheck(block: () -> Result): Recheck {
+    private fun recheck(automatic: Boolean, force: Boolean, block: () -> Result): Recheck {
         val startedAt = SystemClock.elapsedRealtime()
         val result = block()
         val cost = SystemClock.elapsedRealtime() - startedAt
@@ -871,18 +910,30 @@ object AdaptationCheck {
         val needsRestart = improved || PendingRestartState.pending.isPending
         val text = buildString {
             if (improved) append("恢复的 ${result.waitingFeatures.size} 项功能重启后生效。")
-            if (result.requiresAttention) append("仍有 ${result.attentionFeatureCount} 个功能受影响。")
+            if (result.requiresAttention && result.attentionFeatureCount == 0) append("检查未完成，暂时无法确认影响范围。")
+            else if (result.requiresAttention) append("仍有 ${result.attentionFeatureCount} 个功能受影响。")
             else if (!improved) append("已开启功能的适配检查通过。")
             val other = result.issues.size - result.attentionIssues.size
             if (other > 0) append("另有 $other 项不影响已开启功能的记录，可在诊断页查看。")
             append("（${cost}ms）")
         }
         XLog.i(TAG, "实时重查完成：$text")
-        main.post { publishRecheck(result) }
+        val reason = when {
+            force -> "完整重新扫描"
+            !automatic -> "手动检查"
+            latestResult?.environment != result.environment -> "宿主环境变化"
+            else -> "自动复查"
+        }
+        main.post {
+            lastPreferences?.let { recordCheck(it, result, reason) }
+            publishRecheck(result)
+            observers.forEach { it() }
+        }
         return Recheck(true, text, improved, result, needsRestart)
     }
 
     private fun publishRecheck(result: Result) {
+        val previous = latestResult
         latestResult = result
         healthy = !result.requiresAttention
         PendingRestartState.record("recovered", if (result.waitingFeatures.isEmpty()) null else {
@@ -890,6 +941,8 @@ object AdaptationCheck {
         })
         val prefs = lastPreferences ?: return
         val fingerprint = result.fingerprint()
+        if (result.requiresAttention && previous?.fingerprint() != fingerprint &&
+                !XAdaptationOverlay.isShowing()) evaluateNotice(prefs, result)
         val editor = prefs.edit().putString(KEY_FINGERPRINT, fingerprint)
         val needsRestart = PendingRestartState.pending.isPending
         if (!prefs.getString(KEY_PENDING_REPORT, "").isNullOrBlank()) {

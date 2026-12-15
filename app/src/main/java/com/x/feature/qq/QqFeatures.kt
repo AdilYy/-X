@@ -43,6 +43,7 @@ object QqFeatures {
 
     /** 消息时间。 */
     val MESSAGE_TIME = FeatureSpec(
+            supportsLateInstall = true,
             id = "qq_message_time",
             label = "消息时间",
             summary = "在聊天消息上方显示时间",

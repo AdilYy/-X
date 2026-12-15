@@ -188,7 +188,7 @@ object RepeatLogic {
                     ?.toLongOrNull() ?: 0L
             (duration / 1000L).toInt()
         } finally {
-            runCatching { retriever.release() }
+            try { retriever.release() } catch (_: Exception) { }
         }
     } catch (_: Throwable) {
         0

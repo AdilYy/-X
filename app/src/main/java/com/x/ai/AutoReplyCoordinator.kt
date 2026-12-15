@@ -8,7 +8,30 @@ internal enum class AiReplyOutcome { SENT, CANCELED, GENERATE_FAILED, SEND_FAILE
 /** 回复在提交前发现账号、开关或会话已变化，本次回复作废。 */
 internal class AiReplyCanceled(message: String) : IllegalStateException(message)
 
-/** 按账号和会话逐条处理新文字与真实提及。 */
+/** 多项回复的提交进度，仅统计已交给宿主的项目。 */
+internal class ReplySubmission(private val total: Int) {
+    private var submitted = 0
+    private var pending = false
+
+    fun submit(action: () -> Boolean): Boolean {
+        pending = true
+        if (!action()) return false
+        submitted++
+        pending = false
+        return true
+    }
+
+    fun <T> track(block: () -> T): T = try {
+        block()
+    } catch (error: Exception) {
+        val unknown = if (pending) 1 else 0
+        throw Failure("已提交 $submitted 项，未确认 $unknown 项，未提交 ${(total - submitted - unknown).coerceAtLeast(0)} 项", error)
+    }
+
+    class Failure(val progress: String, cause: Exception) : IllegalStateException(progress, cause)
+}
+
+/** 按账号和会话逐条处理新消息与群聊提及。 */
 internal class AutoReplyCoordinator(
         private val account: () -> String,
         private val allowed: (String, String) -> Boolean,
@@ -18,16 +41,18 @@ internal class AutoReplyCoordinator(
         private val clock: () -> Long = System::currentTimeMillis,
         private val outcome: (AiReplyOutcome) -> Unit = {},
         private val ready: () -> Boolean = { true },
+        private val failed: (String, String, AiReplyOutcome, String?) -> Unit = { _, _, _, _ -> },
         private val stateChanged: (String, String, AiReplyState, Int) -> Unit = { _, _, _, _ -> }
 ) {
     private data class Key(val owner: String, val talker: String)
-    private class Work(val batch: AiReplyBatch) {
+    private class Work(var batch: AiReplyBatch) {
         var dispatch: AiCancellation? = null
         var request: AiCancellation? = null
         var armed = false
         var started = false
         var completed = false
         var waits = 0
+        var progress: String? = null
         fun cancel() { dispatch?.cancel(); request?.cancel() }
     }
     private val lock = Any()
@@ -37,14 +62,14 @@ internal class AutoReplyCoordinator(
     }
 
     fun receive(owner: String, talker: String, message: Long, at: Long, outgoing: Boolean, trigger: Boolean = true,
-                 mentioned: Boolean = false, sender: String = "", text: String = "", type: Int = 1, mediaPath: String = "", rawContent: String? = null) {
-        fun drop(reason: String) = XLog.trace(TAG, "忽略消息 owner=${owner.take(32)} talker=${talker.take(64)} msg=$message type=${type and 65535} reason=$reason")
+                 mentioned: Boolean = false, sender: String = "", text: String = "", type: Int = 1, mediaPath: String = "", rawContent: String? = null, combine: Boolean = false) {
+        fun drop(reason: String) = XLog.trace(TAG, "忽略消息 type=${type and 65535} reason=$reason")
         if (owner.isBlank()) { drop("账号为空"); return }
         if (owner != account()) { drop("账号已变化"); return }
         if (!AiText.conversation(talker)) { drop("会话不可回复"); return }
         if (message <= 0) { drop("消息号无效"); return }
         val key = Key(owner, talker)
-        if (outgoing) { XLog.trace(TAG, "收到本人消息，取消旧回复 talker=${talker.take(64)} msg=$message"); cancel(owner, talker); return }
+        if (outgoing) { XLog.trace(TAG, "收到本人消息，取消旧回复"); cancel(owner, talker); return }
         if (!trigger) { drop("消息没有可回复内容"); return }
         if (!allowed(owner, talker)) { drop("自动回复未启用或会话未选中"); return }
         if (AiText.groupChat(talker)) {
@@ -60,12 +85,18 @@ internal class AutoReplyCoordinator(
                 return
             }
             val queue = pending.getOrPut(key) { java.util.ArrayDeque() }
-            queue.addLast(Work(AiReplyBatch(listOf(AiReplyTarget(message, at, sender, text, type, mediaPath, rawContent)))))
+            val next = AiReplyTarget(message, at, sender, text, type, mediaPath, rawContent)
+            val tail = queue.peekLast()
+            if (combine && tail != null && !tail.started && tail.batch.targets.size < 4 &&
+                    tail.batch.latest.sender == sender && type == 1 && tail.batch.latest.type == 1 &&
+                    at - tail.batch.targets.first().at in 0L..1500L) {
+                tail.batch = AiReplyBatch(tail.batch.targets + next)
+            } else queue.addLast(Work(AiReplyBatch(listOf(next))))
             if (queue.size > 1) stateChanged(owner, talker, AiReplyState.BUSY, queue.size)
             queue.first()
         }
-        XLog.trace(TAG, "接收自动回复 owner=${owner.take(32)} talker=${talker.take(64)} msg=$message type=${type and 65535} queued=${synchronized(lock) { pending[key]?.size ?: 1 }}")
-        arm(key, first)
+        XLog.trace(TAG, "接收自动回复 type=${type and 65535} queued=${synchronized(lock) { pending[key]?.size ?: 1 }}")
+        arm(key, first, if (combine && type == 1) 1500L else 0L)
     }
 
     private fun valid(key: Key, work: Work): Boolean = key.owner == account() && allowed(key.owner, key.talker) &&
@@ -75,7 +106,7 @@ internal class AutoReplyCoordinator(
         synchronized(lock) {
             if (pending[key]?.peekFirst() !== work || work.armed || work.started) return
             work.armed = true
-            stateChanged(key.owner, key.talker, if (wait > 0) AiReplyState.UNAVAILABLE else AiReplyState.WAITING, pending[key]?.size ?: 1)
+            stateChanged(key.owner, key.talker, if (work.waits > 0) AiReplyState.UNAVAILABLE else AiReplyState.WAITING, pending[key]?.size ?: 1)
         }
         val dispatch = try { schedule(wait) { begin(key, work) } }
         catch (_: Exception) { finish(key, work, AiReplyOutcome.SEND_FAILED); return }
@@ -112,7 +143,7 @@ internal class AutoReplyCoordinator(
                     work.completed = true
                 }
                 val text = runCatching { response.getOrNull()?.let(AiText::autoReply) }.getOrNull()
-                if (text == null) XLog.w(TAG, "回复未生成：${response.exceptionOrNull()?.message ?: "模型返回空内容"}")
+                if (text == null) XLog.w(TAG, "回复未生成")
                 val result = when {
                     text == null -> AiReplyOutcome.GENERATE_FAILED
                     !valid(key, work) -> AiReplyOutcome.CANCELED
@@ -121,14 +152,15 @@ internal class AutoReplyCoordinator(
                         if (!submitted) XLog.w(TAG, "回复未提交：发送未成功")
                         if (submitted) AiReplyOutcome.SENT else AiReplyOutcome.SEND_FAILED
                     } catch (error: Throwable) {
+                        work.progress = (error as? ReplySubmission.Failure)?.progress
                         failedError(error)
                     }
                 }
                 finish(key, work, result)
             }
         } catch (error: Exception) {
-            XLog.w(TAG, "生成任务启动失败 talker=${key.talker.take(64)} msg=${work.batch.latest.id} error=${error.message ?: error.javaClass.simpleName}")
-            finish(key, work, AiReplyOutcome.SEND_FAILED)
+            XLog.w(TAG, "生成任务启动失败 error=${XLog.errorType(error)}")
+            finish(key, work, AiReplyOutcome.GENERATE_FAILED)
             return
         }
         synchronized(lock) {
@@ -144,7 +176,7 @@ internal class AutoReplyCoordinator(
             val next = cause.cause
             cause = if (next === cause) null else next
         }
-        XLog.w(TAG, "回复未提交：${error.cause?.message ?: error.message ?: error.javaClass.simpleName}")
+        XLog.w(TAG, "回复未提交：${XLog.errorType(error)}")
         return AiReplyOutcome.SEND_FAILED
     }
 
@@ -162,8 +194,10 @@ internal class AutoReplyCoordinator(
             queue.peekFirst()
         }
         work.cancel()
+        if (result == AiReplyOutcome.GENERATE_FAILED || result == AiReplyOutcome.SEND_FAILED)
+            failed(key.owner, key.talker, result, work.progress)
         outcome(result)
-        XLog.trace(TAG, "自动回复结束 owner=${key.owner.take(32)} talker=${key.talker.take(64)} msg=${work.batch.latest.id} outcome=$result")
+        XLog.trace(TAG, "自动回复结束 outcome=$result")
         if (next != null) arm(key, next)
     }
 

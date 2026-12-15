@@ -36,7 +36,9 @@ data class FeatureSpec(
         /** 生效的进程类别，默认只在宿主主进程装配。 */
         val processes: Set<FeatureProcess> = setOf(FeatureProcess.MAIN),
         /** 功能会用到的宿主接口；缺失时退回写死名，不阻断安装。 */
-        val optionalTargets: List<String> = emptyList()
+        val optionalTargets: List<String> = emptyList(),
+        /** 首次安装可以推迟到适配复查完成。 */
+        val supportsLateInstall: Boolean = false
 ) {
     /** 是否在设置页以开关形式出现。 */
     val toggleable: Boolean get() = configKey.isNotEmpty()

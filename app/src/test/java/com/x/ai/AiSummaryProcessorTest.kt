@@ -255,6 +255,22 @@ class AiSummaryProcessorTest {
         assertEquals("摘要", processor.summarize(sequenceOf("字".repeat(24)), "最终"))
     }
 
+    @Test fun `递归拆分不会突破并行上限`() {
+        val running = java.util.concurrent.atomic.AtomicInteger()
+        val peak = java.util.concurrent.atomic.AtomicInteger()
+        val processor = AiSummaryProcessor({ text, _ ->
+            val active = running.incrementAndGet()
+            peak.updateAndGet { maxOf(it, active) }
+            try {
+                Thread.sleep(5)
+                if (text.length > 12) throw AiContextLimitException()
+                "摘要"
+            } finally { running.decrementAndGet() }
+        }, parallel = 2)
+        assertEquals("摘要", processor.summarize(sequenceOf("字".repeat(200)), "最终"))
+        assertTrue(peak.get() <= 2)
+    }
+
     @Test fun `请求被限流时短暂退避后重试一次`() {
         var calls = 0
         val processor = AiSummaryProcessor({ _, _ ->

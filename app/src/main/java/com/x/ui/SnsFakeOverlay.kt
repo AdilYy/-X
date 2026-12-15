@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -183,7 +184,7 @@ object SnsFakeOverlay {
         onDismissFinished: () -> Unit
     ) {
         val options = XSettings.SNS_FAKE_LIKE_COUNTS
-        var count by remember { mutableStateOf(initialCount.takeIf { it in options } ?: options.first()) }
+        var count by remember { mutableIntStateOf(initialCount.takeIf { it in options } ?: options.first()) }
         var confirmingClear by remember { mutableStateOf(false) }
 
         WindowDialog(show = show, title = if (confirmingClear) "清空本条伪点赞" else "伪集赞",

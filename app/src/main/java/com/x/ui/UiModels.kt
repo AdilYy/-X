@@ -101,18 +101,18 @@ internal fun FeatureUi.listSummary(): String {
     return summary
 }
 
-internal fun FeatureUi.matchesSearch(query: String): Boolean {
-    val terms = query.searchText().split(' ').filter { it.isNotEmpty() }
-    if (terms.isEmpty()) return true
-    val content = buildList {
-        add(id)
-        add(title)
-        add(summary)
-        add(badge)
-        add(group.title)
-        add(listSummary())
-    }.joinToString(" ").searchText()
-    return terms.all(content::contains)
+internal class FeatureSearch(features: List<FeatureUi>) {
+    private val entries = features.map { feature ->
+        val text = with(feature) {
+            listOf(id, title, summary, badge, group.title, listSummary()).joinToString(" ").searchText()
+        }
+        feature to text
+    }
+
+    fun find(query: String): List<FeatureUi> {
+        val terms = query.searchText().split(' ').filter { it.isNotEmpty() }
+        return entries.mapNotNull { (feature, text) -> feature.takeIf { terms.all(text::contains) } }
+    }
 }
 
 internal fun FeatureUi.onFeatureTab(): Boolean =
@@ -121,12 +121,12 @@ internal fun FeatureUi.onFeatureTab(): Boolean =
 internal fun featureTabItems(features: List<FeatureUi>): List<FeatureUi> =
         features.filter(FeatureUi::onFeatureTab)
 
+private val searchSpaces = Regex("\\s+")
+
 private fun String.searchText(): String = lowercase(Locale.ROOT)
         .replace('_', ' ')
         .replace('-', ' ')
-        .split(Regex("\\s+"))
-        .filter { it.isNotEmpty() }
-        .joinToString(" ")
+        .replace(searchSpaces, " ").trim()
 
 internal data class FeatureUi(
         val id: String,
@@ -181,7 +181,7 @@ internal fun FeatureUi.withHealth(health: FeatureHealth?, blocked: String): Feat
 internal fun FeatureUi.hasIssue(): Boolean = blockedReason.isNotBlank() || limitationReason.isNotBlank() ||
         healthState?.isIssue() == true
 
-internal fun FeatureUi.unavailable(): Boolean = !locked && (!switchEnabled || hasIssue())
+internal fun FeatureUi.unavailable(): Boolean = hasIssue() || (!locked && !switchEnabled)
 
 /** 功能不可用的原因：阻塞优先，其次受限，最后用页面给的兜底说明。 */
 internal fun FeatureUi.issueReason(fallback: String = ""): String =

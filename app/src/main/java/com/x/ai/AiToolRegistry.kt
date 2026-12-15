@@ -8,14 +8,15 @@ import java.util.concurrent.CancellationException
 /** 模型可调用的本地工具及标准函数声明。 */
 internal class AiToolRegistry {
     private data class Tool(val name: String, val description: String, val parameters: JsonObject,
-                            val execute: (JsonObject) -> String, val parallel: Boolean, val media: Boolean, val once: Boolean)
+                            val execute: (JsonObject) -> String, val parallel: Boolean, val media: Boolean, val once: Boolean,
+                            val validate: (JsonObject) -> Unit)
     private val tools = LinkedHashMap<String, Tool>()
     val isEmpty: Boolean get() = tools.isEmpty()
 
     fun add(name: String, description: String, parameters: JsonObject, parallel: Boolean = false,
-            media: Boolean = false, once: Boolean = false, execute: (JsonObject) -> String) {
+            media: Boolean = false, once: Boolean = false, validate: (JsonObject) -> Unit = {}, execute: (JsonObject) -> String) {
         require(name.matches(Regex("[a-zA-Z0-9_-]{1,64}")) && name !in tools) { "工具名称无效或重复" }
-        tools[name] = Tool(name, description, parameters, execute, parallel, media, once)
+        tools[name] = Tool(name, description, parameters, execute, parallel, media, once, validate)
     }
 
     fun isParallel(name: String): Boolean = tools[name]?.parallel == true
@@ -34,10 +35,16 @@ internal class AiToolRegistry {
         }
     }
 
-    fun run(name: String, arguments: String): String = try {
+    fun run(name: String, arguments: String, beforeExecute: () -> Unit = {}): String = try {
+        val tool = tools[name] ?: error("工具未启用或已不存在")
         XLog.trace("X/AI", "工具调用 name=$name args=${AiToolLog.arguments(arguments)}")
-        val tool = tools[name] ?: error("工具未启用或已不存在：$name")
         val args = Json.parseToJsonElement(arguments.ifBlank { "{}" }) as? JsonObject ?: error("工具参数需要 JSON 对象")
+        tool.validate(args)
+        if (tool.media) for (key in tool.parameters["required"]?.jsonArray.orEmpty()) {
+            val value = args[key.jsonPrimitive.content] as? JsonPrimitive
+            require(value?.isString == true && value.content.isNotBlank()) { "请补充必填的媒体参数" }
+        }
+        beforeExecute()
         val result = tool.execute(args)
         XLog.trace("X/AI", "工具完成 name=$name resultChars=${result.length}")
         result
@@ -45,7 +52,7 @@ internal class AiToolRegistry {
     catch (error: Exception) {
         val message = error.message.orEmpty().replace(Regex("https?://\\S+"), "[接口地址]").take(300)
                 .ifBlank { "工具执行失败，请核对参数或服务状态" }
-        XLog.trace("X/AI", "工具失败 name=$name error=${AiToolLog.redact(message).take(160)}")
+        XLog.trace("X/AI", "工具失败 error=${XLog.errorType(error)}")
         errorResult(message)
     }
 
@@ -67,8 +74,12 @@ internal class AiToolRegistry {
         fun apiName(profile: ApiProfile): String = API_TOOL_PREFIX + java.security.MessageDigest.getInstance("SHA-256")
                 .digest(profile.id.toByteArray()).take(12).joinToString("") { "%02x".format(it) }
 
+        private fun inputFields(profile: ApiProfile) = profile.parameters.filter {
+            it.source == ApiSource.INPUT && !it.secret
+        }
+
         fun apiSchema(profile: ApiProfile): JsonObject {
-            val fields = profile.parameters.filter { it.source == ApiSource.INPUT && !it.secret }
+            val fields = inputFields(profile)
             val properties = fields.mapIndexed { index, field -> "p$index" to buildJsonObject {
                 put("description", apiFieldDescription(field))
                 when (field.type) {
@@ -78,7 +89,7 @@ internal class AiToolRegistry {
                     ApiType.BOOLEAN -> put("type", "boolean")
                     ApiType.JSON -> put("type", buildJsonArray { add("object"); add("array") })
                 }
-                if (field.choices.isNotEmpty()) put("enum", JsonArray(field.choices.map { field.parsed(it.value) }))
+                if (field.choices.isNotEmpty()) put("enum", JsonArray(field.choices.map { field.parsed(it.value) }.distinct()))
             } }.toMap()
             val required = fields.withIndex().filter { (_, field) -> field.value.isEmpty() }.map { "p${it.index}" }
             return objectSchema(properties, required)
@@ -97,7 +108,7 @@ internal class AiToolRegistry {
         }.take(400)
 
         fun apiInputs(profile: ApiProfile, args: JsonObject): Map<String, String> {
-            val fields = profile.parameters.filter { it.source == ApiSource.INPUT && !it.secret }
+            val fields = inputFields(profile)
             require(args.keys.all { key -> fields.indices.any { key == "p$it" } }) { "工具参数不存在" }
             val result = LinkedHashMap<String, String>()
             fields.forEachIndexed { index, field ->
@@ -108,51 +119,38 @@ internal class AiToolRegistry {
                 }
                 val raw = if (value is JsonPrimitive && value.isString) value.content else value.toString()
                 if (field.value.isEmpty()) require(raw.isNotBlank()) { "缺少必填参数：${field.name}" }
-                field.parsed(raw)
-                result[field.id] = raw
+                result[field.id] = selectedValue(field, raw)
             }
             return result
+        }
+
+        private fun selectedValue(field: ApiParameter, raw: String): String {
+            if (field.choices.isEmpty() || field.type == ApiType.TEXT) {
+                field.parsed(raw)
+                return raw
+            }
+            val parser = field.copy(choices = emptyList())
+            val value = parser.parsed(raw)
+            return requireNotNull(field.choices.firstOrNull { parser.parsed(it.value) == value }) {
+                "请选择有效的${field.name}"
+            }.value
         }
     }
 }
 
-/** 工具参数与错误摘要：隐藏敏感字段，截断长文本，避免日志记录密钥或完整隐私内容。 */
+/** 仅记录工具参数类型、长度与数量。 */
 internal object AiToolLog {
-    private val sensitiveKey = Regex("(?i)(key|token|secret|password|passwd|auth|sign|cookie|credential)")
-    private val bearer = Regex("(?i)bearer\\s+\\S+")
-    private val secretKeyPattern = Regex("(?i)(api[_ -]?key|access[_ -]?token|token|secret|key)(\\s*[:=]\\s*)[^\\s,;]+")
-    private val skPattern = Regex("(?i)sk-[a-z0-9_-]{8,}")
     private val urlPattern = Regex("https?://\\S+")
-    private val controlPattern = Regex("[\\r\\n\\t\\u0000-\\u001f]+")
 
     fun arguments(raw: String): String {
-        val text = raw.trim()
-        if (text.isEmpty()) return "{}"
-        val obj = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull()
-        if (obj == null) return "非对象(${redact(text).take(48)})"
-        val summary = obj.entries.joinToString(", ") { (key, value) ->
-            val name = clean(key).take(24).ifEmpty { "?" }
-            val shown = if (sensitiveKey.containsMatchIn(key)) "[已隐藏]" else summarize(value, 24)
-            "$name=$shown"
-        }
-        return if (summary.length <= 200) summary else summary.take(199) + "…"
+        val obj = runCatching { Json.parseToJsonElement(raw) as? JsonObject }.getOrNull()
+                ?: return "非对象(${raw.length}字)"
+        return obj.values.joinToString(", ", limit = 8) { value ->
+            when (value) {
+                is JsonPrimitive -> if (urlPattern.containsMatchIn(value.content)) "[接口地址]" else "内容(${value.content.length}字)"
+                is JsonObject -> "对象(${value.size}项)"
+                is JsonArray -> "数组(${value.size}项)"
+            }
+        }.take(200)
     }
-
-    private fun summarize(value: JsonElement, limit: Int): String {
-        val raw = when (value) {
-            is JsonPrimitive -> if (value.isString) value.content else value.toString()
-            is JsonObject -> "对象(${value.size}项)"
-            is JsonArray -> "数组(${value.size}项)"
-        }
-        val safe = clean(redact(raw))
-        return if (safe.length <= limit) "\"$safe\"" else "\"${safe.take(limit)}…\"(${raw.length}字)"
-    }
-
-    fun redact(value: String): String = value
-            .replace(bearer, "Bearer [已隐藏]")
-            .replace(secretKeyPattern) { match -> "${match.groupValues[1]}${match.groupValues[2]}[已隐藏]" }
-            .replace(skPattern, "[已隐藏]")
-            .replace(urlPattern, "[接口地址]")
-
-    private fun clean(value: String): String = controlPattern.replace(value.replace("\"", "'"), " ")
 }

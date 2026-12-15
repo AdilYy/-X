@@ -96,7 +96,7 @@ internal fun ApiConfigScreen(scrollBehavior: ScrollBehavior, topInset: Dp, conte
         }
         if (error.isNotBlank()) group(key = "api_error") { XTextRow("接口读取失败", error) }
         group(key = "api_help") {
-            XHelpContent("接口按请求地址与参数向第三方服务请求内容，响应为文件时直接保存，为 JSON 或文本时自动取出其中的地址或 Base64 并下载。\n\n参数名包含 key、token 等词时按密钥加密保存，导出模板时自动清空。\n\n示例地址：http://example.com/api?text=YOUR_VALUE&voice=YOUR_VALUE&apikey=YOUR_VALUE", summary = "地址与参数按服务文档填写")
+            XHelpContent("接口按请求地址与参数向第三方服务请求内容，响应为文件时直接保存，为 JSON 或文本时自动取出其中的地址或 Base64 并下载。\n\n参数名包含 key、token 等词时按密钥加密保存，导出模板时自动清空。\n\n示例地址：https://example.com/api?text=YOUR_VALUE&voice=YOUR_VALUE&apikey=YOUR_VALUE", summary = "地址与参数按服务文档填写")
         }
     }
     dialogs.Render()
@@ -145,9 +145,9 @@ internal fun ApiServiceScreen(profileId: String?, scrollBehavior: ScrollBehavior
         group(title = "基本信息") {
             XTextFieldRow("名称", value = profile.name, placeholder = "如 语音合成", icon = XIcons.Edit, enabled = !busy,
                     onValueChange = { profile = profile.copy(name = it) })
-            XTextFieldRow("请求地址", value = profile.address, placeholder = "http://example.com/api", icon = XIcons.Link,
+            XTextFieldRow("请求地址", value = profile.address, placeholder = "https://example.com/api", icon = XIcons.Link,
                     keyboardType = KeyboardType.Uri, enabled = !busy, onValueChange = { profile = profile.copy(address = it.trim()) })
-            XDropdownRow("请求方式", icon = XIcons.Forward, items = ApiMethod.entries.map { it.title }, selectedIndex = profile.method.ordinal, enabled = !busy) {
+            XDropdownRow("请求方式", icon = XIcons.Tune, items = ApiMethod.entries.map { it.title }, selectedIndex = profile.method.ordinal, enabled = !busy) {
                 profile = profile.copy(method = ApiMethod.entries[it])
             }
             XSwitchRow("允许 AI 调用", "自动回复中作为工具，固定值与密钥不交给模型", icon = XIcons.Ai,
@@ -248,7 +248,7 @@ private fun ApiParameterDialog(show: Boolean, initial: ApiParameter, isNew: Bool
                     value = value.copy(source = sources[it])
                 }
                 val locations = ApiLocation.entries.filter { it != ApiLocation.BODY || method != ApiMethod.GET }
-                XDropdownRow("提交位置", icon = XIcons.Forward, items = locations.map { it.title }, selectedIndex = locations.indexOf(value.location).coerceAtLeast(0)) {
+                XDropdownRow("提交位置", icon = XIcons.ListView, items = locations.map { it.title }, selectedIndex = locations.indexOf(value.location).coerceAtLeast(0)) {
                     value = value.copy(location = locations[it])
                 }
                 if (jsonBody) XDropdownRow("数据类型", icon = XIcons.Document, items = ApiType.entries.map { it.title }, selectedIndex = value.type.ordinal) {

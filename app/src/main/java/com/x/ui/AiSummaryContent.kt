@@ -98,8 +98,8 @@ private fun AiStatMetric(title: String, value: String, modifier: Modifier = Modi
 }
 
 @Composable
-private fun AiStatBarRow(title: String, value: String, fraction: Float, leading: String? = null,
-                         modifier: Modifier = Modifier) {
+private fun AiStatBarRow(title: String, value: String, fraction: Float, modifier: Modifier = Modifier,
+                         leading: String? = null) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (leading != null) Text(leading, style = MiuixTheme.textStyles.footnote1,

@@ -167,12 +167,13 @@ class FeatureManager(
     }
 
     /** 按当前锚点补装此前降级的功能。 */
-    fun reinstall(context: FeatureContext): Int {
+    fun reinstall(context: FeatureContext, eligible: Set<String>? = null): Int {
         var count = 0
         val lockedOnly = !context.config.getBoolean(XConfig.KEY_ENABLED, XConfig.DEFAULT_ENABLED)
         for (feature in features) {
             val spec = feature.spec
             if (spec.hostId != hostId) continue
+            if (eligible != null && spec.id !in eligible) continue
             if (lockedOnly && !spec.locked) continue
             if (installed.contains(spec.id)) continue
             if (spec.processes.none { it in processKinds }) continue
@@ -194,6 +195,8 @@ class FeatureManager(
 
     /** 已安装功能数。 */
     fun installedCount(): Int = installed.size
+
+    internal fun installedIds(): Set<String> = installed.toSet()
 
     private fun installFeature(feature: Feature, context: FeatureContext): FeatureInstallResult {
         val id = feature.spec.id

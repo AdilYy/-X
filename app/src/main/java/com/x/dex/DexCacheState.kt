@@ -32,64 +32,63 @@ internal class DexCachePool(private val storage: DexBucketStorage) {
         storage.read("$DATA$id:$generation:$READY") != null
     }
 
-    /**
-     * 只读打开已存在的缓存桶。
-     *
-     * 降级进程不该改动桶索引：新建桶会在分区满时淘汰最久未访问的桶，
-     * 可能正好淘汰主进程正在写的那个。
-     */
-    fun openExisting(scope: String): Bucket? = safely(null) {
-        val id = scopeId(scope)
-        val generation = storage.read(META + id)?.substringBefore(':') ?: return@safely null
-        Bucket(id, generation)
-    }
+    fun openExisting(scope: String): Bucket? = prepare(scope, force = false, readOnly = true)
 
-    fun open(scope: String, force: Boolean): Bucket? = safely(null) {
+    fun open(scope: String, force: Boolean): Bucket? = prepare(scope, force, readOnly = false)
+
+    private fun prepare(scope: String, force: Boolean, readOnly: Boolean): Bucket? = safely(null) {
         val id = scopeId(scope)
         storage.transaction {
-            val index = storage.stringsWithPrefix(META)
-            val current = index[META + id]
-            if (force && current == null && index.size >= MAX_BUCKETS) return@transaction null
-            val generation = if (force || current == null) UUID.randomUUID().toString()
-            else current.substringBefore(':')
-            if (force && current != null) storage.deletePrefix("$DATA$id:")
-            val sequence = (index.values.maxOfOrNull(::sequence) ?: 0L) + 1L
-            storage.write(META + id, "$generation:$sequence")
-            if (current == null && index.size >= MAX_BUCKETS) {
-                val victim = index.entries.minBy { sequence(it.value) }.key.removePrefix(META)
-                storage.write(META + victim, null)
-                storage.deletePrefix("$DATA$victim:")
-            }
-            Bucket(id, generation)
+            val meta = storage.read(META + id)
+            if (readOnly && meta == null) return@transaction null
+            val prefix = "$DATA$id:${meta?.substringBefore(':')}:"
+            val values = if (force || meta == null) emptyMap()
+                else storage.stringsWithPrefix(prefix).mapKeys { it.key.removePrefix(prefix) }
+            Bucket(id, meta, values, readOnly, force)
         }
     }
 
-    inner class Bucket internal constructor(private val id: String, private val generation: String) : DexCacheStore {
-        private val prefix = "$DATA$id:$generation:"
+    /** 单次解析快照，仅完整且通过验证的结果可以发布。 */
+    inner class Bucket internal constructor(
+            private val id: String, private val original: String?, initial: Map<String, String>,
+            private val readOnly: Boolean, private val force: Boolean
+    ) : DexCacheStore {
+        private val values = initial.toMutableMap()
+        private var published = false
+        private var changed = force || original == null
 
-        override fun read(key: String): String? = safely(null) { storage.read(prefix + key) }
-
-        override fun write(key: String, value: String?) {
-            safely(Unit) { writeAll(mapOf(key to value)) }
+        @Synchronized override fun read(key: String): String? = values[key]
+        @Synchronized override fun snapshot(): Map<String, String> = values.toMap()
+        @Synchronized override fun write(key: String, value: String?) {
+            if (readOnly || published || values[key] == value) return
+            if (value == null) values.remove(key) else values[key] = value
+            changed = true
         }
 
-        override fun snapshot(): Map<String, String> = safely(emptyMap()) {
-            storage.transaction {
-                if (storage.read(META + id)?.substringBefore(':') != generation) emptyMap()
-                else storage.stringsWithPrefix(prefix).mapKeys { it.key.removePrefix(prefix) }
+        @Synchronized fun markReady(): Boolean {
+            if (readOnly) return false
+            if (published) return true
+            return safely(false) {
+                storage.transaction {
+                    val index = storage.stringsWithPrefix(META)
+                    if (index[META + id] != original) return@transaction false
+                    if (original == null && index.size >= MAX_BUCKETS) {
+                        val victim = index.minBy { sequence(it.value) }.key.removePrefix(META)
+                        storage.write(META + victim, null)
+                        storage.deletePrefix("$DATA$victim:")
+                    }
+                    val generation = if (changed) UUID.randomUUID().toString() else original!!.substringBefore(':')
+                    if (changed || READY !in values) {
+                        storage.deletePrefix("$DATA$id:")
+                        val prefix = "$DATA$id:$generation:"
+                        for ((key, value) in values) storage.write(prefix + key, value)
+                        storage.write(prefix + READY, "1")
+                    }
+                    val order = (index.values.maxOfOrNull(::sequence) ?: 0L) + 1
+                    storage.write(META + id, "$generation:$order")
+                    true
+                }.also { published = it }
             }
-        }
-
-        override fun writeAll(values: Map<String, String?>) {
-            if (values.isEmpty()) return
-            storage.transaction {
-                if (storage.read(META + id)?.substringBefore(':') != generation) return@transaction
-                for ((key, value) in values) storage.write(prefix + key, value)
-            }
-        }
-
-        fun markReady() {
-            if (read(READY) == null) write(READY, "1")
         }
     }
 

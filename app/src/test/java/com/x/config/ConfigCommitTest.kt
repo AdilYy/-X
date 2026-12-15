@@ -1,9 +1,39 @@
 package com.x.config
 
+import com.x.diagnostics.MemoryPreferences
 import org.junit.Assert.*
 import org.junit.Test
 
 class ConfigCommitTest {
+    private val prefs = MemoryPreferences().apply { edit().putBoolean("before", true).apply() }
+    private val incoming = mapOf("before" to false, "new" to "text")
+
+    @Test fun invalidSectionsLeaveSettingsUntouched() {
+        assertThrows(IllegalStateException::class.java) {
+            XConfigTransfer.applySettings(prefs, incoming) { error("invalid section") }
+        }
+        assertEquals(1, prefs.applyCount)
+        assertEquals(mapOf("before" to true), prefs.all)
+    }
+
+    @Test fun failedDatabaseCommitRestoresOverwrittenAndAbsentKeys() {
+        assertThrows(IllegalStateException::class.java) {
+            XConfigTransfer.applySettings(prefs, incoming) { save ->
+                save()
+                assertEquals(incoming, prefs.all)
+                prefs.edit().putString("unrelated", "preserved").apply()
+                error("transaction failed")
+            }
+        }
+        assertEquals(mapOf("before" to true, "unrelated" to "preserved"), prefs.all)
+    }
+
+    @Test fun successAppliesAllValuesOnce() {
+        assertEquals(2, XConfigTransfer.applySettings(prefs, incoming) { it() })
+        assertEquals(incoming, prefs.all)
+        assertEquals(2, prefs.applyCount)
+    }
+
     @Test fun `小程序配置短暂读不到时保留最后成功快照`() {
         var now = 0L
         var current: Map<String, *>? = mapOf(XConfig.KEY_SKIP_MINI_PROGRAM_SPLASH_ADS to true)

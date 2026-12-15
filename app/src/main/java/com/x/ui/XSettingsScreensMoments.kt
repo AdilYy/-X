@@ -8,7 +8,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Dp
 import com.x.config.XSettings
 import com.x.feature.wechat.WeChatFeatures
-import com.x.ui.components.XBottomBar
 import com.x.ui.components.XPage
 import com.x.ui.components.XSwitchRow
 import com.x.ui.components.XTemplateVariable
@@ -43,38 +42,27 @@ internal fun MomentsBottomDetailScreen(
     var timeFormat by rememberSaveable { mutableStateOf(moments.timeFormat) }
     var deletedMark by rememberSaveable { mutableStateOf(moments.deletedMark) }
 
-    XPage(
-            scrollBehavior,
-            topInset = topInset,
-            contentBottomPadding = contentBottomPadding,
-            bottomBar = {
-                XBottomBar(
-                        primaryText = "保存设置",
-                        onPrimary = {
-                            if (enabled != moments.bottomDetailEnabled) {
-                                onToggleFeature(WeChatFeatures.MOMENTS_BOTTOM_DETAIL.id, enabled)
-                            }
-                            if (hideGroupIcon != moments.hideGroupIcon) {
-                                onUpdateFlag(XSettings.KEY_MOMENTS_DETAIL_HIDE_GROUP, hideGroupIcon)
-                            }
-                            if (textFormat != moments.textFormat) {
-                                onUpdateText(XSettings.KEY_MOMENTS_DETAIL_TEXT_FORMAT, textFormat)
-                            }
-                            if (timeFormat != moments.timeFormat) {
-                                onUpdateText(XSettings.KEY_MOMENTS_DETAIL_TIME_FORMAT, timeFormat)
-                            }
-                            if (deletedMark != moments.deletedMark) {
-                                onUpdateText(
-                                        XSettings.KEY_MOMENTS_DETAIL_DELETED_MARK,
-                                        deletedMark
-                                )
-                            }
+    FeatureSettingsPage(scrollBehavior, topInset, contentBottomPadding, onBack, save = {
+        if (enabled != moments.bottomDetailEnabled) {
+            onToggleFeature(WeChatFeatures.MOMENTS_BOTTOM_DETAIL.id, enabled)
+        }
+        if (hideGroupIcon != moments.hideGroupIcon) {
+            onUpdateFlag(XSettings.KEY_MOMENTS_DETAIL_HIDE_GROUP, hideGroupIcon)
+        }
+        if (textFormat != moments.textFormat) {
+            onUpdateText(XSettings.KEY_MOMENTS_DETAIL_TEXT_FORMAT, textFormat)
+        }
+        if (timeFormat != moments.timeFormat) {
+            onUpdateText(XSettings.KEY_MOMENTS_DETAIL_TIME_FORMAT, timeFormat)
+        }
+        if (deletedMark != moments.deletedMark) {
+            onUpdateText(
+                    XSettings.KEY_MOMENTS_DETAIL_DELETED_MARK,
+                    deletedMark
+            )
+        }
 
-                            onBack()
-                        }
-                )
-            }
-    ) {
+    }) {
         unavailableNotice(feature, "当前宿主版本里没有找到朋友圈时间的显示位置。")
         group(title = "开关") {
             XSwitchRow(

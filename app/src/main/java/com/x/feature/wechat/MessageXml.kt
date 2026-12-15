@@ -422,27 +422,7 @@ object MessageXml {
     }
 
     /** 标签内文本并反转义。 */
-    fun xmlTag(source: String?, tag: String): String {
-        if (source == null || source.isEmpty()) {
-            return ""
-        }
-        val matcher = tagPattern(tag).matcher(source)
-        if (!matcher.find()) {
-            return ""
-        }
-        val value = matcher.group(1)
-        if (value == null) {
-            return ""
-        }
-        var stripped = value
-        if (stripped.startsWith("<![CDATA[")) {
-            stripped = stripped.substring(9)
-        }
-        if (stripped.endsWith("]]>")) {
-            stripped = stripped.substring(0, stripped.length - 3)
-        }
-        return unescapeXml(stripped)
-    }
+    fun xmlTag(source: String?, tag: String): String = unescapeXml(xmlRawTag(source, tag))
 
     /** 标签属性的值，取不到返回空串。 */
     fun xmlAttr(source: String?, name: String): String {

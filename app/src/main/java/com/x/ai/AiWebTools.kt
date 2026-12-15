@@ -1,6 +1,5 @@
 package com.x.ai
 
-import com.x.core.XLog
 import kotlinx.serialization.json.*
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -21,52 +20,25 @@ internal object AiWebTools {
     private const val MAX_PAGE_CHARS = 12_000
     private const val UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
-    val schema: JsonArray = buildJsonArray {
-        add(tool("search_web", "搜索公开互联网，返回网页标题、来源链接和摘要；需要准确细节时再读取原文。",
-                mapOf("query" to "完整的搜索词，可包含时间和限定条件")))
-        add(tool("read_url", "读取指定网页或数据接口的正文，返回纯文本。",
-                mapOf("url" to "完整的 http 或 https 链接")))
-    }
-
-    /** 同一批工具在 Responses 接口里的声明形式。 */
-    val responsesSchema: JsonArray = buildJsonArray {
-        schema.forEach { item ->
-            val function = (item as? JsonObject)?.get("function") as? JsonObject ?: return@forEach
-            add(buildJsonObject {
-                put("type", "function")
-                put("name", (function["name"] as? JsonPrimitive)?.contentOrNull.orEmpty())
-                put("description", (function["description"] as? JsonPrimitive)?.contentOrNull.orEmpty())
-                put("parameters", function["parameters"] ?: buildJsonObject { put("type", "object") })
-            })
-        }
-    }
-
-    /** 执行一次工具调用，返回可直接回填给模型的文本。 */
-    fun run(name: String, arguments: String, call: AiCall): String {
-        call.check()
-        val args = runCatching { Json.parseToJsonElement(arguments.ifBlank { "{}" }) as? JsonObject }.getOrNull()
-                ?: JsonObject(emptyMap())
-        fun arg(key: String): String = (args[key] as? JsonPrimitive)?.contentOrNull.orEmpty().trim()
-        val result = when (name) {
-            "search_web" -> search(arg("query"), call)
-            "read_url" -> readUrl(arg("url"), call)
-            else -> "没有名为 $name 的工具"
-        }
-        XLog.trace("X/AI", "工具完成 name=$name chars=${result.length}")
-        return result.ifBlank { "工具没有返回内容" }
-    }
-
     fun register(registry: AiToolRegistry, call: AiCall, verify: () -> Unit = {}) {
-        schema.forEach { item ->
-            val function = item.jsonObject.getValue("function").jsonObject
-            val name = function.getValue("name").jsonPrimitive.content
-            registry.add(name, function.getValue("description").jsonPrimitive.content,
-                    function.getValue("parameters").jsonObject, parallel = true) { args -> verify(); run(name, args.toString(), call) }
+        fun add(name: String, description: String, key: String, hint: String, execute: (String) -> String) {
+            val schema = AiToolRegistry.objectSchema(mapOf(key to AiToolRegistry.string(hint)))
+            registry.add(name, description, schema, parallel = true, validate = { args ->
+                val value = args[key] as? JsonPrimitive
+                require(value?.isString == true && value.content.isNotBlank()) { "请填写$hint" }
+            }) { args ->
+                call.check()
+                verify()
+                execute(args.getValue(key).jsonPrimitive.content.trim())
+            }
         }
+        add("search_web", "搜索公开互联网，返回网页标题、来源链接和摘要，需要准确细节时再读取原文。",
+                "query", "完整的搜索词，可包含时间和限定条件") { search(it, call) }
+        add("read_url", "读取指定网页或数据接口的正文，返回纯文本。",
+                "url", "完整的 http 或 https 链接") { readUrl(it, call) }
     }
 
     private fun search(query: String, call: AiCall): String {
-        require(query.isNotBlank()) { "搜索词为空" }
         val response = httpGet("https://www.bing.com/search?format=rss&q=" + java.net.URLEncoder.encode(query, "UTF-8"), call)
         return searchResults(response)
     }
@@ -97,9 +69,22 @@ internal object AiWebTools {
     private fun readUrl(raw: String, call: AiCall): String {
         val url = raw.trim().let { if (it.startsWith("http://") || it.startsWith("https://")) it else "https://$it" }
         require(isPublicUrl(url)) { "只能读取公网网页" }
-        val text = htmlToText(httpGet(url, call))
+        return pageText(URL(url).host, httpGet(url, call))
+    }
+
+    internal fun pageText(source: String, html: String): String {
+        val article = Regex("(?is)<(?:article|main)\\b[^>]*>(.*?)</(?:article|main)>")
+                .find(html)?.groupValues?.get(1)
+        val body = article?.let(::htmlToText)?.takeIf { it.isNotBlank() }
+        val text = body ?: htmlToText(html)
         require(text.isNotBlank()) { "页面没有可读正文" }
-        return "网页正文：\n" + clip(text, MAX_PAGE_CHARS)
+        val title = Regex("(?is)<title[^>]*>(.*?)</title>").find(html)?.groupValues?.get(1).orEmpty()
+        val blocked = Regex("(?i)^(请先登录|需要登录|登录后查看|安全验证|访问受限|环境异常|请完成验证|sign in|log in|access denied|just a moment)(?:[\\s，。！·…|_-]|$)")
+        require(!blocked.containsMatchIn(title.trim()) && !blocked.containsMatchIn(text)) {
+            "网页要求登录或验证，未获取正文，请勿依据提示页总结"
+        }
+        val status = if (text.length > MAX_PAGE_CHARS) "已截断" else "未截断"
+        return "来源 $source，正文 ${text.length} 字，$status\n" + clip(text, MAX_PAGE_CHARS)
     }
 
     private fun clip(value: String, limit: Int): String {
@@ -178,23 +163,6 @@ internal object AiWebTools {
         uri.rawUserInfo == null && host.isNotBlank() && host != "localhost" && host != "::1" && !host.endsWith(".local") &&
                 !PRIVATE_HOST.containsMatchIn(host)
     }.getOrDefault(false)
-
-    private fun tool(name: String, description: String, properties: Map<String, String>): JsonObject = buildJsonObject {
-        put("type", "function")
-        put("function", buildJsonObject {
-            put("name", name)
-            put("description", description)
-            put("parameters", buildJsonObject {
-                put("type", "object")
-                put("properties", buildJsonObject {
-                    properties.forEach { (key, value) ->
-                        put(key, buildJsonObject { put("type", "string"); put("description", value) })
-                    }
-                })
-                put("required", buildJsonArray { properties.keys.forEach { add(JsonPrimitive(it)) } })
-            })
-        })
-    }
 
     private val PRIVATE_HOST = Regex("^(127\\.|10\\.|192\\.168\\.|169\\.254\\.|172\\.(1[6-9]|2\\d|3[01])\\.|0\\.)")
 }

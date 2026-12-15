@@ -49,7 +49,7 @@ class ProcHealthMergeTest {
     }
 
     @Test
-    fun `功能被关掉时仍以关闭为准`() {
+    fun `关闭功能后仍展示进程当前异常`() {
         val spec = FeatureRegistry.of("wechat").first { it.toggleable }
         val prefs = FakePrefs()
         prefs.putString(XDiagnostics.KEY_VERSION, "8.0.80(3220)")
@@ -58,7 +58,8 @@ class ProcHealthMergeTest {
 
         val health = DiagnosticsSnapshot.read(prefs, "wechat")!!.features.first { it.id == spec.id }
 
-        assertEquals(HealthState.DISABLED, health.state)
+        assertEquals(HealthState.ERROR, health.state)
+        assertEquals("boom", health.error)
     }
 
     @Test

@@ -104,19 +104,15 @@ data class DiagnosticsSnapshot(
             }
         }
 
-        /**
-         * 合并多进程状态。
-         *
-         * <p>任一进程报错就显示异常，不受「最后写状态的是谁」影响；开关关闭、目标缺失属于
-         * 宿主级结论，仍以共享状态为准。</p>
-         */
+        /** 跨进程汇总当前异常，功能开关单独显示。 */
         private fun mergeState(
                 shared: HealthState,
                 procs: List<XDiagnostics.ProcHealth>
         ): HealthState = when {
-            shared == HealthState.DISABLED || shared == HealthState.TARGET_MISSING -> shared
-            procs.any { it.state == HealthState.ERROR.name } -> HealthState.ERROR
-            procs.any { it.state == HealthState.PARTIAL.name } -> HealthState.PARTIAL
+            shared == HealthState.TARGET_MISSING -> shared
+            shared == HealthState.ERROR || procs.any { it.state == HealthState.ERROR.name } -> HealthState.ERROR
+            procs.any { it.state == HealthState.TARGET_MISSING.name } -> HealthState.TARGET_MISSING
+            shared == HealthState.PARTIAL || procs.any { it.state == HealthState.PARTIAL.name } -> HealthState.PARTIAL
             procs.any { it.state == HealthState.DEFERRED.name } -> HealthState.DEFERRED
             else -> shared
         }

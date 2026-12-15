@@ -28,6 +28,17 @@ private class MemoryStore : DexBucketStorage {
 /** 缓存状态单测。 */
 class DexCacheStateTest {
 
+    @Test fun `晚到的扫描不能覆盖其他进程已发布的结果`() {
+        val pool = DexCachePool(MemoryStore())
+        val late = pool.open("current", true)!!
+        val fresh = pool.open("current", true)!!
+        fresh.write("k", "new")
+        assertTrue(fresh.markReady())
+        late.write("k", "old")
+        assertFalse(late.markReady())
+        assertEquals("new", pool.openExisting("current")!!.read("k"))
+    }
+
     private val now = 1_800_000_000_000L
 
     @Test
@@ -61,16 +72,15 @@ class DexCacheStateTest {
             DexCacheState(bucket).apply("miss", ResolveOutcome.MISS, false, now)
             bucket.markReady()
         }
-        pool.open("a", false)
-        pool.open("d", false)
+        pool.open("a", false)!!.markReady()
+        pool.open("d", false)!!.markReady()
         assertTrue(pool.ready("a"))
         assertTrue(pool.ready("c"))
         assertFalse(pool.ready("b"))
-        assertNull(b.read("key"))
-        assertFalse(DexCacheState(b).hasFailed("miss", now))
+        assertNull(pool.openExisting("b"))
         b.write("key", "late")
         b.markReady()
-        assertNull(b.read("key"))
+        assertNull(pool.openExisting("b"))
         assertFalse(pool.ready("b"))
         assertEquals(3, storage.stringsWithPrefix("bucket-meta:").size)
     }
@@ -89,7 +99,8 @@ class DexCacheStateTest {
         val refresh = DexCachePool(storage).open("current", true)!!
         active.write("key", "stale")
         active.markReady()
-        assertFalse(pool.ready("current"))
+        assertTrue(pool.ready("current"))
+        assertEquals("hit", pool.openExisting("current")!!.read("key"))
         assertNull(refresh.read("key"))
         assertFalse(DexCacheState(refresh).hasFailed("miss", now))
         assertTrue(pool.ready("old"))
@@ -107,8 +118,12 @@ class DexCacheStateTest {
         val pool = DexCachePool(storage)
         for (scope in listOf("a", "b", "c")) pool.open(scope, false)!!.markReady()
         val before = storage.data.toMap()
-        assertNull(pool.open("evicted", true))
+        val staged = pool.open("evicted", true)!!
+        staged.write("key", "new")
         assertEquals(before, storage.data)
+        assertTrue(staged.markReady())
+        assertTrue(pool.ready("evicted"))
+        assertFalse(pool.ready("a"))
     }
 
     @Test
@@ -121,7 +136,7 @@ class DexCacheStateTest {
         assertEquals(before, storage.data)
         val existing = pool.openExisting("a")!!
         existing.write("key", "hit")
-        assertEquals("hit", pool.openExisting("a")!!.read("key"))
+        assertNull(pool.openExisting("a")!!.read("key"))
         assertTrue(pool.ready("a"))
     }
 
@@ -227,6 +242,7 @@ class DexCacheStateTest {
         storage.transactions = 0
         repeat(67) { cache.write("rule$it", "descriptor$it") }
         cache.flush()
+        bucket.markReady()
         assertEquals(1, storage.transactions)
         assertEquals("descriptor66", bucket.read("rule66"))
     }

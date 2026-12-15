@@ -49,7 +49,9 @@ internal fun AiConfigScreen(
 
     fun refresh() {
         operation.run("正在读取 AI 配置", block = {
-            Triple(store.profiles(), store.activeProfile(), store.configuredRoutes())
+            val saved = store.profiles()
+            val activeId = store.activeProfileId()
+            Triple(saved, saved.firstOrNull { it.id == activeId } ?: saved.firstOrNull(), store.routes())
         }) { result ->
             result.onSuccess { (saved, current, configured) ->
                 profiles = saved
@@ -64,25 +66,24 @@ internal fun AiConfigScreen(
     LaunchedEffect(revision) { loaded = false; refresh() }
     DisposableEffect(Unit) { onDispose { operation.cancel() } }
 
+    fun selections() = profiles.map { profile ->
+        if (profile.id == active?.id) profile.copy(models = models, defaultModelId = modelId) else profile
+    }
     fun selectProfile(id: String) {
         if (busy || id == active?.id) return
-        operation.run("正在切换服务", block = {
-            store.selectProfile(id)
-            AiRuntime.cancelAll()
-            store.activeProfile()
-        }) { result ->
-            result.onSuccess { selected ->
-                active = selected
-                models = selected?.models.orEmpty()
-                modelId = selected?.defaultModelId.orEmpty()
-            }.onFailure { XToast.show(context, it.message ?: "服务切换失败") }
-        }
+        val drafts = selections()
+        val selected = drafts.firstOrNull { it.id == id } ?: return
+        profiles = drafts
+        active = selected
+        models = selected.models
+        modelId = selected.defaultModelId
     }
     fun save() {
         val current = active ?: run { XToast.show(context, "请先添加 AI 服务"); return }
+        val drafts = selections()
+        val selectedRoutes = routes
         operation.run("正在保存", block = {
-            store.saveProfile(current.id, current.name, current.settings.request(modelId), models, current.kind, activate = true)
-            store.saveRoutes(routes)
+            store.saveSelections(current.id, drafts, selectedRoutes)
             AiRuntime.cancelAll()
         }) { result ->
             result.onSuccess {
@@ -93,13 +94,12 @@ internal fun AiConfigScreen(
     }
     fun chooseDefault(value: String) {
         modelId = value
-        routes = AiRouteSelection.defaultModelChanged(routes, active?.id.orEmpty(), value)
     }
 
     XPage(scrollBehavior, topInset = topInset, contentBottomPadding = contentBottomPadding,
             bottomBar = { XBottomBar("保存设置", enabled = !busy, onPrimary = ::save) }) {
         group(title = "当前服务") {
-            XArrowRow("选中服务", summary = "切换当前使用的服务", icon = XIcons.Settings,
+            XArrowRow("选中服务", summary = "保存后切换服务，切换时保留各服务的模型选择", icon = XIcons.Settings,
                     value = active?.name ?: "尚未添加",
                     enabled = !busy && profiles.isNotEmpty(), onClick = {
                 dialogs.choose("选中服务",
@@ -119,14 +119,14 @@ internal fun AiConfigScreen(
                     dialogs.selectMany("启用模型", models.map { XChoiceOverlay.Choice(it.id, it.displayName, modelStatus(it)) },
                             available.map { it.id }.toSet(), models.size.coerceAtLeast(1)) { enabled ->
                         models = models.map { it.copy(enabled = it.id in enabled) }
-                        if (modelId !in enabled) modelId = available.firstOrNull { it.id in enabled }?.id.orEmpty()
+                        if (modelId !in enabled) modelId = models.firstOrNull { it.enabled }?.id.orEmpty()
                         routes = routes.filterValues { it.providerId != current.id || it.modelId.isBlank() || it.modelId in enabled }
                     }
                 }
             }
         }
         group(title = "服务列表") {
-            profiles.forEach { profile ->
+            selections().forEach { profile ->
                 XArrowRow(profile.name, icon = XIcons.Settings,
                         summary = "${profile.models.size} 个模型 · 当前模型 ${profile.defaultModelId.ifBlank { "尚未选择" }}",
                         value = if (profile.id == active?.id) "当前使用" else null,
@@ -136,9 +136,7 @@ internal fun AiConfigScreen(
                     enabled = !busy && profiles.size < 10) { onOpenService(null) }
         }
         group(title = "能力路由") {
-            val candidates = profiles.map { candidate ->
-                if (candidate.id == active?.id) candidate.copy(models = models, defaultModelId = modelId) else candidate
-            }
+            val candidates = selections()
             val fallback = models.firstOrNull { it.id == modelId && it.enabled }
             listOf(AiCapability.CHAT, AiCapability.SUMMARY, AiCapability.IMAGE_GENERATION,
                     AiCapability.AUDIO_GENERATION, AiCapability.VIDEO_GENERATION).forEach { capability ->
@@ -161,17 +159,24 @@ internal fun AiConfigScreen(
                 val label = route?.let { selected ->
                     candidates.firstOrNull { it.id == selected.providerId }?.let { provider ->
                         if (selected.modelId.isBlank()) "${provider.name} · 服务默认语音"
-                        else provider.models.firstOrNull { it.id == selected.modelId }?.let { "${provider.name} · ${it.displayName}" }
+                        else provider.models.firstOrNull { it.id == selected.modelId && it.enabled }?.let { "${provider.name} · ${it.displayName}" }
                     }
                 }
-                XArrowRow(title, icon = XIcons.Ai,
+                XArrowRow(title, icon = when (capability) {
+                    AiCapability.CHAT -> XIcons.Messages
+                    AiCapability.SUMMARY -> XIcons.Notes
+                    AiCapability.IMAGE_GENERATION -> XIcons.Image
+                    AiCapability.AUDIO_GENERATION -> XIcons.Audio
+                    AiCapability.VIDEO_GENERATION -> XIcons.Video
+                },
                         summary = when {
+                            route != null && label == null -> "原模型已停用或不存在，点此重新选择或清除"
                             route != null -> "已单独指定，优先于默认模型"
                             media -> "按服务实际支持的模型指定，未配置时不调用"
                             else -> "未单独指定时使用默认模型"
                         },
-                        value = label ?: if (media) "未启用" else fallback?.let { "默认 · ${it.displayName}" } ?: "尚未配置",
-                        enabled = !busy && choices.isNotEmpty()) {
+                        value = label ?: if (route != null) "需重新选择" else if (media) "未启用" else fallback?.let { "默认 · ${it.displayName}" } ?: "尚未配置",
+                        enabled = !busy && (choices.isNotEmpty() || route != null)) {
                     val follow = if (route == null) emptyList() else listOf(
                             XChoiceOverlay.Choice("", if (media) "不启用" else "跟随默认模型", "清除该能力的单独指定"))
                     dialogs.choose(title, choices + follow, route?.let(::routeKey).orEmpty()) { chosen ->

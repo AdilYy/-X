@@ -8,7 +8,7 @@ object AiToolsProbe {
             val registry = AiToolRegistry().apply { AiWebTools.register(this, call) }
             val schema = registry.schema(AiFormat.RESPONSES).toString()
             check(schema.contains("search_web") && schema.contains("read_url"))
-            val result = AiWebTools.run("search_web", "{\"query\":\"OpenAI Responses API\"}", call)
+            val result = registry.run("search_web", "{\"query\":\"OpenAI Responses API\"}")
             check(result.contains("https://") && result.length > 50)
             println("{\"ok\":true,\"searchChars\":${result.length},\"chatSent\":false,\"thirdPartyModelCalled\":false}")
             0

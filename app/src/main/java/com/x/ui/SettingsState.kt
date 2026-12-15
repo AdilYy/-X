@@ -14,6 +14,7 @@ import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 import com.x.BuildConfig
 import com.x.ai.AiStore
 import com.x.api.ApiStore
@@ -164,22 +165,26 @@ internal class SettingsState(
         val spec = FeatureRegistry.find(id) ?: return
         if (!spec.toggleable || spec.locked) return
         if (preferences.getBoolean(spec.configKey, spec.defaultEnabled) == enabled) return
-        preferences.edit().putBoolean(spec.configKey, enabled).apply()
+        preferences.edit { putBoolean(spec.configKey, enabled) }
         featureStates = featureStates + (id to enabled)
-        diagnosticsWorker.execute { XDiagnostics.setEnabled(diagnosticsPreferences, id, enabled) }
+        notifyToggle(id, enabled)
         refreshDiagnostics()
         refreshChat()
         refreshMoments()
-        FeatureRuntime.onFeatureToggled(id, enabled)
         if (SettingsRestartPolicy.requiresRestart(spec.configKey)) {
             PendingRestartState.updateSettings(preferences.all)
         }
     }
 
+    private fun notifyToggle(id: String, enabled: Boolean) {
+        diagnosticsWorker.execute { XDiagnostics.setEnabled(diagnosticsPreferences, id, enabled) }
+        FeatureRuntime.onFeatureToggled(id, enabled)
+    }
+
     /** 写入字符串配置。 */
     fun updateText(key: String, value: String) {
         if (preferences.getString(key, null) == value) return
-        preferences.edit().putString(key, value).apply()
+        preferences.edit { putString(key, value) }
         chat = applyText(chat, key, value)
         moments = applyMomentsText(moments, key, value)
         tools = applyToolsText(tools, key, value)
@@ -188,7 +193,7 @@ internal class SettingsState(
 
     /** 写入布尔配置。 */
     fun updateFlag(key: String, value: Boolean) {
-        preferences.edit().putBoolean(key, value).apply()
+        preferences.edit { putBoolean(key, value) }
         if (SettingsRestartPolicy.requiresRestart(key)) PendingRestartState.updateSettings(preferences.all)
         if (key == XSettings.KEY_FAKE_LOCATION_APPLET ||
                 key == XSettings.KEY_EXT_LOGIN_SYNC_RECENT ||
@@ -202,45 +207,46 @@ internal class SettingsState(
 
     /** 把配置改动派发给对应功能。 */
     private fun notifyAppearance(key: String) {
-        val featureId = when {
-            key.startsWith(MESSAGE_TIME_KEY_PREFIX) -> messageTimeSpec()?.id
-            key.startsWith(MOMENTS_DETAIL_KEY_PREFIX) -> WeChatFeatures.MOMENTS_BOTTOM_DETAIL.id
-            key.startsWith(XConfig.KEY_ANTI_REVOKE) -> antiRevokeSpec()?.id
-            key.startsWith("fake_voice_duration") -> WeChatFeatures.FAKE_VOICE_DURATION.id
-            key.startsWith("auto_original") -> WeChatFeatures.AUTO_ORIGINAL_IMAGE.id
-            key.startsWith("fake_location") -> WeChatFeatures.FAKE_LOCATION.id
-            key.startsWith("game_emoji") -> WeChatFeatures.GAME_EMOJI.id
-            key.startsWith("fake_balance") -> WeChatFeatures.FAKE_BALANCE.id
-            key.startsWith("ext_login") -> WeChatFeatures.EXT_LOGIN.id
-            key.startsWith("red_packet") -> WeChatFeatures.AUTO_RED_PACKET.id
-            key.startsWith("transfer") -> WeChatFeatures.AUTO_RECEIVE_TRANSFER.id
-            key.startsWith("wechat_step_auto_") || key.startsWith("wechat_step_quiet_") ->
-                    WeChatFeatures.WECHAT_STEP.id
-            else -> null
-        } ?: return
-        FeatureRuntime.onAppearanceChanged(featureId)
+        appearanceFeature(key)?.let(FeatureRuntime::onAppearanceChanged)
+    }
+
+    private fun appearanceFeature(key: String): String? = when {
+        key.startsWith(MESSAGE_TIME_KEY_PREFIX) -> messageTimeSpec()?.id
+        key.startsWith(MOMENTS_DETAIL_KEY_PREFIX) -> WeChatFeatures.MOMENTS_BOTTOM_DETAIL.id
+        key.startsWith(XConfig.KEY_ANTI_REVOKE) -> antiRevokeSpec()?.id
+        key.startsWith("fake_voice_duration") -> WeChatFeatures.FAKE_VOICE_DURATION.id
+        key.startsWith("auto_original") -> WeChatFeatures.AUTO_ORIGINAL_IMAGE.id
+        key.startsWith("fake_location") -> WeChatFeatures.FAKE_LOCATION.id
+        key.startsWith("game_emoji") -> WeChatFeatures.GAME_EMOJI.id
+        key.startsWith("fake_balance") -> WeChatFeatures.FAKE_BALANCE.id
+        key.startsWith("ext_login") -> WeChatFeatures.EXT_LOGIN.id
+        key.startsWith("red_packet") -> WeChatFeatures.AUTO_RED_PACKET.id
+        key.startsWith("transfer") -> WeChatFeatures.AUTO_RECEIVE_TRANSFER.id
+        key.startsWith("wechat_step_auto_") || key.startsWith("wechat_step_quiet_") ->
+                WeChatFeatures.WECHAT_STEP.id
+        else -> null
     }
 
     /** 切换主题。 */
     fun changeTheme(mode: ThemeMode) {
-        preferences.edit().putString(XSettings.KEY_THEME, mode.storageValue).apply()
+        preferences.edit { putString(XSettings.KEY_THEME, mode.storageValue) }
         themeMode = mode
     }
 
     /** 切换导航设置。 */
     fun changeNavPrefs(next: XNavPrefs) {
-        preferences.edit()
-                .putBoolean(XSettings.KEY_UI_FLOATING_NAV, next.floatingBar)
-                .putBoolean(XSettings.KEY_UI_SWIPE_BACK, next.swipeBack)
-                .putBoolean(XSettings.KEY_UI_NAV_BLUR, next.blur)
-                .apply()
+        preferences.edit {
+            putBoolean(XSettings.KEY_UI_FLOATING_NAV, next.floatingBar)
+            putBoolean(XSettings.KEY_UI_SWIPE_BACK, next.swipeBack)
+            putBoolean(XSettings.KEY_UI_NAV_BLUR, next.blur)
+        }
         navPrefs = next
     }
 
     /** 切换日志等级。 */
     fun changeLogLevel(level: XLog.Level) {
         XLog.i("X-Menu", "日志等级：${logLevel.label} 改为 ${level.label}")
-        preferences.edit().putString(XSettings.KEY_LOG_LEVEL, level.id).apply()
+        preferences.edit { putString(XSettings.KEY_LOG_LEVEL, level.id) }
         XLog.setLevel(level)
         XLog.setVerbose(level.minPriority <= Log.DEBUG)
         logLevel = level
@@ -546,7 +552,7 @@ internal class SettingsState(
         if (!HostResultBridge.prepare(activity, FAKE_LOCATION_PICK_REQUEST) { picked ->
                     handlePickedLocation(picked)
                 }) {
-            toast("Hook尚未就绪，无法打开宿主地图")
+            toast("宿主尚未准备好，请稍后再打开地图")
             return
         }
         try {
@@ -593,20 +599,17 @@ internal class SettingsState(
                 spec.id == WeChatFeatures.WECHAT_STEP.id -> FeatureKind.WECHAT_STEP
                 else -> FeatureKind.GENERIC
             }
+            val enabled = spec.locked || (featureStates[spec.id] ?: spec.defaultEnabled)
             FeatureUi(
                     id = spec.id,
                     title = spec.label,
                     summary = spec.summary,
-                    enabled = when {
-                        spec.locked -> true
-                        else -> featureStates[spec.id] ?: spec.defaultEnabled
-                    },
+                    enabled = enabled,
                     switchEnabled = switchable,
                     badge = when {
-                        health != null -> health.state.label()
-                        blocked.isNotEmpty() -> "待适配"
                         !switchable && !spec.locked -> "待适配"
-                        else -> "已启用"
+                        enabled -> "等待检查"
+                        else -> HealthState.DISABLED.label()
                     },
                     healthState = health?.state,
                     requiredTargets = (spec.requiredTargets + spec.optionalTargets).distinct(),
@@ -683,7 +686,7 @@ internal class SettingsState(
         if (!HostResultBridge.prepare(activity, CONFIG_EXPORT_REQUEST) { result ->
                     result?.data?.let { exportTo(it) }
                 }) {
-            toast("Hook尚未就绪，无法导出")
+            toast("宿主尚未准备好，请稍后再导出")
             return
         }
         try {
@@ -722,7 +725,7 @@ internal class SettingsState(
         if (!HostResultBridge.prepare(activity, CONFIG_IMPORT_REQUEST) { result ->
                     result?.data?.let { importFrom(it) }
                 }) {
-            toast("Hook尚未就绪，无法导入")
+            toast("宿主尚未准备好，请稍后再导入")
             return
         }
         try {
@@ -735,10 +738,25 @@ internal class SettingsState(
 
     private fun importFrom(uri: Uri) {
         var before: Map<String, *> = emptyMap<String, Any>()
+        var servicesChanged = false
         runClean("导入配置", onSuccess = { message ->
+            if (servicesChanged) {
+                com.x.ai.AiRuntime.cancelAll()
+                AiUiConfigChanges.changed()
+            }
+            val after = preferences.all
+            val toggles = FeatureRegistry.of(hostId).filter { it.toggleable && !it.locked }
+            val changedKeys = after.keys.filter { before[it] != after[it] }.toMutableSet()
+            for (spec in toggles) {
+                if (!changedKeys.remove(spec.configKey)) continue
+                val enabled = after[spec.configKey] as? Boolean ?: spec.defaultEnabled
+                if (enabled == (before[spec.configKey] ?: spec.defaultEnabled)) continue
+                notifyToggle(spec.id, enabled)
+            }
+            changedKeys.mapNotNull(::appearanceFeature).distinct().forEach(FeatureRuntime::onAppearanceChanged)
             refresh()
-            PendingRestartState.updateSettings(preferences.all)
-            if (SettingsRestartPolicy.changed(before, preferences.all) &&
+            PendingRestartState.updateSettings(after)
+            if (SettingsRestartPolicy.changed(before, after) &&
                     pendingRestart.reasons.keys.any(SettingsRestartPolicy::requiresRestart)) {
                 notice = SettingsNotice(message, pendingRestart.summary, true)
             } else {
@@ -748,10 +766,17 @@ internal class SettingsState(
             before = preferences.all
             var aiCount = 0
             var apiCount = 0
-            val count = XConfigTransfer.importFrom(activity.contentResolver, preferences, uri, hostId) { ai, api ->
-                if (!data.qq) {
-                    ai?.let { aiCount = AiStore(activity).importConfig(it) }
-                    api?.let { apiCount = ApiStore(activity).importConfig(it) }
+            val count = XConfigTransfer.importFrom(activity.contentResolver, preferences, uri, hostId) { ai, api, save ->
+                if (ai == null && api == null) save() else {
+                    servicesChanged = true
+                    val database = XDataStore.databasePreferences(activity, XConfig.AI_DATA_NAMESPACE)
+                    val editor = database.edit()
+                    ai?.let { aiCount = AiStore(activity).stageImport(it, editor) }
+                    api?.let { apiCount = ApiStore(activity).stageImport(it, editor) }
+                    database.transaction {
+                        check(editor.commit()) { "接口配置导入失败" }
+                        save()
+                    }
                 }
             }
             if (count == 0 && aiCount == 0 && apiCount == 0) "未导入任何配置"
@@ -759,6 +784,7 @@ internal class SettingsState(
                 append("已导入${count}项模块设置")
                 if (aiCount > 0) append("、${aiCount}个 AI 接口")
                 if (apiCount > 0) append("、${apiCount}个通用接口")
+                if (aiCount > 0) append("。请重新选择模型并配置能力路由")
             }
         }
     }
@@ -769,11 +795,11 @@ internal class SettingsState(
             toast("没有读到所选位置的坐标")
             return
         }
-        preferences.edit()
-                .putString(XSettings.KEY_FAKE_LOCATION_LAT, formatCoordinate(picked.first))
-                .putString(XSettings.KEY_FAKE_LOCATION_LNG, formatCoordinate(picked.second))
-                .putString(XSettings.KEY_FAKE_LOCATION_NAME, picked.third)
-                .apply()
+        preferences.edit {
+            putString(XSettings.KEY_FAKE_LOCATION_LAT, formatCoordinate(picked.first))
+            putString(XSettings.KEY_FAKE_LOCATION_LNG, formatCoordinate(picked.second))
+            putString(XSettings.KEY_FAKE_LOCATION_NAME, picked.third)
+        }
         refreshTools()
         toast("已保存位置：" + picked.third.ifBlank { "所选坐标" })
     }

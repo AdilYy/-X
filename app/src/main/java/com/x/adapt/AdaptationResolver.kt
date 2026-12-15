@@ -28,13 +28,16 @@ object AdaptationResolver {
             /** 非空时本轮只读缓存，不打开索引扫描。 */
             scanVeto: String? = null,
             targetIds: Set<String>? = null,
-            onIndexing: ((ready: Boolean) -> Unit)? = null
+            onIndexing: ((ready: Boolean) -> Unit)? = null,
+            inputs: LoadedDexInputs = LoadedDexInputs.capture(application.classLoader),
+            isCurrent: () -> Boolean = {
+                inputs.fingerprint() == LoadedDexInputs.capture(application.classLoader).fingerprint()
+            }
     ): Resolution {
         val adapter = HostAdapters.of(profile)
                 ?: return Resolution.failure(null, listOf("未登记的宿主: ${profile.id}"))
         AnchorParseStats.begin()
         DexKitAnchorResolver.resetCost()
-        val inputs = LoadedDexInputs.capture(application.classLoader)
         val currentScope = DexCacheScope.withLoadedDex(scope, inputs.fingerprint())
         val cache = if (enabled && profile.usesDexEngine) {
             // 降级时只认已经存在的桶：新建桶会淘汰别的进程正在写的缓存。
@@ -73,7 +76,7 @@ object AdaptationResolver {
                 targetIds = targetIds
         )
         val resolution = adapter.open(request)
-        if (inputs.fingerprint() != LoadedDexInputs.capture(application.classLoader).fingerprint()) {
+        if (!isCurrent()) {
             val reason = "宿主 dex 在解析期间发生变化，本轮结果已作废，请重新检查适配"
             AnchorParseStats.noteIssue(reason)
             val report = TargetReport()
@@ -86,7 +89,7 @@ object AdaptationResolver {
             }
         }
         if (targetIds == null && resolution.isSuccess && fullPassResolver?.canMarkReady == true) {
-            cache?.markReady()
+            if (cache?.markReady() == false) AnchorParseStats.noteIssue("缓存未保存，稍后可重新检查")
         }
         return resolution
     }

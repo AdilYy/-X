@@ -292,7 +292,7 @@ internal fun AiConversationDialog(
                         AiDialogStep.SAVING -> Triple("正在保存总结图片", "写入相册后即可查看。", .97f)
                         else -> Triple("正在发送", "处理完成后请在原会话核对。", 1f)
                     }
-                    XProgressCard(shown.first, shown.second, shown.third)
+                    XProgressCard(shown.first, description = shown.second, progress = shown.third)
                     if (step == AiDialogStep.GENERATING && streamText.isNotBlank()) AiStreamPreview(streamText)
                 }
                 AiDialogStep.FAILED -> {

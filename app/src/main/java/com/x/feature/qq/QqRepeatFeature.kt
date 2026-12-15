@@ -202,7 +202,7 @@ class QqRepeatFeature : Feature {
                     field.type.isInstance(message) -> message
                     field.type == String::class.java -> TITLE
                     field.type == Context::class.java -> context
-                    field.type == java.lang.Boolean::class.java -> java.lang.Boolean.FALSE
+                    field.type == Boolean::class.javaObjectType -> false
                     else -> continue
                 }
                 try {

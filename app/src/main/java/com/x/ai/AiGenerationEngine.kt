@@ -5,6 +5,7 @@ internal class AiGenerationEngine(
         private val routes: AiRouteRepository,
         private val providerRouter: AiProviderRouter = AiProviderRouter()
 ) {
+    @ConsistentCopyVisibility
     data class Session internal constructor(val snapshot: List<String?>, val resolved: AiResolvedRoute, val capability: AiCapability)
 
     fun prepare(capability: AiCapability): Session {

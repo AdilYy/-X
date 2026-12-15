@@ -392,12 +392,7 @@ class QqAntiRecallFeature : Feature {
         ) != null
     }
 
-    /**
-     * 成项前还原：先把记录换回原文，再交给宿主的转换器造列表项。
-     *
-     * 转换器按记录类型决定行类型，所以这一步拿到的就是普通文字/图片项；
-     * 之前的实验都在成项之后改记录，改不动已经选定的灰条类型。
-     */
+    /** 在宿主生成列表项前还原消息记录。 */
     @Synchronized
     private fun installTransformHook(context: FeatureContext, loader: ClassLoader): Boolean {
         if (transformInstalled) return true

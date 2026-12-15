@@ -67,7 +67,7 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Slider
+import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -296,15 +296,11 @@ internal fun XSliderRow(
         onValueChange: (Float) -> Unit,
         onValueChangeFinished: () -> Unit = {}
 ) {
-    BasicComponent(
+    SliderPreference(
             title = title, summary = summary, enabled = enabled,
             startAction = icon?.let { image -> { XPreferenceIcon(image, enabled) } },
-            endActions = { XEndValue(valueText, enabled) },
-            bottomAction = {
-                Slider(value = value, onValueChange = onValueChange, modifier = Modifier.fillMaxWidth(),
-                        enabled = enabled, valueRange = valueRange, steps = steps,
-                        onValueChangeFinished = onValueChangeFinished)
-            }
+            value = value, valueText = valueText, valueRange = valueRange, steps = steps,
+            onValueChange = onValueChange, onValueChangeFinished = onValueChangeFinished
     )
 }
 
@@ -763,8 +759,8 @@ internal fun XDialogSummary(text: String, emptyText: String? = null) {
 @Composable
 internal fun XDialogHint(
         text: String,
-        color: Color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        modifier: Modifier = Modifier
+        modifier: Modifier = Modifier,
+        color: Color = MiuixTheme.colorScheme.onSurfaceVariantSummary
 ) {
     Text(text = text, style = MiuixTheme.textStyles.footnote1, color = color, modifier = modifier)
 }

@@ -241,8 +241,7 @@ class XModule : XposedModule() {
             }
             val mainProcess = isMainProcess(application)
             val processName = resolveProcessName(application.packageName, application.applicationInfo)
-            // 配置被覆盖时只能靠这条日志定位：读到的键数少于磁盘上实际键数，说明这个进程
-            // 加载的是写入之前的旧快照，之后它任何一次写回都会把新增的键整片抹掉。
+            // 记录当前进程的配置项数量。
             val snapshot = hostPrefs?.all.orEmpty()
             XLog.d(
                     TAG,
@@ -315,26 +314,19 @@ class XModule : XposedModule() {
                 }
             }
             val tinkerDir = File(application.dataDir, "tinker")
-            // 补丁只会在主进程合并，沙箱进程干等这 1.5 秒没有意义，直接看当前状态。
-            val patchState = if (mainProcess && enabled) {
-                PatchReadiness.await(loader, tinkerDir, PATCH_WAIT_MS)
-            } else {
-                PatchReadiness.state(loader, tinkerDir)
+            fun expectsPatch() = !config.getBoolean(XConfig.KEY_DISABLE_HOT_UPDATE, XConfig.DEFAULT_DISABLE_HOT_UPDATE)
+            data class Environment(val scope: String, val patch: PatchLoadState, val inputs: LoadedDexInputs)
+            fun capture(): Environment {
+                val inputs = LoadedDexInputs.capture(loader)
+                val state = PatchReadiness.stateOf(inputs, tinkerDir)
+                val patch = if (state == PatchLoadState.PENDING) "" else PatchFingerprint.of(tinkerDir)
+                return Environment(DexCacheScope.build(version.baseFingerprint(),
+                        rulesToken(ruleSet, version.versionCode), patch, inputs.fingerprint()), state, inputs)
             }
-            if (patchState == PatchLoadState.PENDING) {
-                XLog.w(TAG, "补丁目录存在但未并入 ClassLoader，按无补丁口径复用缓存")
-            } else if (patchState == PatchLoadState.LOADED) {
-                XLog.i(TAG, "补丁已并入 ClassLoader")
-            }
-            // 补丁没生效时跑的就是 base dex，指纹里不能再带补丁内容，
-            // 否则同一个进程池里 pending 与 loaded 会各占一份指纹，来回把缓存清空。
-            var scope = DexCacheScope.build(
-                    version.baseFingerprint(),
-                    rulesToken(ruleSet, version.versionCode),
-                    if (patchState == PatchLoadState.PENDING) "" else PatchFingerprint.of(tinkerDir),
-                    LoadedDexInputs.capture(loader).fingerprint()
-            )
-            scope = DexCacheScope.withLoadedDex(scope, LoadedDexInputs.capture(loader).fingerprint())
+            if (mainProcess && enabled && expectsPatch()) PatchReadiness.await(loader, tinkerDir, PATCH_WAIT_MS)
+            val initial = capture()
+            val scope = initial.scope
+            val patchState = initial.patch
             val cachePool = if (profile.usesDexEngine) DexCachePool.from(application, profile.id) else null
             // 主进程全量解析比首轮等待窗略长，超时后再等一轮，免得刚好卡在边界上放弃装钩子。
             var gate = if (enabled && !mainProcess && cachePool != null) {
@@ -379,7 +371,8 @@ class XModule : XposedModule() {
                         },
                         scanVeto = scanVeto,
                         targetIds = targetIds,
-                        onIndexing = if (watchParse) XParseProgress::indexing else null
+                        onIndexing = if (watchParse) XParseProgress::indexing else null,
+                        inputs = initial.inputs, isCurrent = { capture().scope == scope }
                 )
             } catch (t: Throwable) {
                 if (watchParse) {
@@ -428,7 +421,7 @@ class XModule : XposedModule() {
                 addAll(AnchorParseStats.issues())
                 if (patchState == PatchLoadState.PENDING && !config.getBoolean(
                                 XConfig.KEY_DISABLE_HOT_UPDATE, XConfig.DEFAULT_DISABLE_HOT_UPDATE)) {
-                    add("宿主热补丁尚未并入，当前按已加载的 dex 适配，重启后需重新检查")
+                    add("宿主更新尚未加载完成，稍后自动复查")
                 }
             }.distinct()
             val status = if (adaptationFailures.isNotEmpty()) {
@@ -535,8 +528,7 @@ class XModule : XposedModule() {
             }
             val active = installReport.installed - installReport.disabled
             val triggered = active.count { XDiagnostics.hits(it) > 0L }
-            // 环境指纹只属于主进程：子进程的安装报告口径完全不同（只装少量钩子），
-            // 写进同一份指纹会让下次主进程启动误判「环境有变化」，还会顺手清掉「稍后」留下的报告。
+            // 主进程适配报告与环境指纹。
             val checkResult = AdaptationCheck.Result(
                     hostId = profile.id,
                     hostLabel = version.displayName(),
@@ -562,40 +554,61 @@ class XModule : XposedModule() {
                                     XConfig.KEY_DISABLE_HOT_UPDATE, XConfig.DEFAULT_DISABLE_HOT_UPDATE)
                     ) "已按设置跳过" else "正常加载"
             )
-            AdaptationCheck.bindRecheck { force ->
-                val currentScope = DexCacheScope.withLoadedDex(scope, LoadedDexInputs.capture(loader).fingerprint())
+            val monitor = com.x.diagnostics.AdaptationMonitor(scope, !resolution.isSuccess, probe = {
+                if (!config.getBoolean(XConfig.KEY_ENABLED, XConfig.DEFAULT_ENABLED)) null else capture().scope
+            })
+            val liveScopes = mutableMapOf<String, String>()
+            if (mainProcess) AdaptationCheck.bindRecheck { force ->
+                val current = capture()
+                val currentEnabled = config.getBoolean(XConfig.KEY_ENABLED, XConfig.DEFAULT_ENABLED)
                 val again = AdaptationResolver.resolve(
                         application, profile, ruleSet, version, moduleApk,
-                        currentScope, true, cachePool, force,
-                        scanVeto = if (force) null else "自动重查仅核对已有缓存",
-                        targetIds = if (force) null else targetIds
+                        current.scope, true, cachePool, force && currentEnabled,
+                        scanVeto = if (currentEnabled) null else "模块已关闭，仅核对入口缓存",
+                        targetIds = if (currentEnabled) null else FeatureRegistry.scopedTargets(profile.id, processKinds, onlyLocked = true),
+                        inputs = current.inputs, isCurrent = { capture().scope == current.scope }
                 )
+                val patchPending = current.patch == PatchLoadState.PENDING && expectsPatch()
                 val failures = buildList {
                     addAll(again.failures)
                     addAll(AnchorParseStats.issues())
-                    if (PatchReadiness.state(loader, tinkerDir) == PatchLoadState.PENDING &&
-                            !config.getBoolean(XConfig.KEY_DISABLE_HOT_UPDATE, XConfig.DEFAULT_DISABLE_HOT_UPDATE)) {
-                        add("宿主热补丁尚未并入，当前按已加载的 dex 适配，重启后需重新检查")
-                    }
+                    if (patchPending) add("宿主更新尚未加载完成，稍后自动复查")
                 }.distinct()
                 val checkedStatus = if (failures.isNotEmpty()) {
                     if (again.targets.isEmpty()) CompatibilityStatus.UNSUPPORTED else CompatibilityStatus.PARTIAL
                 } else HostAdapters.of(profile)?.statusFor(version)
-                val parseIssues = AnchorParseStats.issues()
-                val patchPending = PatchReadiness.state(loader, tinkerDir) == PatchLoadState.PENDING &&
-                        !config.getBoolean(XConfig.KEY_DISABLE_HOT_UPDATE, XConfig.DEFAULT_DISABLE_HOT_UPDATE)
-                val currentEnabled = config.getBoolean(XConfig.KEY_ENABLED, XConfig.DEFAULT_ENABLED)
-                checkResult.copy(enabledFeatures = FeatureRegistry.of(profile.id).filter { spec ->
+                monitor.completed(current.scope, again.isSuccess && AnchorParseStats.issues().isEmpty())
+                val updated = checkResult.copy(enabledFeatures = FeatureRegistry.of(profile.id).filter { spec ->
                     spec.locked || currentEnabled && (!spec.toggleable ||
                             config.getBoolean(spec.configKey, spec.defaultEnabled))
                 }.map { it.id }.toSet()).rechecked(
-                        again.report, failures, checkedStatus?.label() ?: "未验证", currentScope,
-                        environmentIncomplete = !again.isSuccess || patchPending || parseIssues.any {
-                            it != "自动重查仅核对已有缓存"
-                        })
+                        again.report, failures, checkedStatus?.label() ?: "未验证", current.scope,
+                        environmentIncomplete = failures.isNotEmpty())
+                if (currentEnabled && failures.isEmpty() && featureContext != null) {
+                    val eligible = updated.waitingFeatures.filterTo(mutableSetOf()) {
+                        it !in liveScopes && FeatureRegistry.find(it)?.supportsLateInstall == true && it in installReport.degraded
+                    }
+                    if (eligible.isNotEmpty() && capture().scope == current.scope) {
+                        featureManager.reinstall(featureContext.withTargets(again.targets), eligible)
+                        eligible.intersect(featureManager.installedIds()).forEach { liveScopes[it] = current.scope }
+                    }
+                    val state = updated.report
+                    val live = liveScopes.filterValues { it == current.scope }.keys - state.degraded.keys
+                    val installed = state.installed + live
+                    XDiagnostics.recordFeatureStates(diagnosticsPrefs, profile.id, again.report, installed,
+                            state.failed, installed - updated.enabledFeatures, processKinds, authoritative = true,
+                            partial = state.partial, deferred = state.deferred)
+                    updated.copy(report = InstallReport(installed, state.degraded, state.failed,
+                            installed - updated.enabledFeatures, state.partial, state.deferred),
+                            waitingFeatures = updated.waitingFeatures - live)
+                } else updated
             }
             if (mainProcess && enabled) {
                 AdaptationCheck.evaluate(hostPrefs, checkResult)
+                if (profile.usesDexEngine) {
+                    AdaptationCheck.onForeground = monitor::foreground
+                    monitor.start()
+                }
             }
             if (watchParse) {
                 XParseProgress.installed(
@@ -647,7 +660,7 @@ class XModule : XposedModule() {
             val again = try {
                 AdaptationResolver.resolve(
                         application, profile, ruleSet, version, moduleApk, scope, true, cachePool,
-                        targetIds = targetIds
+                        scanVeto = "子进程仅复用主进程缓存", targetIds = targetIds
                 )
             } catch (t: Throwable) {
                 XLog.w(TAG, "补装解析失败：${t.message ?: t.javaClass.simpleName}")

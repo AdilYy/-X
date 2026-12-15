@@ -140,6 +140,21 @@ class AiStoreProviderTest {
         assertEquals(AiFormat.RESPONSES, AiProviderKind.OPENAI_COMPATIBLE.defaultFormat)
     }
 
+    @Test fun `通用接口校验失败时不提交已准备的 AI 接口`() {
+        val preferences = MemoryPreferences()
+        val target = store(preferences = preferences)
+        val api = com.x.api.ApiStore(MemoryContext(), TestCipher(), preferences)
+        val editor = preferences.edit()
+        val source = store()
+        source.saveProfile("new", "服务", options(), emptyList())
+        assertEquals(1, target.stageImport(source.exportConfig(), editor))
+        val invalid = kotlinx.serialization.json.Json.parseToJsonElement("""{"profiles":[null]}""")
+        assertThrows(IllegalArgumentException::class.java) {
+            api.stageImport(invalid as kotlinx.serialization.json.JsonObject, editor)
+        }
+        assertTrue(preferences.all.isEmpty())
+    }
+
     @Test fun `接口配置只导出服务信息并清空模型与路由`() {
         val source = store()
         source.saveProfile("p", "接口", options("chat", "plain-secret"),
@@ -160,6 +175,50 @@ class AiStoreProviderTest {
         assertTrue(imported.models.isEmpty())
         assertTrue(target.routes().isEmpty())
         assertThrows(IllegalStateException::class.java) { target.resolve(AiCapability.CHAT) }
+    }
+
+    @Test fun `默认模型跟随服务且保留同服务和跨服务显式路由`() {
+        val store = store()
+        val models = listOf(AiModel("chat"), AiModel("summary"), AiModel("image"))
+        val routes = mapOf(AiCapability.SUMMARY to AiModelRoute("p", "summary"),
+                AiCapability.IMAGE_GENERATION to AiModelRoute("p", "image"))
+        store.saveProfile("p", "接口", options("chat"), models, explicitRoutes = routes)
+        store.saveProfile("p", "接口", options("new"), models)
+        assertEquals("new", store.resolve(AiCapability.CHAT).model.id)
+        assertEquals(routes, store.routes())
+        store.saveProfile("b", "第二个", options("other"), emptyList())
+        assertEquals("other", store.resolve(AiCapability.CHAT).model.id)
+        assertEquals("summary", store.resolve(AiCapability.SUMMARY).model.id)
+        assertEquals("image", store.resolve(AiCapability.IMAGE_GENERATION).model.id)
+    }
+
+    @Test fun `多服务模型草稿一起提交且密钥保持原值`() {
+        val store = store()
+        store.saveProfile("a", "甲", options("m1"), listOf(AiModel("m2")))
+        store.saveProfile("b", "乙", options("m3"), listOf(AiModel("m4")))
+        val key = store.profile("b")!!.settings.key
+        val drafts = store.profiles().map { it.copy(defaultModelId = if (it.id == "a") "m2" else "m4") }
+        val before = store.snapshot()
+        assertThrows(IllegalStateException::class.java) {
+            store.saveSelections("a", drafts, mapOf(AiCapability.SUMMARY to AiModelRoute("b", "removed")))
+        }
+        assertEquals(before, store.snapshot())
+        store.saveSelections("a", drafts, mapOf(AiCapability.SUMMARY to AiModelRoute("b", "m3")))
+        assertEquals("m2", store.resolve(AiCapability.CHAT).model.id)
+        assertEquals("m3", store.resolve(AiCapability.SUMMARY).model.id)
+        assertEquals("m4", store.profile("b")!!.defaultModelId)
+        assertEquals(key, store.profile("b")!!.settings.key)
+    }
+
+    @Test fun `无效路由不提交服务或模型`() {
+        val store = store()
+        store.saveProfile("p", "原接口", options("chat"), emptyList())
+        val before = store.snapshot()
+        assertThrows(IllegalStateException::class.java) {
+            store.saveProfile("p", "新接口", options("new"), emptyList(),
+                    explicitRoutes = mapOf(AiCapability.SUMMARY to AiModelRoute("p", "missing")))
+        }
+        assertEquals(before, store.snapshot())
     }
 
     @Test fun `保存时填写的模型会加入模型列表`() {

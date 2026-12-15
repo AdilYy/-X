@@ -29,7 +29,11 @@ object PatchReadiness {
 
     /** 当前状态。 */
     fun state(loader: ClassLoader?, tinker: File?): PatchLoadState {
-        if (hasPatchDex(loader)) return PatchLoadState.LOADED
+        return stateOf(loader?.let(LoadedDexInputs::capture), tinker)
+    }
+
+    internal fun stateOf(inputs: LoadedDexInputs?, tinker: File?): PatchLoadState {
+        if (inputs?.paths?.any { it.replace('\\', '/').contains(TINKER_PATH) } == true) return PatchLoadState.LOADED
         return if (hasPatchDir(tinker)) PatchLoadState.PENDING else PatchLoadState.NONE
     }
 
@@ -58,10 +62,5 @@ object PatchReadiness {
     }
 
     /** ClassLoader 的 dex 列表里是否有补丁 dex。 */
-    fun hasPatchDex(loader: ClassLoader?): Boolean {
-        if (loader == null) return false
-        return LoadedDexInputs.capture(loader).paths.any {
-            it.replace('\\', '/').contains(TINKER_PATH)
-        }
-    }
+    fun hasPatchDex(loader: ClassLoader?): Boolean = state(loader, null) == PatchLoadState.LOADED
 }

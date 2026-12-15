@@ -2,7 +2,6 @@ package com.x.ui
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import com.x.core.XToast
 import com.x.ui.components.XPage
 import top.yukonga.miuix.kmp.basic.Card
@@ -66,15 +66,15 @@ private val openSourceProjects = listOf(
                 "https://github.com/libxposed"
         ),
         OpenSourceProject(
-                "工具类",
+                "基础库",
                 "DexKit",
-                "Apache-2.0",
+                "LGPL-3.0 / Apache-2.0",
                 "LuckyPray",
-                "运行时 DEX 查询与目标定位。",
-                "https://github.com/LuckyPray/DexKit"
+                "用于查询 DEX 和定位目标。核心库采用 LGPL-3.0，其余部分采用 Apache-2.0。",
+                "https://github.com/LuckyPray/DexKit/tree/2.3.0"
         ),
         OpenSourceProject(
-                "工具类",
+                "开发工具",
                 "DexSQL",
                 "DexSQL Binary License 1.0 / MIT",
                 "LSPosed",
@@ -154,6 +154,6 @@ private fun OpenSourceProjectCard(project: OpenSourceProject, context: Context) 
 }
 
 internal fun openRepository(context: Context, url: String) {
-    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
             .onFailure { XToast.show(context, "无法打开项目仓库") }
 }

@@ -404,10 +404,9 @@ object XDiagnostics {
                     val state = when {
                         blocking.isNotEmpty() -> HealthState.TARGET_MISSING
                         effectiveFailed -> HealthState.ERROR
-                        disabled.contains(id) -> HealthState.DISABLED
                         deferred.containsKey(id) || preserveIssue && storedDeferred -> HealthState.DEFERRED
                         partial.containsKey(id) || preserveIssue -> HealthState.PARTIAL
-                        !installed.contains(id) -> HealthState.DISABLED
+                        disabled.contains(id) || !installed.contains(id) -> HealthState.DISABLED
                         hits(id) > 0L -> HealthState.TRIGGERED
                         authoritative && values[stateKey(id)] == HealthState.TRIGGERED.name -> HealthState.TRIGGERED
                         else -> HealthState.READY
@@ -459,11 +458,7 @@ object XDiagnostics {
         }
     }
 
-    /**
-     * 设置页切换开关后立刻改写该功能的状态。
-     *
-     * <p>状态原本只在启动安装时写一次，热切换后不更新就会一直显示上一次启动的结论。</p>
-     */
+    /** 更新开关状态并保留未恢复的安装异常。 */
     fun setEnabled(preferences: SharedPreferences?, id: String, enabled: Boolean) {
         if (preferences == null) return
         synchronized(storageLock) {
@@ -472,24 +467,20 @@ object XDiagnostics {
             }
             try {
                 val editor = preferences.edit()
-                if (enabled) {
-                    val triggered =
-                            preferences.getString(stateKey(id), null) == HealthState.TRIGGERED.name
-                    val issue = preferences.getString(installationKey(id), null)
-                    val blocked = preferences.getString(blockedKey(id), null)
-                    val state = when {
-                        !blocked.isNullOrEmpty() -> HealthState.TARGET_MISSING
-                        !issue.isNullOrEmpty() && preferences.getBoolean(installationFailedKey(id), false) -> HealthState.ERROR
-                        !issue.isNullOrEmpty() && preferences.getBoolean(installationDeferredKey(id), false) -> HealthState.DEFERRED
-                        !issue.isNullOrEmpty() -> HealthState.PARTIAL
-                        triggered -> HealthState.TRIGGERED
-                        else -> HealthState.READY
-                    }
-                    editor.putString(stateKey(id), state.name)
-                    if (issue.isNullOrEmpty()) editor.remove(errorKey(id))
-                } else {
-                    editor.putString(stateKey(id), HealthState.DISABLED.name)
+                val previous = HealthState.from(preferences.getString(stateKey(id), null).orEmpty())
+                val issue = preferences.getString(installationKey(id), null)
+                val blocked = preferences.getString(blockedKey(id), null)
+                val state = when {
+                    !blocked.isNullOrEmpty() -> HealthState.TARGET_MISSING
+                    !issue.isNullOrEmpty() && preferences.getBoolean(installationFailedKey(id), false) -> HealthState.ERROR
+                    !issue.isNullOrEmpty() && preferences.getBoolean(installationDeferredKey(id), false) -> HealthState.DEFERRED
+                    !issue.isNullOrEmpty() -> HealthState.PARTIAL
+                    !enabled -> HealthState.DISABLED
+                    previous == HealthState.TRIGGERED -> HealthState.TRIGGERED
+                    else -> HealthState.READY
                 }
+                editor.putString(stateKey(id), state.name)
+                if (enabled && issue.isNullOrEmpty()) editor.remove(errorKey(id))
                 editor.apply()
             } catch (_: Throwable) {
             }

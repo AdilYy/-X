@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AutoReplyCoordinatorTest {
+    @Test fun `多附件中途失败保留提交进度且不记录正文`() {
+        val progress = ReplySubmission(3)
+        val failure = runCatching {
+            progress.track {
+                progress.submit { true }
+                progress.submit { error("private text") }
+            }
+        }.exceptionOrNull() as ReplySubmission.Failure
+        assertEquals("已提交 1 项，未确认 1 项，未提交 1 项", failure.progress)
+    }
+
     private class Setup {
         var owner = "self"
         var allowed = true
@@ -27,6 +38,27 @@ class AutoReplyCoordinatorTest {
         fun mention(id: Long) = coordinator.receive(owner, "group@chatroom", id, now, false, mentioned = true, sender = "alice", text = "问题$id")
         fun start() { val scheduled = schedules[schedules.lastIndex]; now += scheduled.first; scheduled.second() }
         fun complete() = callbacks[callbacks.lastIndex](Result.success("回答"))
+    }
+
+    @Test fun `合并仅限同一发送者的四条连续文字`() {
+        val s = Setup()
+        for (id in 1L..5L) s.coordinator.receive(s.owner, "friend", id, s.now, false, text = "问题$id", combine = true)
+        assertEquals(1500L, s.schedules.single().first)
+        s.start()
+        assertEquals((1L..4L).toList(), s.batches.single().targets.map { it.id })
+        val input = AiText.replyInput(emptyList(), s.batches.single(), false)
+        assertTrue((1..4).all { input.contains("问题$it") })
+        s.complete(); s.start()
+        assertEquals(5L, s.batches.last().targets.single().id)
+    }
+
+    @Test fun `合并模式不混合群成员`() {
+        val s = Setup()
+        for ((index, user) in listOf("a", "b").withIndex())
+            s.coordinator.receive(s.owner, "group@chatroom", index + 1L, s.now, false,
+                    mentioned = true, sender = user, text = "提问", combine = true)
+        s.start(); s.complete(); s.start()
+        assertEquals(listOf("a", "b"), s.batches.map { it.targets.single().sender })
     }
 
     @Test fun `收到文字立即调度没有人为等待`() {
