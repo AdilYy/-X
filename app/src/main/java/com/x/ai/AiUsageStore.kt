@@ -14,10 +14,11 @@ internal class AiUsageStore(
                 context.applicationContext, XConfig.AI_USAGE_NAMESPACE)
 ) {
 
-    fun snapshot(): AiUsageTotals = synchronized(lock) {
-        val values = preferences.all
+    fun snapshot(): AiUsageTotals = synchronized(lock) { totals(preferences.all) }
+
+    private fun totals(values: Map<String, *>): AiUsageTotals {
         fun count(key: String): Long? = (values[key] as? Long)?.coerceAtLeast(0)
-        AiUsageTotals(count("input"), count("output"), count("total"), count("cached"), count("reasoning"),
+        return AiUsageTotals(count("input"), count("output"), count("total"), count("cached"), count("reasoning"),
                 count("reported") ?: 0, count("unreported") ?: 0,
                 count("requests") ?: 0, count("auto_replies") ?: 0)
     }
@@ -33,22 +34,24 @@ internal class AiUsageStore(
     }
 
     fun record(usage: AiUsage) = synchronized(lock) {
-        val next = snapshot().add(usage)
+        val values = preferences.all
+        val next = totals(values).add(usage)
         val editor = preferences.edit()
         listOf("input" to next.input, "output" to next.output, "total" to next.total,
                 "cached" to next.cached, "reasoning" to next.reasoning,
                 "reported" to next.reported, "unreported" to next.unreported).forEach { (key, value) ->
             if (value != null) editor.putLong(key, value)
         }
-        putDay(editor, System.currentTimeMillis(), usage, 0)
+        putDay(editor, values, System.currentTimeMillis(), usage, 0)
         check(editor.commit()) { "AI 用量统计保存失败" }
         revision.value = revision.value + 1
     }
 
     fun recordRequest(autoReply: Boolean) = synchronized(lock) {
-        val next = snapshot().addRequest(autoReply)
+        val values = preferences.all
+        val next = totals(values).addRequest(autoReply)
         val editor = preferences.edit().putLong("requests", next.requests).putLong("auto_replies", next.autoReplies)
-        putDay(editor, System.currentTimeMillis(), null, 1)
+        putDay(editor, values, System.currentTimeMillis(), null, 1)
         check(editor.commit()) { "AI 请求统计保存失败" }
         revision.value = revision.value + 1
     }
@@ -64,10 +67,10 @@ internal class AiUsageStore(
     val changes = revision.asStateFlow()
 
     /** 累加当天用量并清理超过保留期的日期。 */
-    private fun putDay(editor: SharedPreferences.Editor, now: Long, usage: AiUsage?, requests: Long) {
+    private fun putDay(editor: SharedPreferences.Editor, values: Map<String, *>, now: Long, usage: AiUsage?, requests: Long) {
         val today = dayIndex(now)
         val key = DAY_KEY + today
-        val current = readDay(preferences.getString(key, null))
+        val current = readDay(values[key] as? String)
         val tokens = usage?.let { it.total ?: sum(it.input, it.output) } ?: 0
         val next = longArrayOf(
                 add(current[0], tokens),
@@ -78,7 +81,7 @@ internal class AiUsageStore(
                 add(current[5], usage?.reasoning ?: 0)
         )
         editor.putString(key, next.joinToString(","))
-        preferences.all.keys.filter { it.startsWith(DAY_KEY) }.forEach { old ->
+        values.keys.filter { it.startsWith(DAY_KEY) }.forEach { old ->
             val day = old.removePrefix(DAY_KEY).toLongOrNull() ?: return@forEach
             if (day < today - KEEP_DAYS + 1) editor.remove(old)
         }

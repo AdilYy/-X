@@ -94,6 +94,30 @@ class AiStoreProviderTest {
         assertEquals(chosen.id, store.resolve(AiCapability.CHAT).model.id)
         assertTrue(AiProviderRouter().supports(kind, AiCapability.CHAT))
         assertTrue(AiProviderRouter().supports(kind, AiCapability.IMAGE_GENERATION))
+        assertTrue(AiProviderRouter().supports(kind, AiCapability.AUDIO_GENERATION))
+        assertTrue(AiProviderRouter().supports(kind, AiCapability.VIDEO_GENERATION))
+    }
+
+    @Test
+    fun `non text capabilities require explicit routes and speech allows default voice`() {
+        val store = store()
+        store.saveProfile("p", "接口", options("chat"), listOf(AiModel("chat"), AiModel("video-model")))
+        assertThrows(IllegalStateException::class.java) { store.resolve(AiCapability.IMAGE_GENERATION) }
+        assertThrows(IllegalStateException::class.java) { store.resolve(AiCapability.AUDIO_GENERATION) }
+        assertThrows(IllegalStateException::class.java) { store.resolve(AiCapability.VIDEO_GENERATION) }
+        assertTrue(AiCapability.AUDIO_GENERATION !in store.configuredRoutes())
+        assertTrue(AiCapability.VIDEO_GENERATION !in store.configuredRoutes())
+
+        store.saveRoutes(mapOf(
+                AiCapability.AUDIO_GENERATION to AiModelRoute("p", ""),
+                AiCapability.VIDEO_GENERATION to AiModelRoute("p", "video-model")))
+        val speech = store.resolve(AiCapability.AUDIO_GENERATION)
+        assertEquals("", speech.model.id)
+        assertEquals("p", speech.profile.id)
+        assertEquals("video-model", store.resolve(AiCapability.VIDEO_GENERATION).model.id)
+        assertThrows(IllegalStateException::class.java) {
+            store.saveRoutes(mapOf(AiCapability.VIDEO_GENERATION to AiModelRoute("p", "")))
+        }
     }
 
     @Test

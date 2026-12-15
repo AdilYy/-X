@@ -48,13 +48,13 @@ internal object AiResultOverlay {
                     replySelected = info?.replySelected == true,
                     group = AiText.groupChat(talker),
                     observe = { callback -> service?.observeReplies(owner) { callback(it[talker]) } ?: AiCancellation {} },
-                    generate = { selectedTask, range, progress, callback ->
+                    generate = { selectedTask, range, progress, stream, callback ->
                         if (service == null || service.account() != owner) {
                             callback(Result.failure(IllegalStateException("账号或 AI 通道已变化，请重新打开")))
                             AiCancellation {}
                         } else {
                             var stats: AiSummaryStats? = null
-                            service.generate(selectedTask, talker, text, range, progress = progress,
+                            service.generate(selectedTask, talker, text, range, progress = progress, stream = stream,
                                     statistics = { stats = it }) { response -> callback(response.map { AiSummaryResult(it, stats) }) }
                         }
                     },

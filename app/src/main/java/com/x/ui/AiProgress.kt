@@ -21,7 +21,7 @@ internal object AiProgress {
         stage.contains("细分") -> "这段内容超出服务端上下文，正在拆成更小的片段继续整理。"
         stage.contains("重试") -> "上一次请求没有返回正文，正在重试这一处内容。"
         stage.contains("扫描") || stage.contains("已读取") || stage.contains("读取文字") ->
-            "按时间读取所选时段的文字消息，图片、语音、文件等只计条数，不参与总结。"
+            "按时间读取所选时段的文字、引用、链接、文件与小程序卡片，图片、视频、语音、表情等媒体只计条数，不参与总结。"
         stage.contains("整理第") || stage.contains("已整理") -> "把文字按时间顺序分段交给模型提炼事实，每段完成后再进入下一段。"
         stage.contains("合并") || stage.contains("压缩") -> "把各段事实清单合成一份素材，避免后续逐段重复。"
         stage.contains("复用") -> "命中本地缓存，跳过已整理过的内容直接进入下一步。"

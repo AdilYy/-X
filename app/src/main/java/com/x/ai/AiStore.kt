@@ -131,6 +131,8 @@ internal class AiStore(
             val profile = profiles[route.providerId] ?: error("${capability.title} 路由 Provider 不存在")
             val provider = AiProviderRouter().supports(profile.kind, capability)
             require(provider) { "${profile.name} 不支持${capability.title}" }
+            // 语音生成可让服务使用默认语音模型，允许不指定模型编号。
+            if (capability == AiCapability.AUDIO_GENERATION && route.modelId.isBlank()) return@forEach
             val model = profile.models.firstOrNull { it.id == route.modelId && it.enabled }
                     ?: error("${capability.title} 路由模型不存在或已停用")
         }
@@ -192,7 +194,7 @@ internal class AiStore(
 
     override fun resolve(capability: AiCapability): AiResolvedRoute {
         val route = routes()[capability]
-        // 生图模型不与文本模型通用，没有显式指定就按未启用处理，不能回落到默认模型。
+        // 图片、语音、视频生成模型不与文本模型通用，没有显式指定就按未启用处理，不能回落到默认模型。
         if (capability !in setOf(AiCapability.CHAT, AiCapability.SUMMARY) && route == null) error("未配置${capability.title}模型")
         val available = profiles()
         val providerId = route?.providerId ?: activeProfile()?.id ?: available.firstOrNull()?.id
@@ -202,11 +204,12 @@ internal class AiStore(
                 ?: error("${capability.title} 路由 Provider 配置不存在")
         val profile = decodeProvider(row, true)
         val modelId = route?.modelId ?: profile.defaultModelId
-        val model = profile.models.firstOrNull { it.id == modelId && it.enabled }
-                ?: error("请为${capability.title}选择已启用模型")
+        val model = if (capability == AiCapability.AUDIO_GENERATION && modelId.isBlank()) AiModel("", "服务默认语音")
+                else profile.models.firstOrNull { it.id == modelId && it.enabled }
+                        ?: error("请为${capability.title}选择已启用模型")
         val provider = AiProviderRouter()
         require(provider.supports(profile.kind, capability)) { "${profile.name} 不支持${capability.title}" }
-        // /models 不返回能力元数据，生图模型由用户显式指定，不能要求模型列表里声明过。
+        // /models 不返回能力元数据，非文本生成模型由用户显式指定，不能要求模型列表里声明过。
         return AiResolvedRoute(profile, model, AiModelRoute(providerId, modelId))
     }
 

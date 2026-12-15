@@ -37,6 +37,8 @@ internal class AiSummaryCache(
     }
 
     companion object {
+        private const val HEX = "0123456789abcdef"
+
         fun key(namespace: String, instruction: String, input: String, outputTokens: Int): String {
             val digest = MessageDigest.getInstance("SHA-256")
             listOf(namespace, instruction, outputTokens.toString(), input).forEach { part ->
@@ -47,7 +49,14 @@ internal class AiSummaryCache(
                 digest.update(bytes.size.toByte())
                 digest.update(bytes)
             }
-            return digest.digest().joinToString("") { "%02x".format(it) }
+            val bytes = digest.digest()
+            val chars = CharArray(bytes.size * 2)
+            bytes.forEachIndexed { index, byte ->
+                val value = byte.toInt() and 0xFF
+                chars[index * 2] = HEX[value ushr 4]
+                chars[index * 2 + 1] = HEX[value and 0x0F]
+            }
+            return String(chars)
         }
     }
 }

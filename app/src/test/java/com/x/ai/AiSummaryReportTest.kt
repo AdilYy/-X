@@ -80,17 +80,22 @@ class AiSummaryReportTest {
         assertTrue(lines.last().contains("已确认") && lines.last().contains("明天十点"))
     }
 
-    @Test fun `文件链接与小程序只统计不上传`() {
+    @Test fun `文件链接和小程序卡片按可读文字上传而其余媒体只统计`() {
         val collector = AiSummaryCollector("self", "g@chatroom", { _, _ -> "某人" }, ZoneId.of("UTC"))
         val at = 1_800_000_000_000L
-        assertNull(collector.add(AiMessage(1, at, false, "a:\n<appmsg><type>6</type><title>报告.pdf</title></appmsg>", 49)))
-        assertNull(collector.add(AiMessage(2, at, false, "a:\n<appmsg><type>5</type><title>文章标题</title><url>https://example.com</url></appmsg>", 49)))
-        assertNull(collector.add(AiMessage(3, at, false, "a:\n<appmsg><type>33</type><title>小程序</title></appmsg>", 49)))
+        val file = collector.add(AiMessage(1, at, false, "a:\n<appmsg><type>6</type><title>报告.pdf</title></appmsg>", 49))
+        val link = collector.add(AiMessage(2, at, false, "a:\n<appmsg><type>5</type><title>文章标题</title><url>https://example.com</url></appmsg>", 49))
+        val mini = collector.add(AiMessage(3, at, false, "a:\n<appmsg><type>33</type><title>小程序</title></appmsg>", 49))
+        assertNull(collector.add(AiMessage(4, at, false, "a:\n<img md5=\"x\"/>", 3)))
+        assertTrue(file!!.contains("报告.pdf"))
+        assertTrue(link!!.contains("文章标题") && link.contains("https://example.com"))
+        assertTrue(mini!!.contains("小程序"))
         val stats = collector.snapshot()
-        assertEquals(3L, stats.messages)
+        assertEquals(4L, stats.messages)
         assertEquals(1L, stats.kinds[AiMessageKind.FILE])
         assertEquals(1L, stats.kinds[AiMessageKind.LINK])
         assertEquals(1L, stats.kinds[AiMessageKind.MINI_PROGRAM])
+        assertEquals(1L, stats.kinds[AiMessageKind.IMAGE])
         assertEquals(null, stats.kinds[AiMessageKind.TEXT])
     }
 
@@ -116,7 +121,7 @@ class AiSummaryReportTest {
         }
         val text = "大家把周六的站会挪到了下午三点。\n" +
                 "【核心摘要】\n站会改到周六 15:00，地点仍在三楼会议室。\n会前需要有人提前半小时开门。\n" +
-                "【主要话题】\n站会时间调整 约 6 条消息\n会议室安排 约 3 条消息\n" +
+                "【主要话题】\n站会时间调整 约 6 条消息：改到周六下午三点，地点不变\n会议室安排 约 3 条消息：确认三楼会议室\n" +
                 "【重要事项】\n已达成的共识：站会改到周六 15:00。\n待办与后续：王五提前半小时开门。\n分歧与待确认：线上参会是否开麦。\n" +
                 "【精彩观点】\n下午三点大家都方便（张三）\n别再改时间了（李四）"
         val digest = AiSummaryDigest.of(AiSummaryReport("会话", null, text, null).document())
@@ -124,6 +129,7 @@ class AiSummaryReportTest {
         assertEquals(2, digest.keys.size)
         assertEquals(listOf("站会时间调整", "会议室安排"), digest.topics.map { it.name })
         assertEquals(6, digest.topics.first().count)
+        assertEquals(listOf("改到周六下午三点，地点不变", "确认三楼会议室"), digest.topics.map { it.summary })
         assertEquals(listOf("已达成的共识", "待办与后续", "分歧与待确认"), digest.facts.map { it.title })
         assertEquals(listOf("张三", "李四"), digest.quotes.map { it.speaker })
         assertEquals("下午三点大家都方便", digest.quotes.first().text)
@@ -131,7 +137,7 @@ class AiSummaryReportTest {
 
     @Test fun `默认要求不允许省略整段`() {
         val prompt = AiText.DEFAULT_SUMMARY_PROMPT
-        listOf("四段都要出现", "不省略段标题", "本时段没有待办").forEach {
+        listOf("四段都要出现", "不省略段标题", "本时段没有待办", "话题名 约 N 条消息：一句话概括").forEach {
             assertTrue("默认要求缺少 $it", prompt.contains(it))
         }
         assertFalse("默认要求不应允许省略整段", prompt.contains("整段没有内容的直接省略"))
@@ -142,6 +148,14 @@ class AiSummaryReportTest {
         val digest = AiSummaryDigest.of(AiSummaryReport("会话", null, text, null).document())
         assertEquals(listOf("站会改到周六 15:00。"), digest.keys)
         assertEquals(listOf("站会时间调整"), digest.topics.map { it.name })
+    }
+
+    @Test fun `话题旧格式无概括时仍解析名称和条数`() {
+        val text = "【主要话题】\n站会时间调整 约 6 条消息"
+        val digest = AiSummaryDigest.of(AiSummaryReport("会话", null, text, null).document())
+        assertEquals(listOf("站会时间调整"), digest.topics.map { it.name })
+        assertEquals("", digest.topics.single().summary)
+        assertEquals(6, digest.topics.single().count)
     }
 
     @Test fun `文字里的支付XML和表情符号不改变消息类型`() {

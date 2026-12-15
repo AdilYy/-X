@@ -119,6 +119,39 @@ class AiSummaryProcessorTest {
         assertEquals(5, calls)
     }
 
+    @Test fun `长文字按总长度均分片段而不是填满前段留下尾段`() {
+        val raw = ArrayList<String>()
+        val input = "字".repeat(30_000)
+        val processor = AiSummaryProcessor({ text, instruction ->
+            if (instruction != "最终") raw.add(text)
+            "结果"
+        })
+        assertEquals("结果", processor.summarize(sequenceOf(input), "最终"))
+        assertEquals(listOf(15_000, 15_000), raw.map { it.length })
+        assertEquals(input, raw.joinToString(""))
+    }
+
+    @Test fun `最终总结流式返回时只给最终请求传递累计正文`() {
+        val deltas = ArrayList<String>()
+        var limited = 0
+        var streamed = 0
+        val processor = AiSummaryProcessor(
+                generate = { _, _ -> error("最终请求应走流式通道") },
+                chunkCharacters = 10,
+                generateLimited = { _, instruction, _ ->
+                    assertNotEquals("最终", instruction); limited++; "摘要"
+                },
+                generateStream = { _, instruction, _, onDelta ->
+                    assertEquals("最终", instruction); streamed++
+                    onDelta("前半"); onDelta("前半后半"); "前半后半"
+                },
+                finalDelta = { deltas.add(it) })
+        assertEquals("前半后半", processor.summarize(sequenceOf("字".repeat(30)), "最终"))
+        assertEquals(3, limited)
+        assertEquals(1, streamed)
+        assertEquals(listOf("前半", "前半后半"), deltas)
+    }
+
     @Test fun `单片段直接进入最终阶段不再预压缩`() {
         val instructions = ArrayList<String>()
         val processor = AiSummaryProcessor({ _, instruction -> instructions.add(instruction); "最终摘要" })
@@ -206,6 +239,31 @@ class AiSummaryProcessorTest {
         assertEquals("结果1", run("model-a", "素材"))
         assertEquals("结果2", run("model-b", "素材"))
         assertEquals("结果3", run("model-a", "另一份素材"))
+    }
+
+    @Test fun `上下文不足拆分后左右两半并行整理`() {
+        val concurrent = java.util.concurrent.CountDownLatch(2)
+        val processor = AiSummaryProcessor({ text, instruction ->
+            if (instruction != "最终" && text.length in 9..12) {
+                concurrent.countDown()
+                assertTrue("拆分后的两半未并行请求", concurrent.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                throw AiContextLimitException()
+            }
+            if (text.length > 12) throw AiContextLimitException()
+            "摘要"
+        }, parallel = 4)
+        assertEquals("摘要", processor.summarize(sequenceOf("字".repeat(24)), "最终"))
+    }
+
+    @Test fun `请求被限流时短暂退避后重试一次`() {
+        var calls = 0
+        val processor = AiSummaryProcessor({ _, _ ->
+            calls++
+            if (calls == 1) error("HTTP 429 请求过于频繁")
+            "摘要"
+        })
+        assertEquals("摘要", processor.summarize(sequenceOf("文字"), "最终"))
+        assertEquals(2, calls)
     }
 
     @Test fun `摘要缓存有界且清空后不再命中`() {

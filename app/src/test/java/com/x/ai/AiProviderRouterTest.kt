@@ -13,7 +13,7 @@ class AiProviderRouterTest {
         override fun models(call: AiCall, settings: AiProviderSettings) = listOf(AiModel("chat-model"))
         override fun generate(call: AiCall, settings: AiProviderSettings, model: AiModel, capability: AiCapability,
                               task: AiTask, input: String, prompt: String, instruction: String, maxOutputTokens: Int?,
-                              images: List<ByteArray>, tools: Boolean): String {
+                              images: List<ByteArray>, tools: Boolean, allowTruncated: Boolean): String {
             usedCapability = capability
             usedModel = model.id
             usedOutputBudget = maxOutputTokens
@@ -35,6 +35,39 @@ class AiProviderRouterTest {
         assertEquals("summary-model", provider.usedModel)
         assertEquals(3072, provider.usedOutputBudget)
         assertFalse(router.supports(provider.kind, AiCapability.IMAGE_GENERATION))
+    }
+
+    @Test
+    fun `speech and video routes dispatch to provider including default voice model`() {
+        val mediaProvider = object : AiProvider {
+            override val kind = AiProviderKind.OPENAI_COMPATIBLE
+            override val capabilities = setOf(AiCapability.CHAT, AiCapability.SUMMARY,
+                    AiCapability.AUDIO_GENERATION, AiCapability.VIDEO_GENERATION)
+            var speechModel: String? = null
+            var videoModel: String? = null
+            override fun models(call: AiCall, settings: AiProviderSettings) = emptyList<AiModel>()
+            override fun generate(call: AiCall, settings: AiProviderSettings, model: AiModel, capability: AiCapability,
+                                  task: AiTask, input: String, prompt: String, instruction: String, maxOutputTokens: Int?,
+                                  images: List<ByteArray>, tools: Boolean, allowTruncated: Boolean) = "text"
+            override fun speech(call: AiCall, settings: AiProviderSettings, model: AiModel, input: String): ByteArray {
+                speechModel = model.id
+                return input.toByteArray()
+            }
+            override fun video(call: AiCall, settings: AiProviderSettings, model: AiModel, prompt: String): ByteArray {
+                videoModel = model.id
+                return prompt.toByteArray()
+            }
+        }
+        val router = AiProviderRouter(listOf(mediaProvider))
+        val profile = AiProviderProfile("p", "接口", AiProviderKind.OPENAI_COMPATIBLE,
+                AiProviderSettings("https://example.test/v1", "secret"),
+                listOf(AiModel("voice"), AiModel("video-kling")), "voice")
+        assertTrue(router.supports(profile.kind, AiCapability.AUDIO_GENERATION))
+        assertTrue(router.supports(profile.kind, AiCapability.VIDEO_GENERATION))
+        assertEquals("你好", router.generateSpeech(profile, AiModelRoute("p", ""), AiCall(), "你好").decodeToString())
+        assertEquals("", mediaProvider.speechModel)
+        assertEquals("画面", router.generateVideo(profile, AiModelRoute("p", "video-kling"), AiCall(), "画面").decodeToString())
+        assertEquals("video-kling", mediaProvider.videoModel)
     }
 
     @Test

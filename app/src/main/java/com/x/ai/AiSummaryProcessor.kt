@@ -18,7 +18,9 @@ internal class AiSummaryProcessor(
         private val parallel: Int = 1,
         private val generateLimited: ((String, String, Int) -> String)? = null,
         private val cache: AiSummaryCache? = null,
-        private val cacheNamespace: String = ""
+        private val cacheNamespace: String = "",
+        private val generateStream: ((String, String, Int, (String) -> Unit) -> String)? = null,
+        private val finalDelta: ((String) -> Unit)? = null
 ) {
     init {
         require(chunkCharacters >= 2)
@@ -44,14 +46,14 @@ internal class AiSummaryProcessor(
 
     fun summarize(lines: Sequence<String>, instruction: String, finalOutputTokens: Int = DEFAULT_FINAL_OUTPUT_TOKENS): String {
         require(finalOutputTokens > 0)
-        val chunks = chunks(lines).toList()
+        val chunks = chunks(lines)
         chunkCount = chunks.size
         check()
         require(chunks.isNotEmpty()) { "所选时间内没有可读取的文字消息" }
         if (chunks.size == 1) {
             progress("正在生成总结，等待模型返回")
             finalCharacters = chunks.single().length
-            return timedFinal { adaptiveCached(chunks.single(), instruction, finalOutputTokens) }
+            return timedFinal { adaptiveCached(chunks.single(), instruction, finalOutputTokens, finalDelta) }
         }
         return mergeConcurrently(chunks, instruction, finalOutputTokens)
     }
@@ -80,7 +82,7 @@ internal class AiSummaryProcessor(
             if (cacheHits.get() > 0) progress("已复用 ${cacheHits.get()} 段已有内容")
             progress("正在生成最终总结，等待模型返回")
             finalCharacters = reduced.length
-            return timedFinal { adaptiveCached(reduced, instruction, finalOutputTokens) }
+            return timedFinal { adaptiveCached(reduced, instruction, finalOutputTokens, finalDelta) }
         } finally {
             pool.shutdownNow()
         }
@@ -233,35 +235,36 @@ internal class AiSummaryProcessor(
     private fun joinedLength(values: List<String>): Long = values.sumOf { it.length.toLong() } +
             (values.size - 1).coerceAtLeast(0) * 2L
 
-    private fun adaptiveCached(text: String, instruction: String, outputTokens: Int): String {
+    private fun adaptiveCached(text: String, instruction: String, outputTokens: Int,
+                               onDelta: ((String) -> Unit)? = null): String {
         check()
         if (text.isBlank()) return ""
-        val key = AiSummaryCache.key(cacheNamespace, instruction, text, outputTokens)
-        cache?.get(key)?.let { cacheHits.incrementAndGet(); return it }
-        val result = adaptive(text, instruction, outputTokens)
+        val key = if (cache == null) null else AiSummaryCache.key(cacheNamespace, instruction, text, outputTokens)
+        if (key != null) cache?.get(key)?.let { cacheHits.incrementAndGet(); return it }
+        val result = adaptive(text, instruction, outputTokens, onDelta)
         check()
-        cache?.put(key, result)
+        if (key != null) cache?.put(key, result)
         return result
     }
 
-    private fun adaptive(text: String, instruction: String, outputTokens: Int): String {
+    private fun adaptive(text: String, instruction: String, outputTokens: Int,
+                         onDelta: ((String) -> Unit)?): String {
         check()
         var current = text
         while (true) {
             check()
-            try { return attempt(current, instruction, outputTokens).also { check() } }
+            try { return attempt(current, instruction, outputTokens, onDelta).also { check() } }
             catch (error: AiContextLimitException) {
                 check()
                 if (current.codePointCount(0, current.length) <= 1)
                     throw IllegalStateException("服务端上下文不足以处理最小片段或提示词，请调整模型", error)
                 progress("服务端上下文不足，正在细分当前片段")
                 val split = splitPoint(current, current.length / 2)
-                val left = adaptiveCached(current.substring(0, split), intermediate, MERGE_OUTPUT_TOKENS)
-                val right = adaptiveCached(current.substring(split), intermediate, MERGE_OUTPUT_TOKENS)
+                val (left, right) = splitParallel(current.substring(0, split), current.substring(split))
                 val merged = "$left\n\n$right"
                 if (merged.length >= current.length && current.length <= FINAL_INPUT_CHARACTERS) {
                     check()
-                    return try { request(merged, instruction, outputTokens).also { check() } }
+                    return try { request(merged, instruction, outputTokens, onDelta).also { check() } }
                     catch (limit: AiContextLimitException) {
                         throw IllegalStateException("模型未压缩片段，无法在当前服务上下文中继续汇总，请调整模型", limit)
                     }
@@ -271,60 +274,114 @@ internal class AiSummaryProcessor(
         }
     }
 
-    private fun attempt(text: String, instruction: String, outputTokens: Int): String {
+    /** 上下文不足时左右两半同时整理，单路并行时不额外开线程。 */
+    private fun splitParallel(left: String, right: String): Pair<String, String> {
+        if (parallel < 2) return Pair(
+                adaptiveCached(left, intermediate, MERGE_OUTPUT_TOKENS),
+                adaptiveCached(right, intermediate, MERGE_OUTPUT_TOKENS))
+        val leftTask = java.util.concurrent.FutureTask { adaptiveCached(left, intermediate, MERGE_OUTPUT_TOKENS) }
+        val rightTask = java.util.concurrent.FutureTask { adaptiveCached(right, intermediate, MERGE_OUTPUT_TOKENS) }
+        val leftThread = Thread(leftTask, "X-AI-summary-split").apply { isDaemon = true; start() }
+        val rightThread = Thread(rightTask, "X-AI-summary-split").apply { isDaemon = true; start() }
+        try {
+            return Pair(awaitTask(leftTask), awaitTask(rightTask))
+        } catch (error: Throwable) {
+            leftTask.cancel(true)
+            rightTask.cancel(true)
+            throw error
+        } finally {
+            leftThread.interrupt()
+            rightThread.interrupt()
+        }
+    }
+
+    private fun <T> awaitTask(task: java.util.concurrent.FutureTask<T>): T = try {
+        task.get()
+    } catch (error: ExecutionException) {
+        throw error.cause ?: error
+    } catch (_: InterruptedException) {
+        Thread.currentThread().interrupt()
+        throw CancellationException()
+    }
+
+    private fun attempt(text: String, instruction: String, outputTokens: Int,
+                        onDelta: ((String) -> Unit)?): String {
         check()
-        return try { request(text, instruction, outputTokens) }
+        return try { request(text, instruction, outputTokens, onDelta) }
         catch (error: AiContextLimitException) { throw error }
         catch (error: Exception) {
             check()
             if (!retryable(error)) throw error
+            if (error.message.orEmpty().contains("HTTP 429")) {
+                progress("请求过于频繁，稍后重试")
+                try { Thread.sleep(1_000) }
+                catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw CancellationException()
+                }
+                check()
+            }
             progress("本次请求没有返回正文，正在重试")
-            request(text, instruction, outputTokens)
+            request(text, instruction, outputTokens, onDelta)
         }
     }
 
-    /** 超时与网关 5xx 值得再试一次；鉴权、额度与上下文类错误直接上抛。 */
+    /** 超时、限流与网关 5xx 值得再试一次；鉴权、额度与上下文类错误直接上抛。 */
     private fun retryable(error: Exception): Boolean {
         if (error is java.net.SocketTimeoutException) return true
         val message = error.message.orEmpty()
         if (message.contains("超时")) return true
-        return Regex("HTTP 5\\d{2}").containsMatchIn(message)
+        return HTTP_RETRY.containsMatchIn(message)
     }
 
-    private fun request(text: String, instruction: String, outputTokens: Int): String {
+    private fun request(text: String, instruction: String, outputTokens: Int,
+                        onDelta: ((String) -> Unit)? = null): String {
         check()
+        if (onDelta != null && generateStream != null) return generateStream(text, instruction, outputTokens, onDelta)
         return generateLimited?.invoke(text, instruction, outputTokens) ?: generate(text, instruction)
     }
 
-    private fun chunks(lines: Sequence<String>): Sequence<String> = sequence {
-        val buffer = StringBuilder()
-        var firstLine = true
+    /** 按非空消息的总长度决定分块数，再均分成同样大小的有界片段。 */
+    private fun chunks(lines: Sequence<String>): List<String> {
+        val values = ArrayList<String>()
+        var total = 0L
         var ticks = 0
         for (line in lines) {
             if (++ticks % 128 == 0) check()
             if (line.isBlank()) continue
+            total += line.length + if (values.isEmpty()) 0 else 1
+            values.add(line)
+        }
+        if (values.isEmpty()) return emptyList()
+        val count = ((total + chunkCharacters - 1) / chunkCharacters).coerceAtLeast(1L).coerceAtMost(Int.MAX_VALUE.toLong())
+        val limit = ((total + count - 1) / count).coerceIn(2L, chunkCharacters.toLong()).toInt()
+        val chunks = ArrayList<String>(count.toInt())
+        val buffer = StringBuilder()
+        var firstLine = true
+        for (line in values) {
             var offset = 0
             val value = if (firstLine) line else "\n$line"
             firstLine = false
-            if (value.length <= chunkCharacters && buffer.isNotEmpty() && buffer.length + value.length > chunkCharacters) {
-                yield(buffer.toString()); buffer.setLength(0)
+            if (value.length <= limit && buffer.isNotEmpty() && buffer.length + value.length > limit) {
+                chunks.add(buffer.toString()); buffer.setLength(0)
             }
             while (offset < value.length) {
                 check()
-                val room = chunkCharacters - buffer.length
+                val room = limit - buffer.length
                 if (room <= 1 && offset + room < value.length && value[offset].isHighSurrogate()) {
-                    yield(buffer.toString()); buffer.setLength(0); continue
+                    chunks.add(buffer.toString()); buffer.setLength(0); continue
                 }
                 var end = minOf(value.length, offset + room)
                 if (end < value.length && end > offset && value[end - 1].isHighSurrogate() && value[end].isLowSurrogate()) end--
                 buffer.append(value, offset, end)
                 offset = end
-                if (buffer.length >= chunkCharacters || end < value.length && buffer.length == chunkCharacters - 1) {
-                    yield(buffer.toString()); buffer.setLength(0)
+                if (buffer.length >= limit || end < value.length && buffer.length == limit - 1) {
+                    chunks.add(buffer.toString()); buffer.setLength(0)
                 }
             }
         }
-        if (buffer.isNotBlank()) yield(buffer.toString())
+        if (buffer.isNotBlank()) chunks.add(buffer.toString())
+        return chunks
     }
 
     private fun splitPoint(text: String, preferred: Int): Int {
@@ -346,5 +403,6 @@ internal class AiSummaryProcessor(
         const val LEAF_OUTPUT_TOKENS = 8_192
         const val MERGE_OUTPUT_TOKENS = 4_096
         const val DEFAULT_FINAL_OUTPUT_TOKENS = 4_096
+        val HTTP_RETRY = Regex("HTTP (429|5\\d{2})")
     }
 }

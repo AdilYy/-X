@@ -57,16 +57,20 @@ class HostAiReadTest {
             val bounded = sql.contains(" AND msgId<=?")
             val paged = sql.contains("AND (createTime>?")
             val replyPaged = sql.contains("AND (createTime<? OR (createTime=? AND msgId<?))")
+            val replyContext = replyContent && sql.contains("(createTime<? OR (createTime<=? AND msgId<=?)")
             val replySince = replyContent && sql.contains(" AND createTime>=?")
+            val outgoingSince = sql.contains("AND isSend=1 AND (createTime>=?")
             val offset = if (replySince) 5 else 4
             val filtered = tables.getValue(table).filter { it.talker == args.first() && (!textOnly || it.type == 1) &&
                     (!replyContent || it.type and 65535 in listOf(1, 3, 49)) &&
-                    (!sql.contains("AND isSend=1") || it.outgoing) && (ids == null || it.id in ids) &&
-                    (if (replyContent) !replySince || it.at >= args[4].toLong() else !sql.contains("AND createTime>=?") || it.at in args[1].toLong()..args[2].toLong()) &&
+                    (!sql.contains("AND isSend=1") || it.outgoing) &&
+                    (!outgoingSince || it.at >= args[1].toLong() || it.at < args[2].toLong() && it.at >= args[3].toLong()) &&
+                    (ids == null || it.id in ids) &&
+                    (if (replyContent) !replySince || it.at >= args[4].toLong() else !sql.contains("AND createTime<=?") || it.at in args[1].toLong()..args[2].toLong()) &&
                     (!replyPaged || it.at < args[offset].toLong() || it.at == args[offset + 1].toLong() && it.id < args[offset + 2].toLong()) &&
                     (!bounded || it.id <= args[3].toLong()) &&
                     (!paged || it.at > args[4].toLong() || it.at == args[5].toLong() && it.id > args[6].toLong()) &&
-                    (!sql.contains("AND (createTime<?") || it.at < args[1].toLong() || it.at <= args[2].toLong() && it.id <= args[3].toLong()) }
+                    (!replyContext || it.at < args[1].toLong() || it.at <= args[2].toLong() && it.id <= args[3].toLong()) }
             val order = when {
                 sql.contains("ORDER BY msgId DESC") -> compareByDescending<Row> { it.id }
                 sql.contains("ORDER BY createTime ASC") -> compareBy<Row> { it.at }.thenBy { it.id }
@@ -318,6 +322,16 @@ class HostAiReadTest {
         assertTrue(s.api.aiCanReply("self", "group@chatroom", batch))
         s.db.tables["message"] = listOf(question, Row(11, now + 900, outgoing = true, talker = "group@chatroom"))
         assertFalse(s.api.aiCanReply("self", "group@chatroom", batch))
+    }
+
+    @Test fun `秒级旧消息时间下仍核对后续手动回复`() {
+        val s = Setup()
+        val now = 1_800_000_000_000L
+        val batch = AiReplyBatch(listOf(AiReplyTarget(1, now, text = "问题")))
+        s.db.tables["message"] = listOf(Row(1, now, text = "问题"))
+        assertTrue(s.api.aiCanReply("self", "friend", batch))
+        s.db.tables["message"] = listOf(Row(1, now, text = "问题"), Row(2, now / 1000 + 2, outgoing = true))
+        assertFalse(s.api.aiCanReply("self", "friend", batch))
     }
 
     @Test fun `三十天总结可完整读取起止边界`() {

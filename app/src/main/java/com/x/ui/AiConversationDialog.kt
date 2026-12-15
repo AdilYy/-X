@@ -30,7 +30,7 @@ internal fun AiConversationDialog(
         show: Boolean, initialTask: AiTask?, conversation: String,
         summaryEnabled: Boolean, replyEnabled: Boolean, replySelected: Boolean, group: Boolean,
         observe: ((AiReplyStatus?) -> Unit) -> AiCancellation,
-        generate: (AiTask, AiTimeRange?, (String) -> Unit, (Result<AiSummaryResult>) -> Unit) -> AiCancellation,
+        generate: (AiTask, AiTimeRange?, (String) -> Unit, (String) -> Unit, (Result<AiSummaryResult>) -> Unit) -> AiCancellation,
         send: (String, (Result<Boolean>) -> Unit) -> AiCancellation,
         toggleReply: (Boolean, (Result<Boolean>) -> Unit) -> AiCancellation,
         onDismiss: () -> Unit, onDismissFinished: () -> Unit,
@@ -59,6 +59,7 @@ internal fun AiConversationDialog(
     var image by remember { mutableStateOf<AiReportImageFile?>(null) }
     var message by remember { mutableStateOf("") }
     var progress by remember { mutableStateOf("") }
+    var streamText by remember { mutableStateOf("") }
     var editStart by remember { mutableStateOf(true) }
     var date by remember { mutableStateOf(LocalDateTime.now()) }
     val apiChannel = remember { ApiMediaRuntime.current }
@@ -121,11 +122,13 @@ internal fun AiConversationDialog(
         val chosenConversation = conversation
         generatedRange = chosen
         image?.let { old -> AiUiWork.run(block = { old.file.delete() }, callback = {}) }; image = null
-        document = null; result = ""; step = AiDialogStep.GENERATING; message = ""
+        document = null; result = ""; streamText = ""; step = AiDialogStep.GENERATING; message = ""
         progress = "正在读取并整理文字…"
         operation.start("正在生成", { callback -> generate(task, chosen,
-                { if (show && step == AiDialogStep.GENERATING) progress = it }, callback) }) { response ->
+                { if (show && step == AiDialogStep.GENERATING) progress = it },
+                { if (show && step == AiDialogStep.GENERATING) streamText = it }, callback) }) { response ->
             response.onSuccess { value ->
+                streamText = ""
                 result = value.text
                 if (task == AiTask.READ) step = AiDialogStep.RESULT
                 else {
@@ -142,7 +145,7 @@ internal fun AiConversationDialog(
                         }.onFailure { message = it.message ?: "结果排版失败"; step = AiDialogStep.FAILED }
                     }
                 }
-            }.onFailure { message = it.message ?: "生成失败"; step = AiDialogStep.FAILED }
+            }.onFailure { streamText = ""; message = it.message ?: "生成失败"; step = AiDialogStep.FAILED }
         }
     }
     fun saveImage() {
@@ -276,7 +279,7 @@ internal fun AiConversationDialog(
                             editStart = false; date = LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(range.end), ZoneId.systemDefault()); step = AiDialogStep.DATE
                         })
                     }
-                    AiSupportingText("按聊天总结设置里的「总结要求」生成，会统计所选时段内全部消息；媒体不读取内容。")
+                    AiSupportingText("按聊天总结设置里的「总结要求」生成，会统计所选时段内全部消息；文字、引用、链接、文件和小程序卡片的文字参与总结，图片、视频、语音、表情等媒体只统计条数、不读取内容。")
                     XTabs(AiResultStyle.entries.map { it.title }, output.ordinal,
                             onSelected = { output = AiResultStyle.entries[it] }, horizontalPadding = 0.dp)
                     AiSupportingText("最长30天；文字和图片使用同一份总结结果。")
@@ -290,6 +293,7 @@ internal fun AiConversationDialog(
                         else -> Triple("正在发送", "处理完成后请在原会话核对。", 1f)
                     }
                     XProgressCard(shown.first, shown.second, shown.third)
+                    if (step == AiDialogStep.GENERATING && streamText.isNotBlank()) AiStreamPreview(streamText)
                 }
                 AiDialogStep.FAILED -> {
                     Text(if (message.contains("没有") && message.contains("消息")) "所选时间段没有文字消息" else "本次未能生成", style = MiuixTheme.textStyles.headline2)
@@ -305,6 +309,23 @@ internal fun AiConversationDialog(
 
 @Composable
 internal fun AiSummaryPreview(text: String) { SelectionContainer { Text(text.trim(), style = MiuixTheme.textStyles.paragraph) } }
+
+@Composable
+private fun AiStreamPreview(text: String) {
+    val preview = remember(text) {
+        val trimmed = text.trimStart()
+        val limit = 600
+        if (trimmed.length <= limit) trimmed else {
+            val start = (trimmed.length - limit).let { offset ->
+                trimmed.indexOf('\n', offset).takeIf { it in offset + 1 until trimmed.length }?.plus(1) ?: offset
+            }
+            "…" + trimmed.substring(start)
+        }
+    }
+    Text(preview, modifier = Modifier.fillMaxWidth(), style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 8,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+}
 
 internal fun android.content.Context.reportActivity(): android.app.Activity? {
     var current: android.content.Context? = this

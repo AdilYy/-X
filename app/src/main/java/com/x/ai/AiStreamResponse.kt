@@ -3,14 +3,16 @@ package com.x.ai
 import kotlinx.serialization.json.*
 import java.io.BufferedReader
 
-/** SSE 完整响应与分片函数参数的合并。 */
+/** SSE 完整响应与分片函数参数的合并；onDelta 收到当前响应已累计的正文。 */
 internal object AiStreamResponse {
-    fun read(reader: BufferedReader, format: AiFormat, check: () -> Unit): JsonObject {
+    fun read(reader: BufferedReader, format: AiFormat, onDelta: ((String) -> Unit)? = null,
+             check: () -> Unit): JsonObject {
         var terminal: JsonObject? = null
         var finished = false
         var usage: JsonElement? = null
         var finish: JsonElement? = null
         val content = StringBuilder()
+        val streamed = StringBuilder()
         val messageFields = LinkedHashMap<String, JsonElement>()
         val calls = sortedMapOf<Int, MutableMap<String, JsonElement>>()
         val data = ArrayList<String>()
@@ -22,6 +24,12 @@ internal object AiStreamResponse {
             if (root["error"] != null) error("流式服务返回错误")
             if (format == AiFormat.RESPONSES) {
                 val type = (root["type"] as? JsonPrimitive)?.contentOrNull
+                if (type == "response.output_text.delta") {
+                    (root["delta"] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotEmpty)?.let { delta ->
+                        streamed.append(delta)
+                        onDelta?.invoke(streamed.toString())
+                    }
+                }
                 if (type in setOf("response.completed", "response.incomplete", "response.failed")) {
                     terminal = root["response"] as? JsonObject; finished = true
                 }
@@ -31,7 +39,10 @@ internal object AiStreamResponse {
                 val choice = (root["choices"] as? JsonArray)?.firstOrNull() as? JsonObject ?: return
                 choice["finish_reason"]?.takeUnless { it == JsonNull }?.let { finish = it }
                 val delta = choice["delta"] as? JsonObject ?: return
-                (delta["content"] as? JsonPrimitive)?.contentOrNull?.let(content::append)
+                (delta["content"] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotEmpty)?.let { delta ->
+                    content.append(delta)
+                    onDelta?.invoke(content.toString())
+                }
                 delta.filterKeys { it !in setOf("content", "role", "tool_calls") }.forEach { (key, value) ->
                     if (value is JsonPrimitive && value.isString) {
                         messageFields[key] = JsonPrimitive((messageFields[key] as? JsonPrimitive)?.contentOrNull.orEmpty() + value.content)

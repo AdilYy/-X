@@ -16,6 +16,9 @@ internal enum class AiMessageKind(val title: String) {
 
 /** 聊天消息的内容分类、发送者与可读文字。 */
 internal object AiMessageContent {
+    /** 聊天总结可上传的文字素材类型：文字、引用、链接、文件和小程序卡片的可读文字。 */
+    val SUMMARY_TEXT_KINDS = setOf(AiMessageKind.TEXT, AiMessageKind.QUOTE,
+            AiMessageKind.LINK, AiMessageKind.FILE, AiMessageKind.MINI_PROGRAM)
     fun kind(message: AiMessage): AiMessageKind? = when (message.type and 0xFFFF) {
         10000, 10002, 9999 -> null
         1 -> AiMessageKind.TEXT.takeIf { message.text.isNotBlank() }
@@ -55,6 +58,10 @@ internal object AiMessageContent {
 
     fun replyText(message: AiMessage, group: Boolean): String? = readable(message, group).takeIf(String::isNotBlank)
             ?: if (kind(message) == AiMessageKind.IMAGE) "请理解并回复这张图片" else null
+
+    /** 聊天总结上传给模型的可读文字；其余类型只计入统计。 */
+    fun summaryText(message: AiMessage, group: Boolean): String? =
+            if (kind(message) in SUMMARY_TEXT_KINDS) readable(message, group).takeIf(String::isNotBlank) else null
 
     fun readable(message: AiMessage, group: Boolean): String {
         val body = body(message, group)

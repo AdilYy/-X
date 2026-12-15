@@ -180,6 +180,29 @@ class AiClientTest {
         }
     }
 
+    @Test fun `流式总结请求接收累计正文并保留用量`() {
+        val request = AtomicReference<JsonObject>()
+        val deltas = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val records = mutableListOf<AiUsage>()
+        withServer({ exchange ->
+            request.set(Json.parseToJsonElement(exchange.requestBody.readBytes().toString(Charsets.UTF_8)).jsonObject)
+            val stream = "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"思考\"}}]}\n\n" +
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"第一\"}}]}\n\n" +
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"第二\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5,\"total_tokens\":15}}\n\n" +
+                    "data: [DONE]\n\n"
+            val bytes = stream.toByteArray(Charsets.UTF_8)
+            exchange.responseHeaders.add("Content-Type", "text/event-stream; charset=utf-8")
+            exchange.sendResponseHeaders(200, bytes.size.toLong()); exchange.responseBody.use { it.write(bytes) }
+        }) { address ->
+            val call = AiCall(recordUsage = { records.add(it) })
+            call.streamDelta = { deltas.add(it) }
+            assertEquals("第一第二", call.generate(AiOptions(address, "key", "model"), AiTask.SUMMARY, "素材"))
+            assertEquals(true, request.get()["stream"]?.jsonPrimitive?.boolean)
+            assertEquals(listOf("第一", "第一第二"), deltas.toList())
+            assertEquals(listOf(AiUsage(10, 5, 15)), records)
+        }
+    }
+
     @Test fun `Responses使用独立请求格式并只读取最终正文`() {
         val request = AtomicReference<JsonObject>()
         withServer({ exchange ->
@@ -340,6 +363,21 @@ class AiClientTest {
     @Test fun `被截断的ChatCompletions正文不能自动发送`() {
         withServer({ it.respond("""{"choices":[{"finish_reason":"length","message":{"content":"半条内容"}}]}""") }) { address ->
             assertTrue(runCatching { AiCall().generate(AiOptions(address, "key", "model"), AiTask.REPLY, "问题") }.isFailure)
+        }
+    }
+
+    @Test fun `聊天总结允许保留达到输出上限时已生成的正文`() {
+        withServer({ it.respond("""{"choices":[{"finish_reason":"length","message":{"content":"半条事实清单"}}]}""") }) { address ->
+            val call = AiCall()
+            assertEquals("半条事实清单", call.generate(AiOptions(address, "key", "model"), AiTask.SUMMARY,
+                    "素材", allowTruncated = true))
+            assertTrue(runCatching { call.generate(AiOptions(address, "key", "model"), AiTask.SUMMARY, "素材") }.isFailure)
+        }
+        withServer({ it.respond("""{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"message","content":[{"type":"output_text","text":"半条总结"}]}]}""") }) { address ->
+            val call = AiCall()
+            assertEquals("半条总结", call.generate(AiOptions(address, "key", "model", AiFormat.RESPONSES), AiTask.SUMMARY,
+                    "素材", allowTruncated = true))
+            assertTrue(runCatching { call.generate(AiOptions(address, "key", "model", AiFormat.RESPONSES), AiTask.SUMMARY, "素材") }.isFailure)
         }
     }
 

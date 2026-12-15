@@ -66,9 +66,8 @@ internal class AiSummaryCollector(private val owner: String, private val talker:
         kinds[kind] = kinds.getOrDefault(kind, 0) + 1
         if (sender.isBlank()) unknown++ else counts[sender] = counts.getOrDefault(sender, 0) + 1
         val shown = if (message.outgoing) "我" else if (sender.isBlank()) "群成员（身份未知）" else display(sender)
-        // 统计已按全类型记账，素材只上传文字与引用：图片、表情、语音、文件、链接、小程序等仅计数，不占上下文。
-        if (kind != AiMessageKind.TEXT && kind != AiMessageKind.QUOTE) return null
-        val text = AiMessageContent.readable(message, group).takeIf(String::isNotBlank) ?: return null
+        // 统计按全类型记账，素材只上传文字、引用、链接、文件和小程序卡片的可读文字，其余媒体仅计数。
+        val text = AiMessageContent.summaryText(message, group) ?: return null
         return "[${message.id} · ${AiTimeRange.format(message.at)}] $shown：$text"
     }
 

@@ -2,9 +2,14 @@ package com.x.ai
 
 /** 当前提问和历史消息对应的图片附件。 */
 internal object AiReplyImages {
-    data class Source(val message: Long, val digest: String?, val path: String, val required: Boolean)
+    const val MAX_HISTORY = 8
 
-    fun sources(messages: List<AiMessage>, target: AiReplyTarget): List<Source> {
+    data class Source(val message: Long, val digest: String?, val path: String, val required: Boolean)
+    data class Selection(val attached: List<Source>, val omitted: List<Source>)
+
+    /** 当前消息的图片全部保留，更早的历史图片只保留最近 maxHistory 张，其余归入省略。 */
+    fun select(messages: List<AiMessage>, target: AiReplyTarget, maxHistory: Int = MAX_HISTORY): Selection {
+        require(maxHistory >= 0)
         val current = AiMessage(target.id, target.at, false, target.rawContent ?: target.text, target.type, target.mediaPath)
         val history = messages.asReversed().filter { it.id != target.id &&
                 (it.at < target.at || it.at == target.at && it.id < target.id) }
@@ -13,8 +18,11 @@ internal object AiReplyImages {
             val matching = history.firstOrNull { it.digest != null && it.digest == image.digest && it.path.isNotBlank() }
             if (image.path.isBlank() && matching != null) image.copy(path = matching.path) else image
         }
-        return (listOfNotNull(latest) + history)
+        val distinct = (listOfNotNull(latest) + history)
                 .distinctBy { it.digest?.takeIf(String::isNotBlank) ?: it.path.ifBlank { "message:${it.message}" } }
+        val primary = distinct.filter { it.required }
+        val secondary = distinct.filterNot { it.required }
+        return Selection(primary + secondary.take(maxHistory), secondary.drop(maxHistory))
     }
 
     private fun source(message: AiMessage, required: Boolean): Source? {

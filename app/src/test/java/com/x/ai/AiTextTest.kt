@@ -9,13 +9,24 @@ class AiTextTest {
         assertEquals("[1] 对方：第一条\n[2] 我：第二条", AiText.transcript(input))
     }
 
-    @Test fun `回复背景和提问不受旧字符上限截断`() {
-        val background = "早期背景" + "字".repeat(40_000)
-        val question = "当前提问" + "文".repeat(40_000)
-        val text = AiText.replyInput(listOf(AiMessage(1, 1, true, background)),
-                AiReplyBatch(listOf(AiReplyTarget(2, 2, text = question))), false)
-        assertTrue(text.contains(background))
-        assertTrue(text.contains(question))
+    @Test fun `回复输入总长受限且优先保留较新消息`() {
+        val background = (1..10).map { AiMessage(it.toLong(), it.toLong(), true, "第${it}条" + "旧".repeat(10_000)) }
+        val question = "当前提问" + "文".repeat(20_000)
+        val text = AiText.replyInput(background, AiReplyBatch(listOf(AiReplyTarget(11, 11, text = question))), false)
+        assertTrue(text.length <= AiText.MAX_REPLY_INPUT_CHARS)
+        assertTrue(text.contains("当前提问"))
+        assertTrue(text.contains("第10条"))
+        assertFalse(text.contains("第1条"))
+        assertTrue(text.contains("…（已截断）"))
+    }
+
+    @Test fun `单条超长消息按单条上限截断`() {
+        val huge = "开头" + "长".repeat(40_000) + "结尾"
+        val text = AiText.replyInput(emptyList(), AiReplyBatch(listOf(AiReplyTarget(1, 1, text = huge))), false)
+        assertTrue(text.length <= AiText.MAX_REPLY_INPUT_CHARS)
+        assertTrue(text.contains("开头"))
+        assertTrue(text.contains("…（已截断）"))
+        assertFalse(text.contains("结尾"))
     }
 
     @Test fun `域名与版本根路径可生成完整端点`() {
@@ -57,6 +68,19 @@ class AiTextTest {
         assertTrue(input.contains("提问者 alice"))
         assertTrue(input.contains("问题"))
         assertFalse(input.contains("后续闲聊"))
+    }
+
+    @Test fun `正文显式艾特机器人名称可识别且不误判相似名称`() {
+        assertTrue(AiText.mentionsAny("@小X\u2005来首音乐", listOf("小X")))
+        assertTrue(AiText.mentionsAny("来首音乐 @小X", listOf("小X")))
+        assertTrue(AiText.mentionsAny("前面 @小X，来首音乐", listOf("小X")))
+        assertTrue(AiText.mentionsAny("@小X", listOf("小X")))
+        assertTrue(AiText.mentionsAny("@小X 来首音乐", listOf("", "  ", "小X")))
+        assertFalse(AiText.mentionsAny("@小X同学 你好", listOf("小X")))
+        assertFalse(AiText.mentionsAny("a@小X 你好", listOf("小X")))
+        assertFalse(AiText.mentionsAny("@别人 来首音乐", listOf("小X")))
+        assertFalse(AiText.mentionsAny("@小X 来首音乐", listOf("", "  ")))
+        assertFalse(AiText.mentionsAny("来首音乐", listOf("小X")))
     }
 
     @Test fun `今天与昨天按同一给定时刻取本地日期且不重复零点消息`() {
@@ -122,5 +146,32 @@ class AiTextTest {
         assertTrue(input.contains("小林：改到十点"))
         assertTrue(input.contains("原定九点"))
         assertFalse(AiTask.REPLY.instruction.contains("简短"))
+    }
+
+    @Test fun `自动回复清理常见Markdown标记并保留段落与代码`() {
+        val raw = "### 周六安排\n\n**下午三点**开会，见 `会议室`。\n- 带上[议程](https://example.com/a)\n\n```kotlin\nval x = 1\n```\n正文"
+        val text = AiText.chatStyle(raw)
+        assertTrue(text.startsWith("周六安排"))
+        assertTrue(text.contains("下午三点开会，见 会议室。"))
+        assertTrue(text.contains("\n带上议程 https://example.com/a\n"))
+        assertTrue(text.contains("val x = 1"))
+        assertFalse(text.contains("**"))
+        assertFalse(text.contains("`"))
+        assertFalse(text.contains("###"))
+        assertFalse(text.contains("```"))
+        assertEquals("正常聊天\n第二行", AiText.chatStyle("正常聊天\n第二行"))
+        assertEquals(AiCall.MEDIA_ONLY, AiText.chatStyle(AiCall.MEDIA_ONLY))
+    }
+
+    @Test fun `带媒体时不发送模型正文`() {
+        assertEquals("", AiText.mediaBody(AiCall.MEDIA_ONLY, true))
+        assertEquals("好的", AiText.mediaBody("好的", false))
+        assertEquals("完整说明", AiText.mediaBody("完整说明", false))
+        assertEquals("", AiText.mediaBody("好的，已生成", true))
+        assertEquals("", AiText.mediaBody("图片已经生成好了，请查收", true))
+        assertEquals("", AiText.mediaBody("第一行\n第二行\n第三行", true))
+        val long = "这是一段完整的说明文字".repeat(6)
+        assertEquals("", AiText.mediaBody(long, true))
+        assertEquals("", AiText.mediaBody(AiCall.MEDIA_ONLY, false))
     }
 }

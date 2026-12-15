@@ -1,6 +1,6 @@
 package com.x.ai
 
-internal data class AiDigestTopic(val name: String, val count: Int?)
+internal data class AiDigestTopic(val name: String, val count: Int?, val summary: String = "")
 internal data class AiDigestFact(val title: String, val body: String)
 internal data class AiDigestQuote(val text: String, val speaker: String)
 
@@ -9,7 +9,7 @@ internal data class AiSummaryDigest(val headline: String, val keys: List<String>
                                     val facts: List<AiDigestFact>, val quotes: List<AiDigestQuote>) {
     companion object {
         private val bullet = Regex("^\\s*(?:\\d+\\s*[.、)）]|[-*·•>])\\s*")
-        private val topicCount = Regex("^(.*?)\\s*(?:约|共)?\\s*(\\d+)\\s*条.*$")
+        private val topicCount = Regex("^(.*?)\\s*(?:约|共)?\\s*(\\d+)\\s*条(?:消息|讨论)?\\s*(?:[：:]\\s*(.*))?$")
         private val speaker = Regex("[（(]\\s*([^（()）]{1,16})\\s*[)）]\\s*$")
         private val speakerDecor = Regex("^[—–\\-－·*•\\s]+|[—–\\-－·*•\\s]+$")
         private val quoteMark = Regex("^[\"“”'‘’「」]+|[\"“”'‘’「」]+$")
@@ -35,8 +35,10 @@ internal data class AiSummaryDigest(val headline: String, val keys: List<String>
                     .map { if (it.length > 48) it.take(47) + "…" else it }
             val topics = lines(pick("主要话题", "话题")).mapNotNull { line ->
                 val match = topicCount.matchEntire(line)
-                if (match != null && match.groupValues[1].isNotBlank()) AiDigestTopic(match.groupValues[1].trim().take(20), match.groupValues[2].toIntOrNull())
-                else if (line.length <= 26) AiDigestTopic(line, null) else null
+                if (match != null && match.groupValues[1].isNotBlank()) {
+                    AiDigestTopic(match.groupValues[1].trim().take(20), match.groupValues[2].toIntOrNull(),
+                            match.groupValues.getOrNull(3)?.trim().orEmpty().take(40))
+                } else if (line.length <= 26) AiDigestTopic(line, null) else null
             }.take(5)
             val facts = run {
                 val rows = lines(pick("重要事项", "事项", "共识", "待办", "约定"))

@@ -47,9 +47,9 @@ internal class AutoReplyCoordinator(
         if (outgoing) { XLog.trace(TAG, "收到本人消息，取消旧回复 talker=${talker.take(64)} msg=$message"); cancel(owner, talker); return }
         if (!trigger) { drop("消息没有可回复内容"); return }
         if (!allowed(owner, talker)) { drop("自动回复未启用或会话未选中"); return }
-        if (AiText.groupChat(talker) && (!mentioned || !AiText.singleChat(sender) || sender == owner)) {
-            drop("群聊未真实@我")
-            return
+        if (AiText.groupChat(talker)) {
+            if (!mentioned) { drop("群聊未@我"); return }
+            if (!AiText.singleChat(sender) || sender == owner) { drop("群聊发送者无效"); return }
         }
         val now = clock()
         if (at > now + 5000) { drop("消息时间在未来"); return }

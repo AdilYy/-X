@@ -497,13 +497,14 @@ class HostWriteApi internal constructor(private val context: FeatureContext,
                     found.add(id)
                 }
             }
+            val first = batch.targets.first()
             val outgoing = query.invoke(database,
-                    "SELECT msgId,createTime,type,isSend FROM $table WHERE talker=? AND isSend=1 ORDER BY createTime DESC,msgId DESC", arrayOf(talker))
+                    "SELECT msgId,createTime,type,isSend FROM $table WHERE talker=? AND isSend=1 AND (createTime>=? OR (createTime<? AND createTime>=?)) ORDER BY createTime DESC,msgId DESC",
+                    arrayOf(talker, (first.at / 1000 * 1000).toString(), "100000000000", (first.at / 1000).toString()))
                     as? android.database.Cursor ?: error("本人回复无法核对")
             outgoing.use {
                 while (it.moveToNext()) {
                     val at = aiTime(it.getLong(1)) / 1000
-                    val first = batch.targets.first()
                     val id = it.getLong(0)
                     if (at < first.at / 1000 || at == first.at / 1000 && id <= first.id) break
                     if (id !in automated) return false

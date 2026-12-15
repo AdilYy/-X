@@ -3,16 +3,22 @@ package com.x.ai
 import com.x.core.XLog
 import kotlinx.serialization.json.*
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.charset.Charset
+import java.util.zip.GZIPInputStream
 
 /**
  * 自动回复默认可用的网页搜索与正文读取。
  */
 internal object AiWebTools {
     private const val TIMEOUT_MS = 12_000
-    private const val MAX_BODY_BYTES = 2 * 1024 * 1024
+    private const val MAX_BODY_BYTES = 8 * 1024 * 1024
+    private const val MAX_SEARCH_RESULTS = 6
+    private const val MAX_TITLE_CHARS = 200
+    private const val MAX_DESCRIPTION_CHARS = 400
+    private const val MAX_PAGE_CHARS = 12_000
     private const val UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
     val schema: JsonArray = buildJsonArray {
@@ -55,7 +61,7 @@ internal object AiWebTools {
             val function = item.jsonObject.getValue("function").jsonObject
             val name = function.getValue("name").jsonPrimitive.content
             registry.add(name, function.getValue("description").jsonPrimitive.content,
-                    function.getValue("parameters").jsonObject) { args -> verify(); run(name, args.toString(), call) }
+                    function.getValue("parameters").jsonObject, parallel = true) { args -> verify(); run(name, args.toString(), call) }
         }
     }
 
@@ -73,12 +79,17 @@ internal object AiWebTools {
         }
         val document = factory.newDocumentBuilder().parse(java.io.ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8)))
         val items = document.getElementsByTagName("item")
-        val results = (0 until items.length).mapNotNull { index ->
-            val item = items.item(index) as? org.w3c.dom.Element ?: return@mapNotNull null
+        val results = ArrayList<String>(MAX_SEARCH_RESULTS)
+        val seen = HashSet<String>()
+        for (index in 0 until items.length) {
+            if (results.size >= MAX_SEARCH_RESULTS) break
+            val item = items.item(index) as? org.w3c.dom.Element ?: continue
             fun text(name: String): String = item.getElementsByTagName(name).item(0)?.textContent.orEmpty().trim()
             val url = text("link")
-            if (!isPublicUrl(url)) return@mapNotNull null
-            "${text("title")}\n$url\n${htmlToText(text("description"))}"
+            if (!isPublicUrl(url) || !seen.add(url)) continue
+            val title = clip(text("title"), MAX_TITLE_CHARS)
+            val description = clip(htmlToText(text("description")), MAX_DESCRIPTION_CHARS)
+            results += "$title\n$url\n$description"
         }
         return results.joinToString("\n\n").ifBlank { "本次搜索没有返回可读结果；不能据此声称目标事实不存在。" }
     }
@@ -88,7 +99,14 @@ internal object AiWebTools {
         require(isPublicUrl(url)) { "只能读取公网网页" }
         val text = htmlToText(httpGet(url, call))
         require(text.isNotBlank()) { "页面没有可读正文" }
-        return "网页正文：\n$text"
+        return "网页正文：\n" + clip(text, MAX_PAGE_CHARS)
+    }
+
+    private fun clip(value: String, limit: Int): String {
+        if (value.length <= limit) return value
+        var end = limit.coerceAtLeast(0)
+        if (end > 0 && value[end - 1].isHighSurrogate()) end--
+        return value.substring(0, end) + "…（后文已省略）"
     }
 
     private fun httpGet(url: String, call: AiCall, redirects: Int = 0): String {
@@ -105,6 +123,7 @@ internal object AiWebTools {
             connection.readTimeout = TIMEOUT_MS
             connection.setRequestProperty("User-Agent", UA)
             connection.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9")
+            connection.setRequestProperty("Accept-Encoding", "gzip")
             val code = connection.responseCode
             if (code in 300..399) {
                 require(redirects < 5) { "网页重定向次数过多" }
@@ -113,25 +132,32 @@ internal object AiWebTools {
                 return httpGet(next, call, redirects + 1)
             }
             require(code in 200..299) { "HTTP $code" }
-            val output = ByteArrayOutputStream()
-            connection.inputStream.use { input ->
-                val buffer = ByteArray(8192)
-                while (true) {
-                    call.check()
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    output.write(buffer, 0, count)
-                    require(output.size() <= MAX_BODY_BYTES) { "网页内容过大" }
-                }
-            }
-            val encoding = Regex("charset=\\s*[\"']?([^;\\s\"']+)", RegexOption.IGNORE_CASE)
-                    .find(connection.contentType.orEmpty())?.groupValues?.get(1)
-            val charset = encoding?.let { runCatching { Charset.forName(it) }.getOrNull() } ?: Charsets.UTF_8
-            return String(output.toByteArray(), charset)
+            return readBody(connection.inputStream, connection.contentEncoding, connection.contentType, check = call::check)
         } finally {
             detach()
             connection.disconnect()
         }
+    }
+
+    /** 读取响应正文，按声明解压并限制解压后的字节数。 */
+    internal fun readBody(stream: InputStream, contentEncoding: String?, contentType: String?,
+                          maxBytes: Int = MAX_BODY_BYTES, check: () -> Unit = {}): String {
+        val input = if (contentEncoding.orEmpty().contains("gzip", ignoreCase = true)) GZIPInputStream(stream) else stream
+        val output = ByteArrayOutputStream()
+        input.use { source ->
+            val buffer = ByteArray(8192)
+            while (true) {
+                check()
+                val count = source.read(buffer)
+                if (count < 0) break
+                output.write(buffer, 0, count)
+                require(output.size() <= maxBytes) { "网页内容过大" }
+            }
+        }
+        val encoding = Regex("charset=\\s*[\"']?([^;\\s\"']+)", RegexOption.IGNORE_CASE)
+                .find(contentType.orEmpty())?.groupValues?.get(1)
+        val charset = encoding?.let { runCatching { Charset.forName(it) }.getOrNull() } ?: Charsets.UTF_8
+        return String(output.toByteArray(), charset)
     }
 
     private fun htmlToText(html: String): String = html

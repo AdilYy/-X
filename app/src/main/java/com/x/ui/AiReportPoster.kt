@@ -317,29 +317,31 @@ internal object AiReportPoster {
     private fun topicsCard(digest: AiSummaryDigest, pen: Pen): Card {
         if (digest.topics.isEmpty()) return blankCard(LEFT, "主要话题", TEAL, GLYPH_HASH, pen)
         val content = LEFT - CX * 2
-        val gap = 12
-        // 固定五列：话题少时只占左侧几格，格子宽度不随数量变宽。
-        val columns = 5
-        val cellWidth = (content - gap * (columns - 1)) / columns
-        val rows = (digest.topics.size + columns - 1) / columns
-        val cellHeight = 66
-        val height = HEAD + rows * cellHeight + (rows - 1) * gap + FOOT
+        val gap = 8
+        val rowHeight = 42
+        val nameWidth = 150
+        val height = HEAD + digest.topics.size * rowHeight + (digest.topics.size - 1) * gap + FOOT
         return Card(LEFT, height) { canvas, h ->
             pen.canvas = canvas
             pen.round(0f, 0f, LEFT.toFloat(), h.toFloat(), 24f, pen.colors.card)
             titleRow(pen, LEFT, "主要话题", TEAL, "共 ${digest.topics.size} 个", GLYPH_HASH)
             digest.topics.forEachIndexed { index, topic: AiDigestTopic ->
                 val color = TOPIC_COLORS[index % TOPIC_COLORS.size]
-                val x = (CX + (index % columns) * (cellWidth + gap)).toFloat()
-                val y = (HEAD + (index / columns) * (cellHeight + gap)).toFloat()
-                pen.round(x, y, cellWidth.toFloat(), cellHeight.toFloat(), 16f, tint(color, .07f))
-                val name = pen.ellipsize(topic.name, 14.5f, (cellWidth - 24).toFloat(), true)
-                val hasCount = topic.count != null
-                pen.mid(name, x + cellWidth / 2f, y + (if (hasCount) 26f else cellHeight / 2f), 14.5f, color, true,
-                        Paint.Align.CENTER)
-                if (hasCount) {
-                    pen.mid("${topic.count} 条讨论", x + cellWidth / 2f, y + 47f, 12f, pen.colors.secondary, false,
-                            Paint.Align.CENTER)
+                val y = (HEAD + index * (rowHeight + gap)).toFloat()
+                val center = y + rowHeight / 2f
+                pen.round(CX.toFloat(), y, content.toFloat(), rowHeight.toFloat(), 14f, tint(color, .07f))
+                pen.mid("${index + 1}", (CX + 14).toFloat(), center, 12f, color, true)
+                val nameX = (CX + 32).toFloat()
+                pen.mid(pen.ellipsize(topic.name, 14.5f, nameWidth.toFloat(), true), nameX, center, 14.5f, color, true)
+                val right = (CX + content - 14).toFloat()
+                val count = topic.count?.let { "$it 条" }
+                val countWidth = if (count == null) 0f else pen.width(count, 12f, true)
+                if (count != null) pen.mid(count, right, center, 12f, pen.colors.secondary, true, Paint.Align.RIGHT)
+                val summaryX = nameX + nameWidth + 10f
+                val summaryRight = right - countWidth - 12f
+                if (topic.summary.isNotBlank() && summaryRight > summaryX) {
+                    pen.mid(pen.ellipsize(topic.summary, 12.5f, summaryRight - summaryX), summaryX, center, 12.5f,
+                            pen.colors.secondary)
                 }
             }
         }

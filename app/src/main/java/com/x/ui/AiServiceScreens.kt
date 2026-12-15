@@ -20,7 +20,7 @@ internal object AiUiConfigChanges {
 private fun routeKey(route: AiModelRoute): String = "${route.providerId}|${route.modelId}"
 private fun parseRouteKey(value: String): AiModelRoute? {
     val separator = value.indexOf('|')
-    if (separator <= 0 || separator == value.lastIndex) return null
+    if (separator <= 0) return null
     return AiModelRoute(value.substring(0, separator), value.substring(separator + 1))
 }
 private fun modelStatus(model: AiModel): String {
@@ -120,7 +120,7 @@ internal fun AiConfigScreen(
                             available.map { it.id }.toSet(), models.size.coerceAtLeast(1)) { enabled ->
                         models = models.map { it.copy(enabled = it.id in enabled) }
                         if (modelId !in enabled) modelId = available.firstOrNull { it.id in enabled }?.id.orEmpty()
-                        routes = routes.filterValues { it.providerId != current.id || it.modelId in enabled }
+                        routes = routes.filterValues { it.providerId != current.id || it.modelId.isBlank() || it.modelId in enabled }
                     }
                 }
             }
@@ -140,9 +140,10 @@ internal fun AiConfigScreen(
                 if (candidate.id == active?.id) candidate.copy(models = models, defaultModelId = modelId) else candidate
             }
             val fallback = models.firstOrNull { it.id == modelId && it.enabled }
-            listOf(AiCapability.CHAT, AiCapability.SUMMARY, AiCapability.IMAGE_GENERATION).forEach { capability ->
+            listOf(AiCapability.CHAT, AiCapability.SUMMARY, AiCapability.IMAGE_GENERATION,
+                    AiCapability.AUDIO_GENERATION, AiCapability.VIDEO_GENERATION).forEach { capability ->
                 val title = capability.title
-                val image = capability == AiCapability.IMAGE_GENERATION
+                val media = capability !in setOf(AiCapability.CHAT, AiCapability.SUMMARY)
                 val pool = candidates.flatMap { provider ->
                     provider.models.filter { it.enabled }
                             .map { model -> provider to model }
@@ -150,20 +151,29 @@ internal fun AiConfigScreen(
                 val choices = pool.map { (provider, model) ->
                     XChoiceOverlay.Choice(routeKey(AiModelRoute(provider.id, model.id)), model.displayName,
                             "${provider.name} · ${modelStatus(model)}")
-                }
+                } + if (capability == AiCapability.AUDIO_GENERATION) {
+                    candidates.map { provider ->
+                        XChoiceOverlay.Choice(routeKey(AiModelRoute(provider.id, "")), "服务默认语音",
+                                "${provider.name} · 不指定模型，由服务选择默认语音")
+                    }
+                } else emptyList()
                 val route = routes[capability]
-                val label = route?.let { selected -> candidates.firstOrNull { it.id == selected.providerId }
-                        ?.let { provider -> provider.models.firstOrNull { it.id == selected.modelId }?.let { "${provider.name} · ${it.displayName}" } } }
+                val label = route?.let { selected ->
+                    candidates.firstOrNull { it.id == selected.providerId }?.let { provider ->
+                        if (selected.modelId.isBlank()) "${provider.name} · 服务默认语音"
+                        else provider.models.firstOrNull { it.id == selected.modelId }?.let { "${provider.name} · ${it.displayName}" }
+                    }
+                }
                 XArrowRow(title, icon = XIcons.Ai,
                         summary = when {
                             route != null -> "已单独指定，优先于默认模型"
-                            image -> "按服务实际支持的模型指定，未配置时不调用"
+                            media -> "按服务实际支持的模型指定，未配置时不调用"
                             else -> "未单独指定时使用默认模型"
                         },
-                        value = label ?: if (image) "未启用" else fallback?.let { "默认 · ${it.displayName}" } ?: "尚未配置",
+                        value = label ?: if (media) "未启用" else fallback?.let { "默认 · ${it.displayName}" } ?: "尚未配置",
                         enabled = !busy && choices.isNotEmpty()) {
                     val follow = if (route == null) emptyList() else listOf(
-                            XChoiceOverlay.Choice("", if (image) "不启用" else "跟随默认模型", "清除该能力的单独指定"))
+                            XChoiceOverlay.Choice("", if (media) "不启用" else "跟随默认模型", "清除该能力的单独指定"))
                     dialogs.choose(title, choices + follow, route?.let(::routeKey).orEmpty()) { chosen ->
                         routes = if (chosen.isBlank()) routes - capability
                         else parseRouteKey(chosen)?.let { routes + (capability to it) } ?: routes

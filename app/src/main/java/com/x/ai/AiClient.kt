@@ -27,6 +27,8 @@ internal class AiCall(
     val contextRejectionCount = AtomicInteger()
     val timeoutCount = AtomicInteger()
     @Volatile var requestStage: ((String) -> Unit)? = null
+    /** 不为空时当前生成请求使用流式返回，并接收逐段累计的正文。 */
+    @Volatile var streamDelta: ((String) -> Unit)? = null
     var toolRegistry: AiToolRegistry? = null
     var mediaOutput: ((ByteArray, String) -> Unit)? = null
     var hasMedia: () -> Boolean = { false }
@@ -34,6 +36,9 @@ internal class AiCall(
         private set
     var beforeRequest: () -> Unit = {}
     private val children = java.util.concurrent.CopyOnWriteArrayList<AiCancellation>()
+    private val toolCallCount = AtomicInteger()
+    private val mediaToolCallCount = AtomicInteger()
+    private val onceCalled = ConcurrentHashMap.newKeySet<String>()
 
     fun attach(child: AiCancellation): () -> Unit {
         children.add(child)
@@ -59,7 +64,8 @@ internal class AiCall(
     fun check() { if (stopped.get() || Thread.currentThread().isInterrupted) throw CancellationException() }
 
     fun generate(options: AiOptions, task: AiTask, input: String, prompt: String = "", instruction: String = task.instruction,
-                 maxOutputTokens: Int? = null, images: List<ByteArray> = emptyList(), tools: Boolean = false): String {
+                 maxOutputTokens: Int? = null, images: List<ByteArray> = emptyList(), tools: Boolean = false,
+                 allowTruncated: Boolean = false): String {
         options.validate()
         require(input.isNotBlank()) { "内容为空" }
         check()
@@ -75,6 +81,7 @@ internal class AiCall(
             return if (options.format == AiFormat.RESPONSES) responsesWithTools(options, instructions, input, images, maxOutputTokens)
             else chatWithTools(options, instructions, input, images, maxOutputTokens)
         }
+        val onDelta = streamDelta
         val body = buildJsonObject {
             put("model", options.model.trim())
             maxOutputTokens?.let { require(it > 0); if (options.format == AiFormat.RESPONSES) put("max_output_tokens", it)
@@ -104,9 +111,9 @@ internal class AiCall(
                     })
                 })
             }
-            put("stream", false)
+            put("stream", onDelta != null)
         }
-        val root = request(options, options.endpoint(), body, inputCharacters = input.length)
+        val root = request(options, options.endpoint(), body, inputCharacters = input.length, onDelta = onDelta)
         try { recordUsage(AiUsage.parse(root, options.format)) }
         catch (error: Exception) { XLog.w("X/AI", "用量记录失败：${XLog.errorType(error)}") }
         val text = if (options.format == AiFormat.RESPONSES) {
@@ -115,8 +122,12 @@ internal class AiCall(
             val body = responsesText(messages)
             val incomplete = root["incomplete_details"]?.toString()?.take(160).orEmpty()
             XLog.i("X/AI", "响应解析 format=RESPONSES status=$status messages=${messages.size} bodyChars=${body.length} incomplete=$incomplete")
-            require(status == null || status == "completed") { "模型未完成生成，请缩短内容或调整模型" }
-            require(messages.all { (it["status"] as? JsonPrimitive)?.contentOrNull in setOf(null, "completed") }) { "模型正文尚未生成完成" }
+            val truncated = status == "incomplete" && incomplete.contains("max_output_tokens", ignoreCase = true) && body.isNotBlank()
+            require(status == null || status == "completed" || allowTruncated && truncated) { "模型未完成生成，请缩短内容或调整模型" }
+            require(allowTruncated && truncated || messages.all { (it["status"] as? JsonPrimitive)?.contentOrNull in setOf(null, "completed") }) {
+                "模型正文尚未生成完成"
+            }
+            if (truncated && allowTruncated) XLog.w("X/AI", "模型输出达到上限，保留已生成的 ${body.length} 字")
             body
         } else {
             val choice = (root["choices"] as? JsonArray)?.firstOrNull() as? JsonObject
@@ -128,8 +139,13 @@ internal class AiCall(
                 else -> ""
             }.trim()
             XLog.i("X/AI", "响应解析 format=CHAT finish=$finish bodyChars=${body.length}")
-            require(finish !in setOf("length", "content_filter")) {
-                "模型未完成文字生成，请缩短内容或调整模型"
+            val truncated = finish == "length" && body.isNotBlank()
+            if (truncated && allowTruncated) {
+                XLog.w("X/AI", "模型输出达到上限，保留已生成的 ${body.length} 字")
+            } else {
+                require(finish !in setOf("length", "content_filter")) {
+                    "模型未完成文字生成，请缩短内容或调整模型"
+                }
             }
             body
         }
@@ -142,34 +158,72 @@ internal class AiCall(
         AiWebTools.register(this, this@AiCall)
     }
 
-    private fun runTools(names: List<String>, actions: List<() -> String>): List<String> {
-        require(names.size == actions.size)
-        if (actions.size < 2 || names.any { it !in PARALLEL_WEB_TOOLS }) return actions.map { it() }
-        check()
-        XLog.trace("X/AI", "并行执行联网工具 count=${actions.size}")
-        val jobs = actions.map { action -> WEB_TOOL_EXECUTOR.submit<String> { check(); action() } }
-        webToolJobs.addAll(jobs)
-        if (stopped.get()) jobs.forEach { it.cancel(true) }
-        return try {
-            jobs.map { job -> check(); job.get() }
-        } catch (error: InterruptedException) {
-            jobs.forEach { it.cancel(true) }
-            Thread.currentThread().interrupt()
-            throw CancellationException()
-        } catch (error: ExecutionException) {
-            jobs.forEach { it.cancel(true) }
-            val cause = error.cause
-            if (cause is CancellationException) throw cause
-            if (cause is RuntimeException) throw cause
-            throw IllegalStateException(cause?.message ?: "联网工具执行失败", cause)
-        } finally {
-            jobs.filterNot { it.isDone }.forEach { it.cancel(true) }
-            webToolJobs.removeAll(jobs.toSet())
+    /** 同一轮内同名同参工具只执行一次；全部为只读工具时并行执行，结果按调用顺序返回。 */
+    private fun runTools(names: List<String>, arguments: List<String>, actions: List<() -> String>): List<String> {
+        require(names.size == arguments.size && names.size == actions.size)
+        val positions = LinkedHashMap<String, MutableList<Int>>()
+        for (index in names.indices) {
+            positions.getOrPut("${names[index]}\n${arguments[index]}") { ArrayList() }.add(index)
         }
+        val unique = positions.values.map { it.first() }
+        if (unique.size < names.size) XLog.trace("X/AI", "同轮工具去重 count=${names.size - unique.size}")
+        val allowed = unique.take(MAX_TOOL_CALLS_PER_ROUND)
+        val overflow = unique.drop(MAX_TOOL_CALLS_PER_ROUND).toSet()
+        if (overflow.isNotEmpty()) XLog.trace("X/AI", "单轮工具超出上限 count=${unique.size} limit=$MAX_TOOL_CALLS_PER_ROUND")
+        val results = arrayOfNulls<String>(names.size)
+        val toolRegistry = registry()
+        val outputs = if (allowed.size < 2 || allowed.any { !toolRegistry.isParallel(names[it]) }) allowed.map { actions[it]() }
+        else {
+            check()
+            XLog.trace("X/AI", "并行执行工具 count=${allowed.size}")
+            val jobs = allowed.map { index -> WEB_TOOL_EXECUTOR.submit<String> { check(); actions[index]() } }
+            webToolJobs.addAll(jobs)
+            if (stopped.get()) jobs.forEach { it.cancel(true) }
+            try {
+                jobs.map { job -> check(); job.get() }
+            } catch (error: InterruptedException) {
+                jobs.forEach { it.cancel(true) }
+                Thread.currentThread().interrupt()
+                throw CancellationException()
+            } catch (error: ExecutionException) {
+                jobs.forEach { it.cancel(true) }
+                val cause = error.cause
+                if (cause is CancellationException) throw cause
+                if (cause is RuntimeException) throw cause
+                throw IllegalStateException(cause?.message ?: "联网工具执行失败", cause)
+            } finally {
+                jobs.filterNot { it.isDone }.forEach { it.cancel(true) }
+                webToolJobs.removeAll(jobs.toSet())
+            }
+        }
+        val byIndex = HashMap<Int, String>()
+        allowed.forEachIndexed { position, index -> byIndex[index] = outputs[position] }
+        overflow.forEach { index ->
+            byIndex[index] = AiToolRegistry.errorResult("单轮工具调用超过上限（$MAX_TOOL_CALLS_PER_ROUND 个），本次未执行")
+        }
+        unique.forEach { index ->
+            val value = byIndex.getValue(index)
+            positions.getValue("${names[index]}\n${arguments[index]}").forEach { results[it] = value }
+        }
+        return results.map { requireNotNull(it) }
     }
 
-    private fun finalText(value: String): String = AiPseudoCalls.strip(value).ifBlank {
-        if (hasMedia()) MEDIA_ONLY else error("模型没有生成可发送的正文")
+    private fun toolLimitError(toolRegistry: AiToolRegistry, name: String): String? {
+        if (toolCallCount.incrementAndGet() > MAX_TOOL_CALLS) {
+            return "工具调用次数已达上限（$MAX_TOOL_CALLS 次），请简化问题后重试"
+        }
+        if (toolRegistry.isOnce(name) && !onceCalled.add(name)) {
+            return "工具 $name 每条回复只能调用一次"
+        }
+        if (toolRegistry.isMedia(name) && mediaToolCallCount.incrementAndGet() > MAX_MEDIA_TOOL_CALLS) {
+            return "本条回复媒体生成次数已达上限（$MAX_MEDIA_TOOL_CALLS 次），请直接使用已生成结果"
+        }
+        return null
+    }
+
+    private fun finalText(value: String): String {
+        if (hasMedia()) return MEDIA_ONLY
+        return AiPseudoCalls.strip(value).ifBlank { error("模型没有生成可发送的正文") }
     }
 
     private fun collectMedia(root: JsonObject, options: AiOptions) {
@@ -197,19 +251,24 @@ internal class AiCall(
                 images.forEach { bytes -> add(imagePart(bytes)) }
             })
         }
+        fun recordReceipt(id: String, name: String, arguments: String, result: String) {
+            val signature = "$name\n$arguments"
+            val prior = receipts.putIfAbsent(id, signature to result)
+            if (prior != null) require(prior.first == signature) { "服务端重复使用工具调用编号" }
+            if (name.startsWith(AiToolRegistry.API_TOOL_PREFIX) || registry.isOnce(name)) consume += name
+        }
         fun invokeTool(id: String, name: String, arguments: String): String {
             check(); toolsExecuted = true
             val signature = "$name\n$arguments"
             receipts[id]?.let { require(it.first == signature) { "服务端重复使用工具调用编号" }; return it.second }
-            return registry.run(name, arguments).also {
-                receipts[id] = signature to it
-                if (name.startsWith(AiToolRegistry.API_TOOL_PREFIX)) consume += name
-            }
+            toolLimitError(registry, name)?.let { return AiToolRegistry.errorResult(it) }
+            return registry.run(name, arguments).also { recordReceipt(id, name, arguments, it) }
         }
         var lastText = ""
         var round = 0
         while (true) {
             check()
+            require(round < MAX_TOOL_ROUNDS) { "工具调用轮数已达上限（$MAX_TOOL_ROUNDS 轮），请简化问题后重试" }
             val body = buildJsonObject {
                 put("model", options.model.trim())
                 maxOutputTokens?.let { put("max_tokens", it) }
@@ -251,10 +310,11 @@ internal class AiCall(
                         }
                     })
                 }
-                val toolResults = runTools(pseudo.map { it.first }, pseudo.mapIndexed { index, (name, arguments) ->
+                val toolResults = runTools(pseudo.map { it.first }, pseudo.map { it.second }, pseudo.mapIndexed { index, (name, arguments) ->
                     { invokeTool("call_${round}_$index", name, arguments) }
                 })
                 pseudo.forEachIndexed { index, (name, arguments) ->
+                    recordReceipt("call_${round}_$index", name, arguments, toolResults[index])
                     messages += buildJsonObject {
                         put("role", "tool"); put("tool_call_id", "call_${round}_$index"); put("name", name)
                         put("content", toolResults[index])
@@ -273,10 +333,11 @@ internal class AiCall(
                 Triple(id, function?.text("name").orEmpty(), function?.text("arguments").orEmpty())
             }
             require(parsedCalls.map { it.first }.distinct().size == parsedCalls.size) { "工具调用编号重复" }
-            val toolResults = runTools(parsedCalls.map { it.second }, parsedCalls.map { (id, name, arguments) ->
+            val toolResults = runTools(parsedCalls.map { it.second }, parsedCalls.map { it.third }, parsedCalls.map { (id, name, arguments) ->
                 { invokeTool(id, name, arguments) }
             })
-            parsedCalls.forEachIndexed { index, (id, name, _) ->
+            parsedCalls.forEachIndexed { index, (id, name, arguments) ->
+                recordReceipt(id, name, arguments, toolResults[index])
                 messages += buildJsonObject {
                     put("role", "tool"); put("tool_call_id", id); put("name", name)
                     put("content", toolResults[index])
@@ -292,14 +353,18 @@ internal class AiCall(
         val registry = registry()
         val receipts = ConcurrentHashMap<String, Pair<String, String>>()
         val consume = ConcurrentHashMap.newKeySet<String>()
+        fun recordReceipt(id: String, name: String, arguments: String, result: String) {
+            val signature = "$name\n$arguments"
+            val prior = receipts.putIfAbsent(id, signature to result)
+            if (prior != null) require(prior.first == signature) { "服务端重复使用工具调用编号" }
+            if (name.startsWith(AiToolRegistry.API_TOOL_PREFIX) || registry.isOnce(name)) consume += name
+        }
         fun invokeTool(id: String, name: String, arguments: String): String {
             check(); toolsExecuted = true
             val signature = "$name\n$arguments"
             receipts[id]?.let { require(it.first == signature) { "服务端重复使用工具调用编号" }; return it.second }
-            return registry.run(name, arguments).also {
-                receipts[id] = signature to it
-                if (name.startsWith(AiToolRegistry.API_TOOL_PREFIX)) consume += name
-            }
+            toolLimitError(registry, name)?.let { return AiToolRegistry.errorResult(it) }
+            return registry.run(name, arguments).also { recordReceipt(id, name, arguments, it) }
         }
         val items = mutableListOf<JsonElement>()
         items += buildJsonObject {
@@ -313,6 +378,7 @@ internal class AiCall(
         var round = 0
         while (true) {
             check()
+            require(round < MAX_TOOL_ROUNDS) { "工具调用轮数已达上限（$MAX_TOOL_ROUNDS 轮），请简化问题后重试" }
             val body = buildJsonObject {
                 put("model", options.model.trim())
                 maxOutputTokens?.let { put("max_output_tokens", it) }
@@ -347,10 +413,11 @@ internal class AiCall(
                 }
                 items.addAll(output.filter { it.text("type") != "message" })
                 XLog.trace("X/AI", "正文伪调用 round=$round count=${pseudo.size} names=${pseudo.map { it.first }}")
-                val toolResults = runTools(pseudo.map { it.first }, pseudo.mapIndexed { index, (name, arguments) ->
+                val toolResults = runTools(pseudo.map { it.first }, pseudo.map { it.second }, pseudo.mapIndexed { index, (name, arguments) ->
                     { invokeTool("call_${round}_$index", name, arguments) }
                 })
                 pseudo.forEachIndexed { index, (name, arguments) ->
+                    recordReceipt("call_${round}_$index", name, arguments, toolResults[index])
                     items += buildJsonObject {
                         put("type", "function_call")
                         put("call_id", "call_${round}_$index")
@@ -374,10 +441,11 @@ internal class AiCall(
                 Triple(id, item.text("name").orEmpty(), item.text("arguments").orEmpty())
             }
             require(parsedCalls.map { it.first }.distinct().size == parsedCalls.size) { "工具调用编号重复" }
-            val toolResults = runTools(parsedCalls.map { it.second }, parsedCalls.map { (id, name, arguments) ->
+            val toolResults = runTools(parsedCalls.map { it.second }, parsedCalls.map { it.third }, parsedCalls.map { (id, name, arguments) ->
                 { invokeTool(id, name, arguments) }
             })
-            parsedCalls.forEachIndexed { index, (id, _, _) ->
+            parsedCalls.forEachIndexed { index, (id, name, arguments) ->
+                recordReceipt(id, name, arguments, toolResults[index])
                 items += buildJsonObject {
                     put("type", "function_call_output")
                     put("call_id", id)
@@ -485,20 +553,282 @@ internal class AiCall(
         return images
     }
 
-    private fun authorization(options: AiOptions): Map<String, String> = buildMap {
-        if (options.key.isNotBlank()) put("Authorization", "Bearer ${options.key.trim()}")
-        put("User-Agent", AiUserAgent.value(options.userAgent))
+    /** 语音端点返回音频字节；模型编号可由服务默认，留空时不提交 model。 */
+    fun generateSpeech(options: AiOptions, input: String): ByteArray {
+        options.validate(requireModel = false)
+        val text = input.trim()
+        require(text.isNotEmpty()) { "语音文本为空" }
+        require(text.length <= MAX_SPEECH_INPUT_CHARS) { "语音文本过长，请缩短后重试" }
+        check()
+        val body = buildJsonObject {
+            if (options.model.isNotBlank()) put("model", options.model.trim())
+            put("input", text)
+            put("response_format", "wav")
+        }
+        requestStage?.invoke("正在生成语音")
+        val response = requestBytes(options, options.audioSpeechEndpoint(), body, inputCharacters = text.length,
+                maxBytes = MAX_SPEECH_BYTES, operation = "speech")
+        val json = if (response.contentType.startsWith("application/json", true) ||
+                response.bytes.firstOrNull() == '{'.code.toByte()) {
+            parseServiceError(response.bytes, options.key.trim())
+        } else null
+        require(json == null) { json ?: "语音接口没有返回音频" }
+        return response.bytes
     }
 
-    private fun request(options: AiOptions, endpoint: String, body: JsonObject? = null, inputCharacters: Int = 0): JsonObject {
+    /** 提交视频任务并轮询到完成，下载视频字节返回。 */
+    fun generateVideo(options: AiOptions, prompt: String): ByteArray {
+        options.validate(requireModel = false)
+        val text = prompt.trim()
+        require(text.isNotEmpty()) { "视频描述为空" }
+        require(text.length <= MAX_VIDEO_PROMPT_CHARS) { "视频描述过长，请精简后重试" }
+        check()
+        val body = buildJsonObject {
+            if (options.model.isNotBlank()) put("model", options.model.trim())
+            put("prompt", text)
+            put("wait", false)
+        }
+        requestStage?.invoke("正在提交视频任务")
+        var current = request(options, options.videosEndpoint(), body, inputCharacters = text.length,
+                operationOverride = "video_submit", timeoutMs = 900_000)
+        val submittedId = videoId(current, videoView(current))
+        val startedAt = System.nanoTime()
+        var delay = VIDEO_POLL_INTERVAL_MS
+        var polled = false
+        while (true) {
+            check()
+            val view = videoView(current)
+            val status = (view.text("status") ?: current.text("status")).orEmpty().lowercase()
+            val id = videoId(current, view).ifBlank { submittedId }
+            when (status) {
+                "completed", "succeeded", "success", "done" -> break
+                "failed", "error", "cancelled", "canceled" -> {
+                    val detail = videoFailure(current, view, options.key.trim())
+                    error("视频生成失败" + if (detail.isBlank()) "" else "：$detail")
+                }
+                else -> {
+                    if (status.isBlank() && videoUrls(current).isNotEmpty()) break
+                    require(id.isNotBlank()) { "视频接口没有返回任务编号或视频地址" }
+                    require(System.nanoTime() - startedAt <= VIDEO_TIMEOUT_MS * 1_000_000L) { "视频生成超时，请稍后重试" }
+                    if (polled) {
+                        pause(delay)
+                        delay = (delay * 3 / 2).coerceAtMost(VIDEO_POLL_MAX_MS)
+                    } else polled = true
+                    requestStage?.invoke("视频任务已提交，正在等待生成")
+                    current = request(options, options.videoTaskEndpoint(id), null, inputCharacters = 0,
+                            operationOverride = "video_poll", timeoutMs = 60_000)
+                }
+            }
+        }
+        requestStage?.invoke("正在下载视频")
+        return downloadVideo(options, current, videoId(current, videoView(current)).ifBlank { submittedId })
+    }
+
+    private fun videoView(root: JsonObject): JsonObject {
+        val data = root["data"]
+        return when (data) {
+            is JsonObject -> data
+            is JsonArray -> (data.firstOrNull() as? JsonObject) ?: root
+            else -> root
+        }
+    }
+
+    private fun videoId(root: JsonObject, view: JsonObject): String =
+            listOf(view, root).firstNotNullOfOrNull { obj ->
+                listOf("id", "task_id", "video_id").mapNotNull { obj.text(it) }.firstOrNull { it.isNotBlank() }
+            }.orEmpty()
+
+    private fun videoUrls(root: JsonObject): List<String> {
+        val urls = LinkedHashSet<String>()
+        fun addUrl(value: String?) {
+            val trimmed = value?.trim().orEmpty()
+            if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) urls += trimmed
+        }
+        fun addObject(obj: JsonObject) {
+            listOf("url", "video_url", "content_url").forEach { addUrl(obj.text(it)) }
+        }
+        fun addArray(name: String) {
+            (root[name] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.forEach(::addObject)
+        }
+        addObject(root)
+        (root["data"] as? JsonObject)?.let(::addObject)
+        (root["result"] as? JsonObject)?.let(::addObject)
+        addArray("data")
+        addArray("videos")
+        return urls.toList()
+    }
+
+    private fun videoFailure(root: JsonObject, view: JsonObject, key: String): String {
+        val safe = safeServiceMessage(root.toString(), key)
+        if (safe.isNotBlank()) return safe
+        val message = listOf(view, root).firstNotNullOfOrNull { obj ->
+            listOf("message", "error_message", "msg", "reason").mapNotNull { obj.text(it) }.firstOrNull { it.isNotBlank() }
+        }.orEmpty()
+        return safeServiceMessage(buildJsonObject { put("error", message) }.toString(), key)
+    }
+
+    private fun downloadVideo(options: AiOptions, root: JsonObject, id: String): ByteArray {
+        var failure: Throwable? = null
+        if (id.isNotBlank()) {
+            try {
+                return AiBinaryHttp.request(this, options.videoContentEndpoint(id), authorization(options))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                check()
+                failure = error
+            }
+        }
+        val source = java.net.URI(options.videosEndpoint())
+        fun port(uri: java.net.URI): Int = if (uri.port >= 0) uri.port else if (uri.scheme.equals("https", true)) 443 else 80
+        for (address in videoUrls(root)) {
+            try {
+                val target = com.x.api.ApiRequest.address(address)
+                val same = source.scheme.equals(target.scheme, true) && source.host.equals(target.host, true) &&
+                        port(source) == port(target)
+                return AiBinaryHttp.request(this, address,
+                        if (same) authorization(options) else mapOf("User-Agent" to AiUserAgent.value(options.userAgent)))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                check()
+                failure = error
+            }
+        }
+        throw failure ?: error("视频接口没有返回可下载的视频")
+    }
+
+    private fun pause(milliseconds: Long) {
+        val end = System.nanoTime() + milliseconds * 1_000_000L
+        while (true) {
+            check()
+            val remaining = (end - System.nanoTime()) / 1_000_000L
+            if (remaining <= 0) return
+            try {
+                Thread.sleep(minOf(remaining, 250L))
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw CancellationException()
+            }
+        }
+    }
+
+    private fun parseServiceError(bytes: ByteArray, key: String): String? {
+        val text = bytes.toString(Charsets.UTF_8)
+        val root = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return "语音接口没有返回音频"
+        val error = root["error"]
+        if (error != null) {
+            val detail = safeServiceMessage(text, key)
+            return if (detail.isBlank()) "语音接口返回错误" else "语音接口返回错误：$detail"
+        }
+        return "语音接口没有返回音频"
+    }
+
+    private data class BinaryResponse(val bytes: ByteArray, val contentType: String)
+
+    private fun requestBytes(options: AiOptions, endpoint: String, body: JsonObject?, inputCharacters: Int,
+                             maxBytes: Int, operation: String): BinaryResponse {
         check()
         beforeRequest()
         val startedAt = System.nanoTime()
         val url = URL(endpoint)
         val host = url.host
         val uaKind = if (options.userAgent.isBlank()) "default" else "custom"
-        val operation = when {
+        XLog.i("X/AI", "请求开始 host=$host operation=$operation format=${options.format} ua=$uaKind model=${options.model.take(80)}")
+        val http = url.openConnection() as HttpURLConnection
+        http.instanceFollowRedirects = false
+        http.connectTimeout = 15_000
+        http.readTimeout = 300_000
+        http.requestMethod = if (body == null) "GET" else "POST"
+        http.doOutput = body != null
+        http.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        if (options.key.isNotBlank()) http.setRequestProperty("Authorization", "Bearer ${options.key.trim()}")
+        http.setRequestProperty("User-Agent", AiUserAgent.value(options.userAgent))
+        connections.add(http)
+        var responseCode = -1
+        try {
+            check()
+            val payload = body?.toString()?.toByteArray(Charsets.UTF_8)
+            if (payload != null) {
+                requestCount.incrementAndGet()
+                http.setFixedLengthStreamingMode(payload.size)
+                http.outputStream.use { it.write(payload) }
+                requestStage?.invoke(if (operation == "speech") "已发送语音请求，等待服务响应" else "已发送请求，等待服务响应")
+            }
+            check()
+            val code = http.responseCode
+            responseCode = code
+            val stream = if (code in 200..299) http.inputStream else http.errorStream
+            if (code !in 200..299) {
+                val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                val detail = safeServiceMessage(response, options.key.trim())
+                XLog.w("X/AI", "请求失败 host=$host operation=$operation http=$code detail=${detail.ifBlank { "none" }}")
+                val reason = when (code) {
+                    401 -> "接口鉴权失败（401），请检查密钥与模型权限"
+                    403 -> "接口拒绝访问（403），请检查模型权限、服务开关与服务要求的 User-Agent"
+                    429 -> "接口请求过于频繁或额度不足（429）"
+                    in 300..399 -> "接口发生重定向，请填写最终服务地址"
+                    else -> "接口请求失败（HTTP $code），请检查地址、模型和服务状态"
+                }
+                error(if (detail.isBlank()) reason else "$reason：$detail")
+            }
+            val contentType = http.contentType.orEmpty()
+            val bytes = stream.use { input ->
+                requireNotNull(input) { "接口响应为空" }
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(16_384)
+                while (true) {
+                    check()
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    require(output.size().toLong() + count <= maxBytes) { "媒体文件超过本地处理容量" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            require(bytes.isNotEmpty()) { "接口返回内容为空" }
+            XLog.i("X/AI", "request operation=$operation bytes=${bytes.size} http=$code elapsedMs=${(System.nanoTime() - startedAt) / 1_000_000}")
+            return BinaryResponse(bytes, contentType)
+        } catch (error: Exception) {
+            if (stopped.get() || error is CancellationException) {
+                XLog.i("X/AI", "请求已取消 host=$host operation=$operation format=${options.format} ua=$uaKind")
+                throw CancellationException()
+            }
+            check()
+            if (error is java.net.SocketTimeoutException) {
+                timeoutCount.incrementAndGet()
+                throw IllegalStateException("接口响应超时，请稍后重试")
+            }
+            if (error !is IllegalStateException && error !is IllegalArgumentException) {
+                XLog.w("X/AI", "请求异常 host=$host operation=$operation type=${XLog.errorType(error)}")
+            }
+            throw error
+        } finally {
+            connections.remove(http)
+            http.disconnect()
+        }
+    }
+
+    private fun authorization(options: AiOptions): Map<String, String> = buildMap {
+        if (options.key.isNotBlank()) put("Authorization", "Bearer ${options.key.trim()}")
+        put("User-Agent", AiUserAgent.value(options.userAgent))
+    }
+
+    private fun request(options: AiOptions, endpoint: String, body: JsonObject? = null, inputCharacters: Int = 0,
+                        onDelta: ((String) -> Unit)? = null, operationOverride: String? = null,
+                        timeoutMs: Int = 300_000): JsonObject {
+        check()
+        beforeRequest()
+        val startedAt = System.nanoTime()
+        val url = URL(endpoint)
+        val host = url.host
+        val uaKind = if (options.userAgent.isBlank()) "default" else "custom"
+        val operation = operationOverride ?: when {
             endpoint.endsWith("/images/generations") -> "images"
+            endpoint.endsWith("/audio/speech") -> "speech"
+            endpoint.endsWith("/videos/generations") -> "video_submit"
+            endpoint.endsWith("/content") && endpoint.contains("/videos/") -> "video_content"
+            endpoint.contains("/videos/") -> "video_poll"
             body == null -> "models"
             options.format == AiFormat.RESPONSES -> "responses"
             else -> "chat"
@@ -507,7 +837,7 @@ internal class AiCall(
         val http = url.openConnection() as HttpURLConnection
         http.instanceFollowRedirects = false
         http.connectTimeout = 15_000
-        http.readTimeout = 300_000
+        http.readTimeout = timeoutMs
         http.requestMethod = if (body == null) "GET" else "POST"
         http.doOutput = body != null
         http.setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -537,7 +867,7 @@ internal class AiCall(
             if (payload != null) requestStage?.invoke("模型已响应，正在接收正文")
             val stream = if (code in 200..299) http.inputStream else http.errorStream
             if (code in 200..299 && http.contentType.orEmpty().startsWith("text/event-stream", true)) {
-                return requireNotNull(stream).bufferedReader(Charsets.UTF_8).use { AiStreamResponse.read(it, options.format, ::check) }
+                return requireNotNull(stream).bufferedReader(Charsets.UTF_8).use { AiStreamResponse.read(it, options.format, onDelta, ::check) }
             }
             val response = stream?.bufferedReader(Charsets.UTF_8)?.use { reader ->
                 buildString {
@@ -628,7 +958,16 @@ internal class AiCall(
 
     companion object {
         const val MEDIA_ONLY = "\u200B[x-ai-media-only]"
-        private val PARALLEL_WEB_TOOLS = setOf("search_web", "read_url")
+        const val MAX_TOOL_ROUNDS = 8
+        const val MAX_TOOL_CALLS_PER_ROUND = 4
+        const val MAX_TOOL_CALLS = 12
+        const val MAX_MEDIA_TOOL_CALLS = 2
+        const val MAX_SPEECH_INPUT_CHARS = 4_000
+        const val MAX_VIDEO_PROMPT_CHARS = 4_000
+        private const val MAX_SPEECH_BYTES = 16 * 1024 * 1024
+        private const val VIDEO_POLL_INTERVAL_MS = 2_000L
+        private const val VIDEO_POLL_MAX_MS = 5_000L
+        private const val VIDEO_TIMEOUT_MS = 15 * 60_000L
         private val WEB_TOOL_EXECUTOR = Executors.newFixedThreadPool(4) { runnable ->
             Thread(runnable, "X-AI-web-tool").apply { isDaemon = true }
         }

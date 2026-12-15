@@ -24,6 +24,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 private const val REPLY_TERMINAL_VISIBLE_MS = 3_000L
+private const val REPLY_FAILED_VISIBLE_MS = 15_000L
+private const val MAX_REPLY_MEDIA = 4
 
 internal object AiRuntime {
     @Volatile var current: AiService? = null
@@ -51,7 +53,6 @@ internal class AiService(private val context: FeatureContext) {
     private val store = AiStore(app)
     private val generator = AiGenerationEngine(store)
     private val summaryCache = AiSummaryCache()
-    @Volatile private var summaryCacheConfig: List<String?>? = null
     private val messages = HostWriteApi(context)
 
     private val main = Handler(Looper.getMainLooper())
@@ -118,16 +119,16 @@ internal class AiService(private val context: FeatureContext) {
         return AiCancellation { active.set(false); replyObservers.remove(deliver) }
     }
 
-    /** 已提交与已取消在短暂显示后移除，失败保留到该会话出现新状态。 */
+    /** 已提交与已取消短暂显示，失败保留稍久后清除。 */
     private fun expireReplyState(key: Pair<String, String>, status: AiReplyStatus) {
-        if (status.state == AiReplyState.FAILED) return
+        val delay = if (status.state == AiReplyState.FAILED) REPLY_FAILED_VISIBLE_MS else REPLY_TERMINAL_VISIBLE_MS
         runCatching {
             timer.schedule({
                 val removed = synchronized(replyStates) {
                     if (replyStates[key] == status) replyStates.remove(key) != null else false
                 }
                 if (removed) replyObservers.forEach { it() }
-            }, REPLY_TERMINAL_VISIBLE_MS, TimeUnit.MILLISECONDS)
+            }, delay, TimeUnit.MILLISECONDS)
         }
     }
 
@@ -202,17 +203,10 @@ internal class AiService(private val context: FeatureContext) {
                 val bundle = replyMedia.take(AiReplyMedia.Key(owner, talker, batch.latest.id))
                 if (bundle?.apiSnapshot != null) check(bundle.apiSnapshot == apiStore.snapshot()) { "接口工具配置已变化，本次结果已取消" }
                 val attached = bundle?.attachments.orEmpty()
-                // 有媒体附件时默认不发模型正文：图片、语音、视频、卡片都已经把内容送到了，
-                // 模型再补一句「已生成」就是重复。只有卡片 + 用户额外要的成段文字（歌词、介绍）才保留正文。
-                val value = text.trim()
-                val keepText = when {
-                    attached.isEmpty() -> true
-                    attached.any { it.media.card == null } -> false
-                    else -> value.count { it == '\n' } >= 2 || value.length >= 50
-                }
-                val bodyText = if (text == AiCall.MEDIA_ONLY || !keepText) "" else text
+                // 有媒体附件时省略简短确认语，保留成段说明或正文内容。
+                val bodyText = AiText.mediaBody(text, attached.isNotEmpty())
                 check(bodyText.isNotBlank() || attached.isNotEmpty()) { "本条回复的媒体已失效，未提交消息" }
-                com.x.core.XLog.trace("X/AutoReply", "准备提交 owner=${owner.take(32)} talker=${talker.take(64)} msg=${batch.latest.id} textChars=${bodyText.length} attachments=${attached.size} keepText=$keepText")
+                com.x.core.XLog.trace("X/AutoReply", "准备提交 owner=${owner.take(32)} talker=${talker.take(64)} msg=${batch.latest.id} textChars=${bodyText.length} attachments=${attached.size} textKept=${bodyText.isNotBlank()}")
                 val senders = batch.targets.map { it.sender }.distinct().filter { it.isNotBlank() }
                 val mentions = if (AiText.groupChat(talker)) senders else emptyList()
                 val body = when {
@@ -239,7 +233,10 @@ internal class AiService(private val context: FeatureContext) {
                     requireLive()
                     attached.filter { it.media.card != null }.forEach { attachment ->
                         val card = requireNotNull(attachment.media.card)
-                        check(com.x.feature.wechat.MusicCard.send(context.appContext, talker, card)) {
+                        val accepted = origins.sending(owner, talker) {
+                            com.x.feature.wechat.MusicCard.send(context.appContext, talker, card)
+                        }
+                        check(accepted) {
                             "音乐卡片未提交，请在微信中检查原会话"
                         }
                         com.x.core.XLog.trace("X/AutoReply",
@@ -253,8 +250,10 @@ internal class AiService(private val context: FeatureContext) {
                         val foreground = com.x.host.XActivity.current()
                         // 退到后台时前台页面为空，但微信的页面通常还活着，仍能调起转发页。
                         val activity = foreground ?: com.x.host.XActivity.anyAlive()
-                        val sent = activity != null && if (video) RepeatLogic.sendVideo(activity, talker, media.file)
-                                else RepeatLogic.sendImage(activity, talker, media.file)
+                        val sent = origins.sending(owner, talker) {
+                            activity != null && if (video) RepeatLogic.sendVideo(activity, talker, media.file)
+                                    else RepeatLogic.sendImage(activity, talker, media.file)
+                        }
                         if (!sent) {
                             com.x.core.XLog.w("X/AI", "$label 未发送 foreground=${foreground != null} " +
                                     "activity=${activity?.javaClass?.simpleName ?: "无"} " +
@@ -307,12 +306,24 @@ internal class AiService(private val context: FeatureContext) {
         if (!replySession.accepts(owner, talker, at) || at < store.contextSince(owner, talker)) return
         val group = AiText.groupChat(talker)
         val text = info.content.orEmpty()
-        val sender = if (group) AiMessageContent.sender(AiMessage(info.msgId, at, false, text, info.type), owner, talker) else ""
-        val atMe = group && info.isSend == 0 && mentions(info.raw, owner)
-        val replyText = AiMessageContent.replyText(AiMessage(info.msgId, at, false, text, info.type), group)
+        val message = AiMessage(info.msgId, at, false, text, info.type)
+        val sender = if (group) AiMessageContent.sender(message, owner, talker) else ""
+        val replyText = AiMessageContent.replyText(message, group)
+        val incoming = group && info.isSend == 0
+        val atMe = incoming && (mentions(info.raw, owner) ||
+                replyText != null && replyText.contains('@') && AiText.mentionsAny(replyText, selfNames(owner, talker)))
         replies.receive(owner, talker, info.msgId, at,
                 info.isSend == 1, replyText != null, atMe, sender,
                 replyText.orEmpty(), info.type, info.imgPath.orEmpty(), text)
+    }
+
+    /** 机器人在当前会话中的候选显示名：群昵称与全局备注昵称。 */
+    private fun selfNames(owner: String, talker: String): List<String> {
+        val names = LinkedHashSet<String>()
+        runCatching { messages.aiName(owner, owner, talker) }.getOrNull()?.let(names::add)
+        runCatching { messages.contactName(owner) }.getOrNull()?.let(names::add)
+        names.remove(owner)
+        return names.filter { it.isNotBlank() }
     }
 
     fun conversations(contacts: Boolean = false, callback: (Result<List<AiConversation>>) -> Unit): AiCancellation {
@@ -325,18 +336,41 @@ internal class AiService(private val context: FeatureContext) {
     fun generate(
             task: AiTask, talker: String, text: String?, range: AiTimeRange? = null,
             onMain: Boolean = true, reply: AiReplyBatch? = null,
-            progress: (String) -> Unit = {}, statistics: (AiSummaryStats) -> Unit = {}, callback: (Result<String>) -> Unit
+            progress: (String) -> Unit = {}, stream: (String) -> Unit = {},
+            statistics: (AiSummaryStats) -> Unit = {}, callback: (Result<String>) -> Unit
     ): AiCancellation {
         val owner = account()
         val usage = AiUsageStore(app)
         val call = AiCall(recordRequest = usage::recordRequest, recordUsage = { usage.record(it) })
+        val streamLock = Any()
+        var latestStream: String? = null
+        val streamPending = AtomicBoolean(false)
+        val publishStream: (String) -> Unit = { snapshot ->
+            synchronized(streamLock) { latestStream = snapshot }
+            if (streamPending.compareAndSet(false, true)) {
+                main.post {
+                    streamPending.set(false)
+                    val value = synchronized(streamLock) { latestStream } ?: return@post
+                    if (runCatching { call.check(); check(owner == account() && enabled(task)) }.isSuccess) stream(value)
+                }
+            }
+        }
         val mediaDirectory = java.io.File(app.cacheDir, "x-ai-replies/${java.util.UUID.randomUUID()}")
         val generatedMedia = ArrayList<ApiMedia>()
         call.hasMedia = { generatedMedia.isNotEmpty() }
         call.mediaOutput = { bytes, mime ->
             check(mediaDirectory.mkdirs() || mediaDirectory.isDirectory)
-            val kind = if (mime.startsWith("image/")) ApiKind.IMAGE else ApiKind.AUDIO
-            val extension = if (kind == ApiKind.IMAGE) "png" else "wav"
+            val kind = when {
+                mime.startsWith("image/") -> ApiKind.IMAGE
+                mime.startsWith("video/") -> ApiKind.VIDEO
+                else -> ApiKind.AUDIO
+            }
+            val extension = when (kind) {
+                ApiKind.IMAGE -> "png"
+                ApiKind.VIDEO -> "mp4"
+                else -> "wav"
+            }
+            require(generatedMedia.size < MAX_REPLY_MEDIA) { "本条回复最多附带 $MAX_REPLY_MEDIA 个媒体" }
             val file = java.io.File(mediaDirectory, "${java.util.UUID.randomUUID()}.$extension").apply { writeBytes(bytes) }
             generatedMedia.add(ApiMedia(file, kind))
         }
@@ -347,12 +381,6 @@ internal class AiService(private val context: FeatureContext) {
             check(enabled(task)) { "请先开启${task.title}" }
             val capability = task.capability()
             val generation = generator.prepare(capability)
-            if (task == AiTask.SUMMARY) synchronized(summaryCache) {
-                if (summaryCacheConfig != generation.snapshot) {
-                    summaryCache.clear()
-                    summaryCacheConfig = generation.snapshot
-                }
-            }
             if (task != AiTask.READ) check(messages.aiConversationAllowed(owner, talker)) { "请选择好友私聊或群聊" }
             fun verify() {
                 call.check()
@@ -360,18 +388,31 @@ internal class AiService(private val context: FeatureContext) {
             }
             val report: (String) -> Unit = { value -> main.post { if (runCatching { verify() }.isSuccess) progress(value) } }
             call.requestStage = report
-            val cacheNamespace = AiSummaryCache.key(generation.snapshot.joinToString("\u0000"),
-                    "$owner:$talker:${generation.resolved.profile.id}:${generation.resolved.model.id}:${generation.resolved.profile.settings.format}", "", 0)
+            val resolved = generation.resolved
+            val cacheNamespace = listOf(owner, talker, resolved.profile.id, resolved.model.id,
+                    resolved.profile.settings.format.name, resolved.profile.settings.address,
+                    resolved.profile.settings.userAgent).joinToString("\u0000")
             val processor = AiSummaryProcessor(generate = { input, instruction ->
                 verify()
                 generator.generate(generation, call, if (task == AiTask.REPLY) AiTask.READ else task,
-                        input, instruction = instruction, verify = ::verify)
+                        input, instruction = instruction, allowTruncated = true, verify = ::verify)
             }, check = ::verify, progress = report, parallel = 4,
                     generateLimited = { input, instruction, maxOutputTokens ->
                         verify()
                         generator.generate(generation, call, if (task == AiTask.REPLY) AiTask.READ else task,
-                                input, instruction = instruction, maxOutputTokens = maxOutputTokens, verify = ::verify)
-                    }, cache = if (task == AiTask.SUMMARY) summaryCache else null, cacheNamespace = cacheNamespace)
+                                input, instruction = instruction, maxOutputTokens = maxOutputTokens,
+                                allowTruncated = true, verify = ::verify)
+                    }, cache = if (task == AiTask.SUMMARY) summaryCache else null, cacheNamespace = cacheNamespace,
+                    generateStream = { input, instruction, maxOutputTokens, onDelta ->
+                        verify()
+                        val previous = call.streamDelta
+                        call.streamDelta = onDelta
+                        try {
+                            generator.generate(generation, call, if (task == AiTask.REPLY) AiTask.READ else task,
+                                    input, instruction = instruction, maxOutputTokens = maxOutputTokens,
+                                    allowTruncated = true, verify = ::verify)
+                        } finally { call.streamDelta = previous }
+                    }, finalDelta = if (task == AiTask.REPLY) null else publishStream)
             var stats: AiSummaryStats? = null
             val invocationApiSnapshot = if (task == AiTask.REPLY && store.apiTools()) apiStore.snapshot() else null
             call.beforeRequest = {
@@ -414,7 +455,7 @@ internal class AiService(private val context: FeatureContext) {
                                 task.instruction + "\n总结时段：${time.label()}\n用户要求：${AiText.summaryPrompt(store.summaryPrompt())}")
                         else {
                             require(collector.snapshot().messages > 0) { "所选时间内没有可读取的聊天消息" }
-                            "【内容说明】\n所选时段没有可总结的文字内容，以下展示消息统计。图片、视频及语音内容未读取。"
+                            "【内容说明】\n所选时段没有可总结的文字内容，以下展示消息统计。图片、视频、语音、表情等媒体不读取内容。"
                         }).also { stats = collector.snapshot() }
                     } finally {
                         val elapsedMillis = (System.nanoTime() - summaryStarted) / 1_000_000
@@ -432,21 +473,24 @@ internal class AiService(private val context: FeatureContext) {
                     val inputText = AiText.replyInput(context, target, AiText.groupChat(talker),
                             speaker = { message -> if (message.outgoing) "我" else AiMessageContent.sender(message, owner, talker)
                                     .takeIf(String::isNotBlank)?.let(::name) ?: "群成员（身份未知）" }, name = ::name)
-                    val imagesToAttach = AiReplyImages.sources(context, target.latest)
+                    val imagesSelected = AiReplyImages.select(context, target.latest)
+                    val imagesToAttach = imagesSelected.attached
+                    val decodedImages = readReplyImages(imagesToAttach, ::verify)
                     var imageBytes = 0L
                     val imageNotes = ArrayList<String>()
+                    imagesSelected.omitted.forEach { image -> imageNotes += "消息 ${image.message}：本次未附图片内容，不能推断图像内容。" }
                     var imageIndex = 0
-                    val attach = imagesToAttach.mapNotNull { image ->
-                        val bytes = AiImageFiles.read(image.digest, image.path, imagePaths::resolve, imageCache, ::verify)
+                    val attach: List<ByteArray> = imagesToAttach.mapIndexedNotNull { position, image ->
+                        val bytes = decodedImages[position]
                         if (bytes == null) {
                             com.x.core.XLog.trace("X/AI", "图片不可用 msg=${image.message} required=${image.required}")
                             if (image.required) error("本条图片尚未下载或无法读取，未向模型提交图片占位内容")
                             imageNotes += "消息 ${image.message}：本次未附图片内容，不能推断图像内容。"
-                        } else {
-                            imageIndex++
-                            imageNotes += "附件图片 $imageIndex 对应消息 ${image.message}。"
+                            return@mapIndexedNotNull null
                         }
-                        imageBytes += bytes?.size ?: 0
+                        imageIndex++
+                        imageNotes += "附件图片 $imageIndex 对应消息 ${image.message}。"
+                        imageBytes += bytes.size
                         require(imageBytes <= 24L * 1024 * 1024) { "图片合计超过本地请求容量，请减少上下文条数" }
                         bytes
                     }
@@ -454,18 +498,39 @@ internal class AiService(private val context: FeatureContext) {
                     val registry = AiToolRegistry()
                     AiWebTools.register(registry, call, ::verify)
                     val configured = store.routes()
-                    if (AiCapability.IMAGE_GENERATION in configured) registry.add("generate_image", "生成图片并随本条回复发送到原会话", AiToolRegistry.objectSchema(mapOf("prompt" to AiToolRegistry.string("完整的图片描述")))) {
+                    if (AiCapability.IMAGE_GENERATION in configured) registry.add("generate_image", "生成图片并随本条回复发送到原会话", AiToolRegistry.objectSchema(mapOf("prompt" to AiToolRegistry.string("完整的图片描述"))), media = true, once = true) {
                         verify(); report("正在生成图片")
                         val session = generator.prepare(AiCapability.IMAGE_GENERATION)
                         generator.generateImages(session, call, requireNotNull(it["prompt"]).jsonPrimitive.content, verify = ::verify)
                                 .forEach { image -> call.emitMedia(image, "image/png") }
-                        "图片已生成，将随本条回复提交至原会话"
+                        "图片已生成，将随本条回复提交至原会话。本轮不要输出任何正文或复述结果，直接结束回复。"
+                    }
+                    if (AiCapability.AUDIO_GENERATION in configured) registry.add("generate_speech", "把用户指定朗读的文字原样合成为语音并随本条回复发送到原会话，单条语音最长 60 秒，文字控制在约 200 字以内；只传入用户要求朗读的原文，不要加入背景、指令或解释", AiToolRegistry.objectSchema(mapOf("text" to AiToolRegistry.string("只填用户要求朗读的原文"))), media = true, once = true) {
+                        verify(); report("正在生成语音")
+                        val session = generator.prepare(AiCapability.AUDIO_GENERATION)
+                        val content = requireNotNull(it["text"]).jsonPrimitive.content.trim()
+                        require(content.isNotEmpty()) { "语音文本为空" }
+                        val bytes = generator.generateSpeech(session, call, content, verify = ::verify)
+                        call.emitMedia(bytes, "audio/wav")
+                        "语音已生成，将随本条回复提交至原会话。本轮不要输出任何正文或复述结果，直接结束回复。"
+                    }
+                    if (AiCapability.VIDEO_GENERATION in configured) registry.add("generate_video", "根据描述生成视频并随本条回复发送到原会话，生成可能等待数分钟", AiToolRegistry.objectSchema(mapOf("prompt" to AiToolRegistry.string("完整的视频画面描述"))), media = true, once = true) {
+                        verify(); report("正在生成视频")
+                        val session = generator.prepare(AiCapability.VIDEO_GENERATION)
+                        val prompt = requireNotNull(it["prompt"]).jsonPrimitive.content.trim()
+                        require(prompt.isNotEmpty()) { "视频描述为空" }
+                        val bytes = generator.generateVideo(session, call, prompt, verify = ::verify)
+                        call.emitMedia(bytes, "video/mp4")
+                        "视频已生成，将随本条回复提交至原会话。本轮不要输出任何正文或复述结果，直接结束回复。"
                     }
                     val apiSnapshot = invocationApiSnapshot
                     if (apiSnapshot != null) AiApiTools.register(registry, apiStore.profiles(), mediaDirectory,
                             java.io.File(app.filesDir, "x-ai-files"), call, {
                                 verify(); check(apiSnapshot == apiStore.snapshot()) { "接口工具配置已变化" }
-                            }, generatedMedia::add)
+                            }) { media ->
+                        require(generatedMedia.size < MAX_REPLY_MEDIA) { "本条回复最多附带 $MAX_REPLY_MEDIA 个媒体" }
+                        generatedMedia.add(media)
+                    }
                     call.toolRegistry = registry
                     val online = !registry.isEmpty
                     fun respond(images: List<ByteArray>, useTools: Boolean,
@@ -481,9 +546,10 @@ internal class AiService(private val context: FeatureContext) {
                     run {
                         if (attach.isNotEmpty()) {
                             report("正在查看图片")
-                            com.x.core.XLog.i("X/AI", "附图请求 model=${generation.resolved.model.id} images=${attach.size} bytes=${attach.sumOf { it.size }}")
+                            com.x.core.XLog.i("X/AI", "附图请求 model=${generation.resolved.model.id} images=${attach.size} omitted=${imagesSelected.omitted.size} bytes=${attach.sumOf { it.size }}")
                         }
-                        respond(attach, online)
+                        val generated = respond(attach, online)
+                        if (generated == AiCall.MEDIA_ONLY) generated else AiText.chatStyle(generated)
                     }
                 }
             }
@@ -546,6 +612,33 @@ internal class AiService(private val context: FeatureContext) {
                 }
             }, callback = callback)
 
+    /** 多张聊天图片并行压缩，按原顺序返回结果。 */
+    private fun readReplyImages(images: List<AiReplyImages.Source>, verify: () -> Unit): List<ByteArray?> {
+        if (images.size < 2) return images.map { image ->
+            AiImageFiles.read(image.digest, image.path, imagePaths::resolve, imageCache, verify)
+        }
+        val pool = Executors.newFixedThreadPool(minOf(4, images.size)) { runnable ->
+            Thread(runnable, "X-AI-image").apply { isDaemon = true }
+        }
+        try {
+            val futures = images.map { image -> pool.submit(java.util.concurrent.Callable {
+                verify()
+                AiImageFiles.read(image.digest, image.path, imagePaths::resolve, imageCache, verify)
+            }) }
+            return futures.map { future ->
+                try { future.get() }
+                catch (error: java.util.concurrent.ExecutionException) { throw error.cause ?: error }
+                catch (_: InterruptedException) {
+                    futures.forEach { it.cancel(true) }
+                    Thread.currentThread().interrupt()
+                    throw CancellationException()
+                }
+            }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
     private fun xmlText(text: String): String = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
     fun sendImageResult(owner: String, talker: String, activity: android.app.Activity, source: java.io.File,
@@ -578,7 +671,7 @@ internal class AiService(private val context: FeatureContext) {
         replySession.restart()
     }
 
-    fun clearSummaryCache() { summaryCache.clear(); summaryCacheConfig = null }
+    fun clearSummaryCache() { summaryCache.clear() }
 
     fun close() { stopObservingAccount(); replies.cancelAll(); origins.clear(); clearSummaryCache(); imageCache.clear(); replyObservers.clear(); work.close(); replyWork.close(); timer.shutdownNow() }
 }
