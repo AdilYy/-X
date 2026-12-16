@@ -126,7 +126,11 @@ internal data class AiReplyTarget(val id: Long, val at: Long, val sender: String
             !outgoing && actualType == type && actualTime / 1000 == at / 1000 &&
                     content == (rawContent ?: if (group) "$sender:\n$text" else text)
 }
-internal data class ToolLimits(val rounds: Int = 8, val calls: Int = 12, val media: Int = 2) {
+internal data class ToolLimits(
+        val rounds: Int = AiCall.MAX_TOOL_ROUNDS,
+        val calls: Int = AiCall.MAX_TOOL_CALLS,
+        val media: Int = AiCall.MAX_MEDIA_TOOL_CALLS
+) {
     init { require(rounds in 2..12 && calls in 1..24 && media in 1..3) }
 }
 
@@ -255,20 +259,6 @@ internal object AiText {
         val order = priority.withIndex().associate { it.value to it.index }
         val ranked = lines.asReversed().sortedBy { order[background[it.first].id] ?: Int.MAX_VALUE }
         return ReplyContext(ranked, heading, memory)
-    }
-
-    /**
-     * 提问附近最近一张图片的原图摘要。
-     *
-     * <p>直接发的图片、引用图片的文字消息都带 md5，取时间上离提问最近的一条。</p>
-     */
-    fun imageDigest(messages: List<AiMessage>, target: AiReplyTarget, window: Long = 10 * 60_000): String? {
-        for (message in messages.asReversed()) {
-            if (message.at > target.at || target.at - message.at > window) continue
-            if (AiMessageContent.kind(message) !in setOf(AiMessageKind.IMAGE, AiMessageKind.QUOTE)) continue
-            AiImageFiles.digest(message.text)?.let { return it }
-        }
-        return null
     }
 
     fun summaryInput(messages: List<AiMessage>, range: AiTimeRange): String {

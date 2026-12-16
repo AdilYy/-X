@@ -46,7 +46,7 @@ class BundledRuleSetTest {
 
     @Test fun messageDigestRetainsCompleteOrderedBusinessContractForBothVersions() {
         val bundled = load("wechat")
-        assertEquals(94, bundled.rulesVersion)
+        assertEquals(95, bundled.rulesVersion)
         for (version in listOf(3200L, 3220L)) {
             val digest = bundled.filterByVersion(version).rules.single { it.id == "message_digest" }
             assertEquals(5, digest.paramCount)

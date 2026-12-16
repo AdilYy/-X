@@ -114,7 +114,7 @@ object WeChatFeatures {
             summary = "左滑引用，右滑或长按复读",
             defaultEnabled = false,
             requiredTargets = listOf("chat_bind", "message_menu_create", "message_menu_click"),
-            optionalTargets = listOf("voice_info_remove", "voice_send_fail", "chat_quote_input", "ai_chat_talker"),
+            optionalTargets = listOf("voice_info_remove", "voice_send_fail", "chat_quote_input", "chat_quote_render", "ai_chat_talker"),
             hostId = HOST_ID,
             group = "CHAT",
             configKey = "feature_repeat_message_enabled"

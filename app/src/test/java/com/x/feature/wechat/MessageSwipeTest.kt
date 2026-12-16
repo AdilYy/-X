@@ -74,22 +74,19 @@ class MessageSwipeTest {
 
     private class Message
 
-    private open class Footer {
+    private class Footer {
         fun typedQuote(name: String, localId: Long, raw: Message) = nativeQuote(name, localId, raw)
 
         var id = 0L
         var talker = ""
         var message: Any? = null
+        var rendered: Pair<Boolean, Boolean>? = null
         fun nativeQuote(name: String, localId: Long, extra: Any?) {
             talker = name
             id = localId
             message = extra
         }
-    }
-
-    private class DirectFooter : Footer() {
-        fun setLastQuoteMsgInfo(raw: Any) { message = raw }
-        fun setLastQuoteMsgId(value: Long) { id = value }
+        fun refreshQuote(active: Boolean, reset: Boolean) { rendered = active to reset }
     }
 
     @Test fun `原生引用使用会话和本地消息号或完整的旧版接口`() {
@@ -103,16 +100,16 @@ class MessageSwipeTest {
         val typed = Footer::class.java.declaredMethods.single { it.name == "typedQuote" }
         assertTrue(NativeQuote.apply(modern, info, typed))
         assertSame(raw, modern.message)
-        val direct = DirectFooter()
-        val native = Footer::class.java.declaredMethods.single { it.name == "nativeQuote" }
-        assertTrue(NativeQuote.apply(direct, info, native))
-        assertSame(raw, direct.message)
-        assertEquals(77L, direct.id)
-        assertEquals("", direct.talker)
-        val old = DirectFooter()
-        assertTrue(NativeQuote.apply(old, info, null))
-        assertSame(raw, old.message)
-        assertEquals(77L, old.id)
         assertFalse(NativeQuote.apply(Any(), info, null))
+    }
+
+    @Test fun `引用绑定后按微信原生参数刷新引用栏`() {
+        val footer = Footer()
+        val refresh = Footer::class.java.declaredMethods.single { it.name == "refreshQuote" }
+        val native = Footer::class.java.declaredMethods.single { it.name == "nativeQuote" }
+        assertTrue(NativeQuote.render(footer, refresh))
+        assertEquals(true to false, footer.rendered)
+        assertFalse(NativeQuote.render(footer, native))
+        assertFalse(NativeQuote.render(footer, null))
     }
 }

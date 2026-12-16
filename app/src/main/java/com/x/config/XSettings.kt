@@ -14,7 +14,6 @@ object XSettings {
     const val KEY_ANTI_REVOKE_SELF_CUSTOM_NOTICE = "anti_revoke_self_custom_notice"
     const val KEY_ANTI_REVOKE_NOTICE_TEXT = XConfig.KEY_ANTI_REVOKE_NOTICE_TEXT
     const val KEY_ANTI_REVOKE_TIME_FORMAT = XConfig.KEY_ANTI_REVOKE_TIME_FORMAT
-    const val KEY_MODULE_ENABLED = XConfig.KEY_ENABLED
     const val KEY_VERBOSE_LOG = XConfig.KEY_VERBOSE_LOG
     const val KEY_MOMENTS_SOURCE_LABEL = "moments_source_label"
     const val KEY_SWIPE_QUOTE = "chat_swipe_quote"
@@ -99,7 +98,6 @@ object XSettings {
     const val DEFAULT_AUTO_ORIGINAL_SEND = true
     const val DEFAULT_AUTO_ORIGINAL_VIEW = true
     const val DEFAULT_FAKE_BALANCE_AMOUNT = "0.00"
-    const val DEFAULT_FAKE_BALANCE_MODE = FAKE_BALANCE_MODE_FIXED
     const val DEFAULT_UI_FLOATING_NAV = false
     const val DEFAULT_UI_SWIPE_BACK = false
     const val DEFAULT_UI_NAV_BLUR = false

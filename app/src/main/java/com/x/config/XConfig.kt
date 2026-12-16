@@ -59,8 +59,6 @@ object XConfig {
     const val DEFAULT_AUTO_ORIGINAL_IMAGE = false
     const val DEFAULT_REMOVE_MOMENTS_ADS = false
     const val DEFAULT_SKIP_MINI_PROGRAM_SPLASH_ADS = false
-    const val DEFAULT_SKIP_MINI_PROGRAM_VIDEO_ADS = false
-    const val DEFAULT_QQ_SPLASH_AD = false
     const val DEFAULT_FAKE_SCAN_CAMERA = false
     const val DEFAULT_RED_PACKET_DETAILS = false
     const val DEFAULT_EXT_LOGIN = false
@@ -72,8 +70,6 @@ object XConfig {
     const val DEFAULT_GROUP_MEMBER_HISTORY = false
     const val DEFAULT_REPEAT_MESSAGE = false
     const val DEFAULT_VOICE_FORWARD = false
-    const val DEFAULT_EMOJI_SAVE = false
-    const val DEFAULT_EDIT_MESSAGE = false
     const val DEFAULT_CALL_MEDIA_LIMIT = false
     const val DEFAULT_MOMENTS_BOTTOM_DETAIL = false
     const val DEFAULT_SNS_ANTI_RECALL = false

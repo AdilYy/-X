@@ -20,6 +20,7 @@ source_commit=朋友圈发布
 source_sdk_id=朋友圈来源 ID
 source_sdk_name=朋友圈来源名称
 chat_quote_input=聊天输入栏引用
+chat_quote_render=聊天输入栏引用刷新
 chat_bind=聊天页绑定
 forward_limit_check=转发会话数上限判定
 forward_limit_page=转发对象选择页

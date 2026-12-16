@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "hostId": "wechat",
-  "rulesVersion": 94,
+  "rulesVersion": 95,
   "signature": "",
   "rules": [
     {
@@ -177,6 +177,14 @@
       "name": "聊天输入栏引用",
       "strings": ["invalid quote msg id"],
       "paramCount": 3,
+      "returnType": "void"
+    },
+    {
+      "id": "chat_quote_render",
+      "name": "聊天输入栏引用刷新",
+      "invokes": ["Lcom/tencent/mm/pluginsdk/ui/chat/ChatFooter;->setMsgQuoteRlVisibility(I)V"],
+      "paramCount": 2,
+      "paramTypes": ["boolean", "boolean"],
       "returnType": "void"
     },
     {

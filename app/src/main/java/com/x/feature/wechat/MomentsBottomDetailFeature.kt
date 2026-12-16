@@ -94,16 +94,6 @@ class MomentsBottomDetailFeature : Feature {
     /** 详情页原始时间文本。 */
     private val detailOriginal = WeakHashMap<TextView, String>()
 
-    /** 同一动态最近一次渲染的原文与结果。 */
-    private data class RenderedText(
-            val snsId: Long,
-            val createTime: Long?,
-            val original: String,
-            val written: String
-    )
-
-    private val renderedTexts = WeakHashMap<Any, RenderedText>()
-
     /** 安装时间线、可见范围与个人主页钩子。 */
     override fun install(context: FeatureContext) {
         val config = context.config

@@ -356,9 +356,6 @@ internal class AiStore(
     fun prompt(): String = preferences.getString("reply_prompt", "").orEmpty()
 
     fun apiTools(): Boolean = preferences.getBoolean("api_tools", false)
-    fun saveApiTools(enabled: Boolean) {
-        check(preferences.edit().putBoolean("api_tools", enabled).commit()) { "接口工具设置保存失败" }
-    }
 
     fun summaryPrompt(): String = preferences.getString("summary_prompt", "").orEmpty()
     fun saveSummaryPrompt(prompt: String) {

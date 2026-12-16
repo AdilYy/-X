@@ -82,6 +82,7 @@ internal class MessageSwipe(private val context: FeatureContext) {
     private val config get() = context.config
     private var active: Drag? = null
     private val quoteMethod = context.target("chat_quote_input")
+    private val quoteRender = context.target("chat_quote_render")
 
     private class Drag(parent: ViewGroup, view: View, val info: ChatBinding.MessageInfo, event: MotionEvent,
                        val gesture: SwipeGesture) {
@@ -247,7 +248,9 @@ internal class MessageSwipe(private val context: FeatureContext) {
 
     private fun quote(footer: View, info: ChatBinding.MessageInfo): Boolean {
         if (!NativeQuote.apply(footer, info, quoteMethod)) return false
-        Reflect.invoke(footer, Reflect.methodUp(footer.javaClass, "setMsgQuoteRlVisibility", Integer.TYPE), View.VISIBLE)
+        if (!NativeQuote.render(footer, quoteRender)) {
+            Reflect.invoke(footer, Reflect.methodUp(footer.javaClass, "setMsgQuoteRlVisibility", Integer.TYPE), View.VISIBLE)
+        }
         footer.requestLayout()
         footer.invalidate()
         footer.post {
@@ -277,29 +280,26 @@ internal class MessageSwipe(private val context: FeatureContext) {
 
 internal object NativeQuote {
     fun apply(footer: Any, info: ChatBinding.MessageInfo, method: Method?): Boolean {
-        val setId = Reflect.methodUp(footer.javaClass, "setLastQuoteMsgId", java.lang.Long.TYPE)
-        if (setId != null && !Reflect.isStatic(setId)) {
-            val setInfo = Reflect.methodUp(footer.javaClass, "setLastQuoteMsgInfo", info.raw.javaClass)
-                    ?: Reflect.methodByCount(footer.javaClass, "setLastQuoteMsgInfo", 1)
-            if (setInfo != null && !Reflect.isStatic(setInfo) && setInfo.parameterTypes[0].isInstance(info.raw)) {
-                val bound = runCatching {
-                    setInfo.invoke(footer, info.raw)
-                    setId.invoke(footer, info.msgId)
-                }.isSuccess
-                if (bound) return true
-            }
-        }
-        if (method != null && method.declaringClass.isInstance(footer) && !Reflect.isStatic(method) &&
-                method.returnType == Void.TYPE && method.parameterTypes.let {
+        if (method == null || !method.declaringClass.isInstance(footer) || Reflect.isStatic(method) ||
+                !Reflect.isVoid(method) || method.parameterTypes.let {
                     it.size == 3 && it[0] == String::class.java && it[1] == java.lang.Long.TYPE && !it[2].isPrimitive
-                }) {
-            return runCatching {
-                method.isAccessible = true
-                val type = method.parameterTypes[2]
-                val message = info.raw.takeIf { type != Any::class.java && type.isInstance(it) }
-                method.invoke(footer, info.talker, info.msgId, message)
-            }.isSuccess
-        }
-        return false
+                } == false) return false
+        return runCatching {
+            method.isAccessible = true
+            val type = method.parameterTypes[2]
+            val message = info.raw.takeIf { type != Any::class.java && type.isInstance(it) }
+            method.invoke(footer, info.talker, info.msgId, message)
+        }.isSuccess
+    }
+
+    fun render(footer: Any, method: Method?): Boolean {
+        if (method == null || !method.declaringClass.isInstance(footer) || Reflect.isStatic(method) ||
+                !Reflect.isVoid(method) || method.parameterCount != 2 ||
+                method.parameterTypes[0] != Boolean::class.javaPrimitiveType ||
+                method.parameterTypes[1] != Boolean::class.javaPrimitiveType) return false
+        return runCatching {
+            method.isAccessible = true
+            method.invoke(footer, true, false)
+        }.isSuccess
     }
 }

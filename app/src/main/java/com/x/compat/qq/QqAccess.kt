@@ -75,9 +75,6 @@ object QqAccess {
     private const val CLS_MSG_FACADE_IMPL =
             "com.tencent.mobileqq.msg.api.impl.MessageFacadeImpl"
 
-    /** 内核消息服务：读库入口都在这里，结果由回调返回。 */
-    private const val CLS_MSG_SERVICE = "com.tencent.qqnt.kernel.api.impl.MsgService"
-
     private const val CLS_MOBILE_QQ_LEGACY = "com.tencent.mobileqq.app.MobileQQ"
 
     /** 消息记录合成 AIO 列表项的转换器（默认包下的 Kotlin 单例）。 */

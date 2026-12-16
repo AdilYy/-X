@@ -188,8 +188,6 @@ object MenuIcons {
     const val ICON_EDIT = "icons_filled_edit_photo_pencil|icons_filled_edit|icons_outlined_edit|icons_filled_compose"
     const val ICON_SHARE = "icons_filled_share"
     const val ICON_DOWNLOAD = "icons_filled_download|icons_filled_save|icons_filled_more"
-    const val ICON_LIKE = "icons_filled_like"
-    const val ICON_COMMENT = "icons_filled_comment"
 
     /** 按资源名拆分候选。 */
     fun names(spec: String?): List<String> =

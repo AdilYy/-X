@@ -19,10 +19,6 @@ class TargetSpec<T : Any>(
         val label: String = ""
 ) {
 
-    /** 首选定位器的来源。 */
-    val primarySource: ResolutionSource
-        get() = locators.firstOrNull()?.let { ResolutionSource.of(it.id) } ?: ResolutionSource.NONE
-
     /** 首选定位器写死的宿主名。 */
     val primaryLiterals: List<String>
         get() = locators.firstOrNull()?.literals ?: emptyList()
