@@ -60,7 +60,23 @@ class MessageSwipeTest {
         assertNull(canceled.release(90f, 0f))
     }
 
+    @Test fun dragStartsWithoutJumpAndSoftensAfterThreshold() {
+        assertEquals(0f, SwipeGesture.displacement(12f), 0f)
+        assertEquals(60f, SwipeGesture.displacement(72f), 0f)
+        var last = 0f
+        for (dx in 13..500) {
+            val travel = SwipeGesture.displacement(dx.toFloat())
+            assertEquals(-travel, SwipeGesture.displacement(-dx.toFloat()), 0f)
+            assertTrue(travel > last && travel <= last + 1f && travel < 88f)
+            last = travel
+        }
+    }
+
+    private class Message
+
     private class Footer {
+        fun typedQuote(name: String, localId: Long, raw: Message) = nativeQuote(name, localId, raw)
+
         var id = 0L
         var talker = ""
         var message: Any? = null
@@ -74,13 +90,16 @@ class MessageSwipeTest {
     }
 
     @Test fun `原生引用使用会话和本地消息号或完整的旧版接口`() {
-        val raw = Any()
+        val raw = Message()
         val info = ChatBinding.MessageInfo(123, 1, 0, "friend", "hello", null, 77L, raw, 88L)
         val modern = Footer()
         assertTrue(NativeQuote.apply(modern, info, Footer::class.java.declaredMethods.single { it.name == "nativeQuote" }))
         assertEquals("friend", modern.talker)
         assertEquals(77L, modern.id)
         assertNull(modern.message)
+        val typed = Footer::class.java.declaredMethods.single { it.name == "typedQuote" }
+        assertTrue(NativeQuote.apply(modern, info, typed))
+        assertSame(raw, modern.message)
         val old = Footer()
         assertTrue(NativeQuote.apply(old, info, null))
         assertSame(raw, old.message)

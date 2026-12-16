@@ -1,5 +1,9 @@
 package com.x.feature.wechat
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ObjectAnimator
+import android.view.animation.DecelerateInterpolator
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
@@ -35,14 +39,28 @@ internal class SwipeGesture(private val quote: Boolean, private val repeat: Bool
 
     fun cancel() { canceled = true }
 
+    companion object {
+        const val THRESHOLD = 72f
+        private const val SLOP = 12f
+
+        /** 起滑扣除方向锁定距离，越过触发点后逐渐增加阻力。 */
+        fun displacement(dx: Float): Float {
+            val distance = abs(dx)
+            val beyond = (distance - THRESHOLD).coerceAtLeast(0f)
+            val travel = (minOf(distance, THRESHOLD) - SLOP).coerceAtLeast(0f) +
+                    28f * (beyond / (28f + beyond))
+            return if (dx < 0) -travel else travel
+        }
+    }
+
     fun move(dx: Float, dy: Float): Boolean {
         if (canceled) return captured
         if (!captured) {
-            if (abs(dx) < 12 && abs(dy) < 8) return false
+            if (abs(dx) < SLOP && abs(dy) < 8) return false
             direction = when {
                 abs(dx) < 1.6f * abs(dy) -> null
-                dx <= -12 && quote -> SwipeAction.QUOTE
-                dx >= 12 && repeat -> SwipeAction.REPEAT
+                dx <= -SLOP && quote -> SwipeAction.QUOTE
+                dx >= SLOP && repeat -> SwipeAction.REPEAT
                 else -> null
             }
             if (!captured) cancel()
@@ -53,7 +71,7 @@ internal class SwipeGesture(private val quote: Boolean, private val repeat: Bool
     }
 
     fun release(dx: Float, dy: Float): SwipeAction? {
-        if (!captured || !move(dx, dy) || canceled || abs(dx) < 72) return null
+        if (!captured || !move(dx, dy) || canceled || abs(dx) < THRESHOLD) return null
         return direction
     }
 }
@@ -75,11 +93,28 @@ internal class MessageSwipe(private val context: FeatureContext) {
         val density = view.resources.displayMetrics.density
         var ready = false
 
-        fun reset() {
-            if (gesture.captured) {
-                row.get()?.translationX = origin
-                list.get()?.parent?.requestDisallowInterceptTouchEvent(false)
+        private var released = false
+
+        fun reset(animated: Boolean = false) {
+            if (!gesture.captured || released) return
+            released = true
+            list.get()?.parent?.requestDisallowInterceptTouchEvent(false)
+            val view = row.get() ?: return
+            val distance = abs(view.translationX - origin) / density
+            if (!animated || !view.isAttachedToWindow || distance < 1f) {
+                view.translationX = origin
+                return
             }
+            val animation = ObjectAnimator.ofFloat(view, View.TRANSLATION_X, origin)
+            animation.duration = 110L + distance.coerceAtMost(88f).toLong()
+            animation.interpolator = DecelerateInterpolator(1.6f)
+            animation.addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (view.getTag(RETURN_TAG) === animation) view.setTag(RETURN_TAG, null)
+                }
+            })
+            view.setTag(RETURN_TAG, animation)
+            animation.start()
         }
     }
 
@@ -87,6 +122,7 @@ internal class MessageSwipe(private val context: FeatureContext) {
         if (context.has("ai_chat_talker")) runCatching { ChatFooterBinding.install(context) }
                 .onFailure { XLog.w("X/Swipe", "输入栏绑定未就绪") }
         ChatMenuHost.onBind(context) { row, _ ->
+            (row?.getTag(RETURN_TAG) as? ObjectAnimator)?.end()
             active?.takeIf { it.row.get() === row }?.let { it.gesture.cancel(); it.reset() }
         }
         for (name in listOf("androidx.recyclerview.widget.RecyclerView", "android.support.v7.widget.RecyclerView")) {
@@ -109,10 +145,10 @@ internal class MessageSwipe(private val context: FeatureContext) {
         }
     }
 
-    private fun clear() {
+    private fun clear(animated: Boolean = false) {
         val previous = active
         active = null
-        previous?.reset()
+        previous?.reset(animated)
     }
 
     private fun begin(list: ViewGroup, event: MotionEvent) {
@@ -132,6 +168,7 @@ internal class MessageSwipe(private val context: FeatureContext) {
             val canRepeat = repeat && RepeatLogic.accepts(info)
             if (!quote && !canRepeat) return
             clear()
+            (row.getTag(RETURN_TAG) as? ObjectAnimator)?.end()
             active = Drag(list, row, info, event, SwipeGesture(quote, canRepeat))
             return
         }
@@ -146,7 +183,7 @@ internal class MessageSwipe(private val context: FeatureContext) {
         val gesture = drag.gesture
         val row = drag.row.get()
         if (event.actionMasked == MotionEvent.ACTION_CANCEL || row == null || row.parent !== list) {
-            clear()
+            clear(animated = row?.parent === list)
             return gesture.captured
         }
         if (event.pointerCount != 1 || event.actionMasked == MotionEvent.ACTION_POINTER_DOWN ||
@@ -157,7 +194,7 @@ internal class MessageSwipe(private val context: FeatureContext) {
         val dy = (event.y - drag.y) / drag.density
         if (event.actionMasked == MotionEvent.ACTION_UP) {
             val action = gesture.release(dx, dy)
-            clear()
+            clear(animated = true)
             if (action != null) perform(row, drag.info, action)
             return gesture.captured
         }
@@ -165,14 +202,14 @@ internal class MessageSwipe(private val context: FeatureContext) {
             val starting = !gesture.captured
             if (gesture.move(dx, dy) && !gesture.canceled) {
                 if (starting) list.parent?.requestDisallowInterceptTouchEvent(true)
-                row.translationX = drag.origin + dx.coerceIn(-88f, 88f) * drag.density
-                val ready = abs(dx) >= 72
+                row.translationX = drag.origin + SwipeGesture.displacement(dx) * drag.density
+                val ready = abs(dx) >= SwipeGesture.THRESHOLD
                 if (ready && !drag.ready) row.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 drag.ready = ready
             }
         }
         if (gesture.canceled) {
-            if (gesture.captured) drag.reset() else clear()
+            if (gesture.captured) drag.reset(animated = true) else clear()
         }
         return gesture.captured
     }
@@ -212,16 +249,29 @@ internal class MessageSwipe(private val context: FeatureContext) {
         if (!NativeQuote.apply(footer, info, quoteMethod)) return false
         Reflect.invoke(footer, Reflect.methodUp(footer.javaClass, "setMsgQuoteRlVisibility", Integer.TYPE), View.VISIBLE)
         footer.requestLayout()
+        footer.invalidate()
         footer.post {
-            if (!footer.isShown || ChatFooterBinding.room(footer)?.let { it != info.talker } == true) return@post
-            val input = findView(footer) { it is EditText } as? EditText ?: return@post
-            if (input.requestFocus()) input.context.getSystemService(InputMethodManager::class.java)
-                    ?.showSoftInput(input, 0)
+            if (!footer.isShown || !footer.hasWindowFocus() ||
+                    ChatFooterBinding.room(footer)?.let { it != info.talker } == true) return@post
+            val current = Reflect.invoke(footer, Reflect.methodUp(footer.javaClass, "getLastQuoteMsgId")) as? Long
+            if (current != null && current != info.msgId) return@post
+            val input = findView(footer) { it is EditText && it.isEnabled && it.isShown } as? EditText
+                    ?: return@post
+            runCatching {
+                input.requestFocus()
+                input.performClick()
+                footer.requestLayout()
+                footer.invalidate()
+                if (input.hasFocus() && input.showSoftInputOnFocus) {
+                    input.context.getSystemService(InputMethodManager::class.java)?.showSoftInput(input, 0)
+                }
+            }.onFailure { XLog.w("X/Swipe", "引用输入栏刷新失败：${XLog.errorType(it)}") }
         }
         return true
     }
 
     private companion object {
+        const val RETURN_TAG = 0x7F0EFF06
         const val FOOTER = "com.tencent.mm.pluginsdk.ui.chat.ChatFooter"
     }
 }
@@ -234,7 +284,9 @@ internal object NativeQuote {
                 }) {
             return runCatching {
                 method.isAccessible = true
-                method.invoke(footer, info.talker, info.msgId, null)
+                val type = method.parameterTypes[2]
+                val message = info.raw.takeIf { type != Any::class.java && type.isInstance(it) }
+                method.invoke(footer, info.talker, info.msgId, message)
             }.isSuccess
         }
         val type = footer.javaClass
