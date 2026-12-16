@@ -38,7 +38,6 @@ import com.x.feature.wechat.RealNameTailFeature
 import com.x.feature.wechat.RedPacketDetailsFeature
 import com.x.feature.wechat.RemoveMomentsAdsFeature
 import com.x.feature.wechat.SourceFeature
-import com.x.feature.wechat.RoomDecoration
 import com.x.feature.wechat.RepeatMessageFeature
 import com.x.feature.wechat.SettingsEntryFeature
 import com.x.feature.wechat.SnsAntiRecallFeature
@@ -305,7 +304,6 @@ class FeatureManager(
                     GroupMemberInviterFeature(),
                     GroupMemberHistoryFeature(),
                     SourceFeature(false), SourceFeature(true),
-                    RoomDecoration(false), RoomDecoration(true),
                     RepeatMessageFeature(),
                     VoiceForwardFeature(),
                     EmojiSaveFeature(),

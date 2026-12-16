@@ -23,7 +23,7 @@ internal fun FeaturesScreen(
     var category by rememberSaveable { mutableStateOf("") }
     val groups = remember(features) { featureTabItems(features).groupBy { it.group } }
     val categories = remember(groups) { FeatureGroup.entries.filter { it in groups && it != FeatureGroup.AI } }
-    val selected = categories.firstOrNull { it.name == category }
+    val selected = categories.firstOrNull { it.name == category } ?: categories.firstOrNull()
     val listState = rememberLazyListState()
     val searchList = rememberLazyListState()
     val words = query.trim()
@@ -32,7 +32,7 @@ internal fun FeaturesScreen(
         if (words.isBlank()) emptyList() else search.find(words)
     }
     val keyboard = LocalSoftwareKeyboardController.current
-    val tabLabels = remember(categories) { listOf("全部") + categories.map { it.title } }
+    val tabLabels = remember(categories) { categories.map { it.title } }
     fun expand(active: Boolean) {
         if (!active) {
             keyboard?.hide()
@@ -41,9 +41,9 @@ internal fun FeaturesScreen(
         searching = active
     }
     fun selectPage(index: Int) {
-        val next = categories.getOrNull(index - 1)?.name.orEmpty()
-        if (next == category) return
-        category = next
+        val next = categories.getOrNull(index) ?: return
+        if (next.name == category) return
+        category = next.name
         listState.requestScrollToItem(0)
     }
     LaunchedEffect(searching, words) { if (searching) searchList.requestScrollToItem(0) }
@@ -56,7 +56,7 @@ internal fun FeaturesScreen(
                         XSearchInput(query = query, onQueryChange = { query = it }, label = "搜索功能",
                                 expanded = searching, onExpandedChange = ::expand, onSearch = { keyboard?.hide() })
                     }) {}
-            if (!searching) XTabs(tabLabels, categories.indexOf(selected) + 1,
+            if (!searching && categories.size > 1) XTabs(tabLabels, categories.indexOf(selected),
                     onSelected = ::selectPage, modifier = Modifier.padding(top = 12.dp))
         }
         if (searching) {
@@ -66,7 +66,7 @@ internal fun FeaturesScreen(
                 hits.forEach { feature -> key(feature.id) { FeatureRow(feature, true, onOpen, onToggle) } }
             }
         } else {
-            val shown = if (selected == null) categories else listOf(selected)
+            val shown = listOfNotNull(selected)
             shown.forEach { item ->
                 val items = groups[item].orEmpty()
                 val enabled = items.count { it.enabled }

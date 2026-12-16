@@ -22,14 +22,7 @@ internal data class SourceLabel(val id: String, val name: String) {
     }
 
     companion object {
-        val presets = listOf(
-                SourceLabel("wxe6f1e2780ae2a481", "仅限长比我丑的人可见"),
-                SourceLabel("wx00020f3788b9b216", "可爱有文化"),
-                SourceLabel("wx00027cf1e9af5065", "诸葛亮你饶了我吧"),
-                SourceLabel("wx000833167c8148c4", "秋归"),
-                SourceLabel("wx000919db96cd9ab9", "胡麻了耶"),
-                SourceLabel("wx00200b5eac1ca02e", "三缺一娱乐空间")
-        )
+        val presets: List<SourceLabel> = SourceLabelDefaults.items.map { SourceLabel(it.first, it.second) }
         private val appId = Regex("w[xw][0-9a-fA-F]{16}")
         fun parse(value: String): SourceLabel? {
             val id = value.substringBefore('|').trim()
@@ -126,12 +119,13 @@ internal class AppTextSender(private val method: Method) {
     private val parse: Method
 
     init {
-        require(Reflect.isStatic(method) && types.size in listOf(10, 12))
+        require(Reflect.isStatic(method) && types.size in listOf(10, 12, 13))
         require(listOf(1, 2, 3, 4, 6, 7, 8).all { types[it] == String::class.java } &&
                 types[5] == ByteArray::class.java)
         if (types.size == 10) require(types[9] == java.lang.Long.TYPE)
         else require(types[10] == java.lang.Boolean.TYPE && types[11] == String::class.java &&
-                Reflect.ctorOrNull(types[9], java.lang.Long.TYPE, String::class.java) != null)
+                Reflect.ctorOrNull(types[9], java.lang.Long.TYPE, String::class.java) != null &&
+                (types.size == 12 || types[12] == String::class.java))
         parse = types[0].declaredMethods.single {
             Reflect.isStatic(it) && it.returnType == types[0] && it.parameterTypes.contentEquals(arrayOf(String::class.java))
         }.apply { isAccessible = true }
@@ -152,6 +146,7 @@ internal class AppTextSender(private val method: Method) {
             args[9] = requireNotNull(Reflect.ctorOrNull(types[9], java.lang.Long.TYPE, String::class.java)).newInstance(0L, room)
             args[10] = false
             args[11] = ""
+            if (types.size == 13) args[12] = null
         }
         return args
     }

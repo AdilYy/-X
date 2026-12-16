@@ -80,7 +80,7 @@ object XSettings {
     const val DEFAULT_MESSAGE_TIME_TEXT_COLOR_DARK = "#888888"
     const val DEFAULT_MESSAGE_TIME_TEXT_SIZE = 10f
     const val DEFAULT_MESSAGE_TIME_MARGIN_H = 0f
-    const val DEFAULT_MESSAGE_TIME_MARGIN_V = 1f
+    const val DEFAULT_MESSAGE_TIME_MARGIN_V = 0f
 
     fun messageTimeDimension(key: String, value: String): Float? = value.trim().toFloatOrNull()?.takeIf {
         when (key) {

@@ -113,19 +113,6 @@ object WeChatFeatures {
             hostId = HOST_ID, group = "MOMENTS", configKey = "feature_moments_source_enabled"
     )
 
-    val ROOM_BADGES = FeatureSpec(
-            id = "room_badges", label = "群成员标签", summary = "在群昵称前显示群主、管理员和群员",
-            defaultEnabled = false, requiredTargets = listOf("chat_bind", "message_identity"),
-            optionalTargets = listOf("display_name"), hostId = HOST_ID, group = "CHAT",
-            configKey = "feature_room_badges_enabled"
-    )
-
-    val ROOM_MENTIONS = FeatureSpec(
-            id = "room_mentions", label = "群聊 @ 高亮", summary = "高亮群聊中 @ 我和 @ 群主的文字",
-            defaultEnabled = false, requiredTargets = listOf("chat_bind", "message_identity"),
-            hostId = HOST_ID, group = "CHAT", configKey = "feature_room_mentions_enabled"
-    )
-
     /** 引用复读。 */
     val REPEAT_MESSAGE = FeatureSpec(
             id = "repeat_message",
@@ -544,7 +531,7 @@ object WeChatFeatures {
     val all: List<FeatureSpec> = listOf(
             HOST_DIAGNOSTICS, ANTI_REVOKE, MESSAGE_TIME,
             PROFILE_ID, REAL_NAME_TAIL, GROUP_MEMBER_INVITER, GROUP_MEMBER_HISTORY,
-            CHAT_SOURCE, MOMENTS_SOURCE, ROOM_BADGES, ROOM_MENTIONS, REPEAT_MESSAGE, EMOJI_SAVE, VOICE_FORWARD,
+            CHAT_SOURCE, MOMENTS_SOURCE, REPEAT_MESSAGE, EMOJI_SAVE, VOICE_FORWARD,
             FAKE_VOICE_DURATION, EDIT_MESSAGE, CALL_MEDIA_LIMIT, TYPING_REPORT_BLOCK,
             REMOVE_FORWARD_LIMIT,
             REMOVE_MOMENTS_ADS, MINI_PROGRAM_SPLASH_ADS, MINI_PROGRAM_VIDEO_ADS,

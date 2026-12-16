@@ -3,6 +3,7 @@ package com.x.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Dp
@@ -10,6 +11,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import com.x.config.XSettings
 import com.x.feature.wechat.WeChatFeatures
 import com.x.feature.wechat.SourceLabel
+import com.x.ui.components.XArrowRow
 import com.x.ui.components.XDropdownRow
 import com.x.ui.components.XPage
 import com.x.ui.components.XSwitchRow
@@ -173,7 +175,7 @@ internal fun MessageTimeDetailScreen(
 ) {
     val available = feature.switchEnabled
     var enabled by rememberSaveable { mutableStateOf(chat.messageTimeEnabled) }
-    var above by rememberSaveable { mutableStateOf(chat.timePosition == "above") }
+    var position by rememberSaveable { mutableStateOf(if (chat.timePosition == "above") "above" else "below") }
     var pattern by rememberSaveable { mutableStateOf(chat.messageTimePattern) }
     var textColor by rememberSaveable { mutableStateOf(chat.messageTimeTextColor) }
     var textColorDark by rememberSaveable { mutableStateOf(chat.messageTimeTextColorDark) }
@@ -188,8 +190,8 @@ internal fun MessageTimeDetailScreen(
         if (enabled != chat.messageTimeEnabled) {
             onToggleFeature(feature.id, enabled)
         }
-        if (above != (chat.timePosition == "above")) {
-            onUpdateText(XSettings.KEY_TIME_POSITION, if (above) "above" else "below")
+        if (position != (if (chat.timePosition == "above") "above" else "below")) {
+            onUpdateText(XSettings.KEY_TIME_POSITION, position)
         }
         if (pattern != chat.messageTimePattern) {
             onUpdateText(XSettings.KEY_MESSAGE_TIME_PATTERN, pattern)
@@ -224,8 +226,14 @@ internal fun MessageTimeDetailScreen(
             )
         }
         group(title = "位置与格式") {
-            XSwitchRow("显示在头像上方", "关闭时显示在头像下方", XIcons.VerticalSpacing,
-                    above, available && enabled) { above = it }
+            XDropdownRow(
+                    title = "显示位置",
+                    icon = XIcons.VerticalSpacing,
+                    items = listOf("头像上方", "头像下方"),
+                    selectedIndex = if (position == "above") 0 else 1,
+                    enabled = available && enabled,
+                    onSelectedIndexChange = { position = if (it == 0) "above" else "below" }
+            )
             XTextFieldRow(
                     title = "格式",
                     icon = XIcons.Clock,
@@ -553,8 +561,10 @@ internal fun SourceDetailScreen(
     var enabled by rememberSaveable { mutableStateOf(feature.enabled) }
     var name by rememberSaveable { mutableStateOf(initial.name) }
     var id by rememberSaveable { mutableStateOf(initial.id) }
+    var picking by rememberSaveable { mutableStateOf(false) }
     val value = SourceLabel.parse("$id|$name")
-    val selected = SourceLabel.presets.indexOf(value) + 1
+    val preset = SourceLabel.presets.firstOrNull { it.id == id && it.name == name }
+    val choices = remember { SourceLabel.presets.map { XChoiceOverlay.Choice(it.id, it.name, it.id) } }
     FeatureSettingsPage(scrollBehavior, topInset, contentBottomPadding, onBack,
             canSave = value != null || !enabled, save = {
                 if (value != null && value.encoded != chat.sourceLabel) onUpdate(XSettings.KEY_SOURCE_LABEL, value.encoded)
@@ -567,13 +577,9 @@ internal fun SourceDetailScreen(
                     else "发布朋友圈时使用所选应用来源", feature.listIcon(), enabled, feature.switchEnabled) { enabled = it }
         }
         group(title = "聊天与朋友圈共用") {
-            XDropdownRow(title = "标签预设", icon = XIcons.Link,
-                    items = listOf("自定义") + SourceLabel.presets.map { it.name }, selectedIndex = selected,
-                    onSelectedIndexChange = { index ->
-                        val preset = SourceLabel.presets.getOrNull(index - 1)
-                        id = preset?.id.orEmpty()
-                        name = preset?.name.orEmpty()
-                    })
+            XArrowRow(title = "标签预设", summary = "共 ${SourceLabel.presets.size} 个应用，可搜索选择",
+                    value = preset?.name ?: "自定义", icon = XIcons.Link,
+                    onClick = { picking = true })
             XTextFieldRow(title = "标签名称", value = name, placeholder = "输入 1～64 个字符",
                     onValueChange = { name = it }, supportingText = {
                         if (it.trim().length !in 1..64) "请输入 1～64 个字符" else null
@@ -585,4 +591,15 @@ internal fun SourceDetailScreen(
         }
         featureFooter(feature)
     }
+    XSelectionDialog(
+            show = picking, title = "选择标签预设",
+            choices = choices,
+            selected = setOf(id),
+            onSelect = { ids ->
+                SourceLabel.presets.firstOrNull { it.id in ids }?.let { name = it.name; id = it.id }
+                picking = false
+            },
+            onDismiss = { picking = false },
+            onDismissFinished = {}
+    )
 }

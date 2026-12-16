@@ -24,13 +24,6 @@ internal class ProtoReader(private val bytes: ByteArray) {
         return fields(parent.payloadStart, parent.end)
     }
 
-    fun number(field: Field): Long {
-        require(field.wire == 0)
-        var n = 0L
-        for (i in field.end - 1 downTo field.payloadStart) n = (n shl 7) or (bytes[i].toLong() and 127L)
-        return n
-    }
-
     fun string(field: Field): String {
         require(field.wire == 2) { "预期 protobuf 字符串字段" }
         return Charsets.UTF_8.newDecoder()
