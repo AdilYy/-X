@@ -84,6 +84,12 @@ internal class AutoReplyCoordinator(
                 drop("消息已处理")
                 return
             }
+            val content = text.trim()
+            if (content.isNotEmpty() && sender.isNotBlank() &&
+                    pending[key]?.any { work -> work.batch.targets.any { it.sender.isNotBlank() && it.sender != sender && it.text.trim() == content } } == true) {
+                drop("相同内容已由其他成员触发")
+                return
+            }
             val queue = pending.getOrPut(key) { java.util.ArrayDeque() }
             val next = AiReplyTarget(message, at, sender, text, type, mediaPath, rawContent)
             val tail = queue.peekLast()

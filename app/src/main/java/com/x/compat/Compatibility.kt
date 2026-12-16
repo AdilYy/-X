@@ -12,10 +12,10 @@ import com.x.rule.RuleSet
 
 /** 适配状态。 */
 enum class CompatibilityStatus(private val text: String) {
-    UNVERIFIED("未验证"),
-    AUTO("自动适配"),
-    PARTIAL("部分通过"),
-    UNSUPPORTED("不支持");
+    UNVERIFIED("尚未检查"),
+    AUTO("完全适配"),
+    PARTIAL("部分适配"),
+    UNSUPPORTED("无法适配");
 
     /** 状态名称。 */
     fun label(): String = text

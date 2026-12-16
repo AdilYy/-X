@@ -2,17 +2,40 @@ package com.x.ui
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Build
 import android.provider.MediaStore
+import androidx.compose.ui.graphics.toArgb
 import com.x.ai.AiSummaryDocument
+import top.yukonga.miuix.kmp.theme.ColorSchemeMode
+import top.yukonga.miuix.kmp.theme.ThemeController
 import java.io.File
 import java.util.UUID
 
 internal data class AiReportColors(val background: Int, val card: Int, val text: Int, val secondary: Int, val accent: Int)
 internal data class AiReportImageFile(val file: File, val width: Int, val height: Int,
                                     val columnHeights: List<Int> = emptyList(), val pixelBudget: Long = 0)
+
+/** 按主题配置和系统夜间模式取总结图片配色。 */
+internal fun reportColors(context: Context, theme: String?): AiReportColors {
+    val mode = ThemeMode.from(theme)
+    val controller = ThemeController(colorSchemeMode = when (mode) {
+        ThemeMode.SYSTEM -> ColorSchemeMode.System
+        ThemeMode.LIGHT -> ColorSchemeMode.Light
+        ThemeMode.DARK -> ColorSchemeMode.Dark
+    })
+    val dark = when (mode) {
+        ThemeMode.DARK -> true
+        ThemeMode.LIGHT -> false
+        ThemeMode.SYSTEM -> context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+                Configuration.UI_MODE_NIGHT_YES
+    }
+    val colors = if (dark) controller.darkColors else controller.lightColors
+    return AiReportColors(colors.surface.toArgb(), colors.surfaceContainer.toArgb(), colors.onSurface.toArgb(),
+            colors.onSurfaceVariantSummary.toArgb(), colors.primary.toArgb())
+}
 
 /** 将结构化总结排成双栏长图并保存。 */
 internal object AiReportImage {

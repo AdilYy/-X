@@ -16,14 +16,10 @@ data class DiagnosticsSnapshot(
         val optionalMissing: String = "",
         val checkedAt: String = "",
         val source: AdaptSource = AdaptSource.NONE,
-        val cached: Int = 0,
-        val scanned: Int = 0,
         val targetDrift: Int = 0,
         val targetDriftDetail: String = "",
         val parseCostMs: Long = 0L,
         val slowFrames: Int = 0,
-        val dexCostMs: Long = 0L,
-        val dexNativeMb: Long = 0L,
         val features: List<FeatureHealth> = emptyList(),
         val blocked: Map<String, String> = emptyMap()
 ) {
@@ -85,14 +81,10 @@ data class DiagnosticsSnapshot(
                         source = AdaptSource.from(
                                 text(XDiagnostics.KEY_ADAPT_SOURCE)
                         ),
-                        cached = int(XDiagnostics.KEY_ADAPT_CACHED),
-                        scanned = int(XDiagnostics.KEY_ADAPT_SCANNED),
                         targetDrift = int(XDiagnostics.KEY_TARGET_DRIFT),
                         targetDriftDetail = text(XDiagnostics.KEY_TARGET_DRIFT_DETAIL),
                         parseCostMs = long(XDiagnostics.KEY_PARSE_COST),
                         slowFrames = int(XDiagnostics.KEY_PARSE_SLOW_FRAMES),
-                        dexCostMs = long(XDiagnostics.KEY_DEX_COST),
-                        dexNativeMb = long(XDiagnostics.KEY_DEX_NATIVE),
                         features = health,
                         blocked = specs.mapNotNull { spec ->
                             val reason = text(XDiagnostics.blockedKey(spec.id))

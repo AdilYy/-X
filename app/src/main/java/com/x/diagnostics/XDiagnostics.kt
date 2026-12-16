@@ -47,15 +47,11 @@ object XDiagnostics {
     const val KEY_ANCHOR_CANDIDATES = "anchor_candidates"
     const val KEY_ANCHOR_RESOLVED = PREFIX + "anchor_resolved"
     const val KEY_ADAPT_SOURCE = PREFIX + "adapt_source"
-    const val KEY_ADAPT_CACHED = PREFIX + "adapt_cached"
-    const val KEY_ADAPT_SCANNED = PREFIX + "adapt_scanned"
     const val KEY_TARGET_SNAPSHOT = PREFIX + "target_snapshot"
     const val KEY_TARGET_DRIFT = PREFIX + "target_drift"
     const val KEY_TARGET_DRIFT_DETAIL = PREFIX + "target_drift_detail"
     const val KEY_PARSE_COST = PREFIX + "parse_cost"
     const val KEY_PARSE_SLOW_FRAMES = PREFIX + "parse_slow_frames"
-    const val KEY_DEX_COST = PREFIX + "dex_cost"
-    const val KEY_DEX_NATIVE = PREFIX + "dex_native"
 
     private const val FLUSH_INTERVAL = 50L
 
@@ -238,7 +234,7 @@ object XDiagnostics {
     /**
      * 写入适配快照。
      *
-     * <p>适配方式一栏放自动 / 推导 / 静态的来源统计，适配状态一栏放档位名，
+     * <p>解析统计一栏放自动 / 推导的来源统计，适配状态一栏放档位名，
      * 两栏口径不同，不能混用同一份字符串。</p>
      */
     fun record(
@@ -249,8 +245,6 @@ object XDiagnostics {
             targets: List<String> = emptyList(),
             optionalMissing: List<String> = emptyList(),
             source: AdaptSource = AdaptSource.NONE,
-            cached: Int = 0,
-            scanned: Int = 0,
             descriptors: List<String> = emptyList(),
             rulesVersion: Int = 0,
             checkedAt: String = checkedAt()
@@ -274,8 +268,6 @@ object XDiagnostics {
                     .putInt(KEY_ANCHOR_CANDIDATES, record.candidates)
                     .putInt(KEY_ANCHOR_RESOLVED, record.resolved)
                     .putString(KEY_ADAPT_SOURCE, source.value())
-                    .putInt(KEY_ADAPT_CACHED, cached)
-                    .putInt(KEY_ADAPT_SCANNED, scanned)
                     .putInt(KEY_TARGET_DRIFT, drift.first)
                     .putString(KEY_TARGET_DRIFT_DETAIL, drift.second)
                     .apply()
@@ -597,18 +589,6 @@ object XDiagnostics {
         if (preferences == null || slowFrames < 0) return
         try {
             preferences.edit().putInt(KEY_PARSE_SLOW_FRAMES, slowFrames).apply()
-        } catch (_: Throwable) {
-        }
-    }
-
-    /** 记下本轮打开 DEX 索引的开销；纯缓存命中照样写 0，避免页面沿用上一轮的数字。 */
-    fun recordDexCost(preferences: SharedPreferences?, costMs: Long, nativeMb: Long) {
-        if (preferences == null || costMs < 0L) return
-        try {
-            preferences.edit()
-                    .putLong(KEY_DEX_COST, costMs)
-                    .putLong(KEY_DEX_NATIVE, nativeMb)
-                    .apply()
         } catch (_: Throwable) {
         }
     }

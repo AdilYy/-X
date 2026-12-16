@@ -315,7 +315,7 @@ object AdaptationCheck {
             rows.add(AdaptationFacts.Row(hostTitle(), hostLabel))
             rows.add(AdaptationFacts.Row("模块版本", "v" + moduleVersion))
             rows.add(AdaptationFacts.Row("适配状态", status))
-            rows.add(AdaptationFacts.Row("适配方式", adaptation))
+            rows.add(AdaptationFacts.Row("解析统计", adaptation))
             if (literalIds.isNotEmpty()) {
                 rows.add(
                         AdaptationFacts.Row(
@@ -408,7 +408,7 @@ object AdaptationCheck {
                     .append(' ').append(hostLabel).append('\n')
             append("模块 ").append(moduleVersion).append('\n')
             append("适配状态：").append(status).append('\n')
-            append("适配方式：").append(adaptation).append('\n')
+            append("解析统计：").append(adaptation).append('\n')
             if (literalIds.isNotEmpty()) {
                 append("隐性写死名：").append(literalIds.joinToString("、") { targetLabel(it) })
                         .append('\n')

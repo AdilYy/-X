@@ -6,6 +6,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.LocalContext
@@ -17,6 +18,8 @@ import com.x.diagnostics.HealthState
 import com.x.host.HostVersion
 import com.x.ui.components.XArrowRow
 import com.x.ui.components.XBottomBar
+import com.x.ui.components.XDialogForm
+import com.x.ui.components.XDialogSingleAction
 import com.x.ui.components.XDropdownRow
 import com.x.ui.components.XExpandRow
 import com.x.ui.components.XInfoRow
@@ -25,6 +28,7 @@ import com.x.ui.components.XSwitchRow
 import com.x.ui.components.XTextRow
 import com.x.ui.components.group
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
+import top.yukonga.miuix.kmp.window.WindowDialog
 
 
 /** 需要确认保存的功能详情页。 */
@@ -123,8 +127,9 @@ internal fun SettingsScreen(
         contentBottomPadding: Dp,
         onOpenRoute: (String) -> Unit
 ) {
-    val context = LocalContext.current
     val confirmation = remember { DataActionConfirmationState() }
+    var backupPicker by remember { mutableStateOf(false) }
+    var backupChoice by remember { mutableStateOf<String?>(null) }
     var contentSamples by remember { mutableStateOf(XLog.contentSamplesEnabled) }
     val idle = data.operation.isEmpty()
     val qq = data.qq
@@ -150,18 +155,12 @@ internal fun SettingsScreen(
                     onClick = { onOpenRoute(ROUTE_THEME) }
             )
         }
-        group(title = "数据管理") {
+        group(title = "数据与日志") {
             XArrowRow(
-                    title = "导出配置",
-                    summary = if (qq) "导出模块设置" else "包含设置、接口参数和明文密钥，不含模型及能力路由，请妥善保管",
-                    icon = XIcons.Forward, enabled = idle,
-                    onClick = dataActions.export
-            )
-            XArrowRow(
-                    title = "导入配置",
-                    summary = if (qq) "从备份恢复模块设置" else "覆盖备份中的设置与接口配置，导入 AI 服务后需重新选择模型与能力路由",
-                    icon = XIcons.Import, enabled = idle,
-                    onClick = { confirmation.open(ClearTarget.IMPORT) }
+                    title = "配置备份",
+                    summary = if (qq) "导出或导入模块设置" else "导出或导入设置与接口配置",
+                    icon = XIcons.Backup, enabled = idle,
+                    onClick = { backupPicker = true }
             )
             XArrowRow(
                     title = "版本适配",
@@ -170,29 +169,37 @@ internal fun SettingsScreen(
                     onClick = { onOpenRoute(ROUTE_COMPATIBILITY) }
             )
             XArrowRow(
-                    title = "数据管理",
+                    title = "存储与清理",
                     summary = "存储占用、运行记录与清理恢复",
                     icon = XIcons.Database,
                     onClick = { onOpenRoute(ROUTE_DATA) }
             )
-        }
-        group(title = "日志") {
+            var expanded by rememberSaveable { mutableStateOf(false) }
             val logLevels = XLog.Level.entries
-            XDropdownRow(
-                    title = "日志等级",
-                    summary = "选择后立即生效",
-                    items = logLevels.map { it.label },
+            XExpandRow(
+                    title = "日志选项",
+                    summary = "等级 ${logLevel.label} · 采样 ${if (contentSamples) "开" else "关"}",
                     icon = XIcons.ListView,
-                    selectedIndex = logLevels.indexOf(logLevel).coerceAtLeast(0),
-                    onSelectedIndexChange = { index -> onLogLevelChange(logLevels[index]) }
+                    expanded = expanded,
+                    onClick = { expanded = !expanded }
             )
-            XSwitchRow(
-                    title = "敏感内容采样",
-                    summary = "含正文与姓名，慎分享日志",
-                    icon = XIcons.Lock,
-                    checked = contentSamples,
-                    onCheckedChange = { contentSamples = it; XLog.setContentSamples(it) }
-            )
+            if (expanded) {
+                XDropdownRow(
+                        title = "日志等级",
+                        summary = "选择后立即生效",
+                        items = logLevels.map { it.label },
+                        icon = XIcons.ListView,
+                        selectedIndex = logLevels.indexOf(logLevel).coerceAtLeast(0),
+                        onSelectedIndexChange = { index -> onLogLevelChange(logLevels[index]) }
+                )
+                XSwitchRow(
+                        title = "敏感内容采样",
+                        summary = "含正文与姓名，慎分享日志",
+                        icon = XIcons.Lock,
+                        checked = contentSamples,
+                        onCheckedChange = { contentSamples = it; XLog.setContentSamples(it) }
+                )
+            }
         }
         group(title = "关于") {
             XArrowRow(
@@ -207,11 +214,32 @@ internal fun SettingsScreen(
                     icon = XIcons.Notes,
                     onClick = { onOpenRoute(ROUTE_CHANGELOG) }
             )
+        }
+    }
+    WindowDialog(show = backupPicker, title = "配置备份",
+            onDismissRequest = { backupPicker = false },
+            onDismissFinished = {
+                if (!backupPicker) {
+                    val choice = backupChoice
+                    backupChoice = null
+                    when (choice) {
+                        "export" -> if (idle) dataActions.export()
+                        "import" -> if (idle) confirmation.open(ClearTarget.IMPORT)
+                    }
+                }
+            }) {
+        XDialogForm(actions = { XDialogSingleAction("取消", onClick = { backupPicker = false }) }) {
             XArrowRow(
-                    title = "项目地址",
-                    summary = "https://github.com/Wliky/X",
-                    icon = XIcons.Link,
-                    onClick = { openRepository(context, "https://github.com/Wliky/X") }
+                    title = "导出配置",
+                    summary = if (qq) "导出模块设置" else "包含设置、接口参数和明文密钥，不含模型及能力路由",
+                    icon = XIcons.Forward,
+                    onClick = { backupChoice = "export"; backupPicker = false }
+            )
+            XArrowRow(
+                    title = "导入配置",
+                    summary = if (qq) "从备份恢复模块设置" else "覆盖备份中的设置与接口配置，导入 AI 服务后需重新选择模型与能力路由",
+                    icon = XIcons.Import,
+                    onClick = { backupChoice = "import"; backupPicker = false }
             )
         }
     }
@@ -236,8 +264,8 @@ private fun LazyListScope.diagnosticsSummaryRows(snapshot: DiagnosticsSnapshot?)
                     title = "适配状态",
                     icon = XIcons.Shield,
                     summary = listOf(
-                            snapshot.status.ifBlank { "适配状态未记录" },
-                            "适配方式 ${snapshot.source.label()}"
+                            snapshot.status.ifBlank { "适配状态暂无记录" },
+                            "解析来源 ${snapshot.source.label()}"
                     ).joinToString(" · ")
             )
             XTextRow(

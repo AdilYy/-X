@@ -925,7 +925,7 @@ private fun settingsRouteTitle(route: String): String = when {
         ROUTE_AI -> "AI 接口配置"
         ROUTE_API -> "API"
         ROUTE_THEME -> "个性化"
-        ROUTE_DATA -> "数据管理"
+        ROUTE_DATA -> "存储与清理"
         ROUTE_COMPATIBILITY -> "版本适配"
         ROUTE_OPEN_SOURCE -> "项目与许可"
         ROUTE_CHANGELOG -> "更新日志"
@@ -990,7 +990,7 @@ internal fun HostVersion?.displayText(): String =
 
 internal fun HostAdapter?.statusLabel(version: HostVersion? = null): String {
     if (this == null) {
-        return "无匹配"
+        return "暂无匹配"
     }
     return if (version == null) "未检测到" else statusFor(version).label()
 }

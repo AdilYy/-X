@@ -264,7 +264,7 @@ object XAdaptationOverlay {
         body.value = result?.body() ?: "适配已完成，已就绪功能可继续使用。"
         facts.value = result?.facts() ?: AdaptationFacts(
                 listOf(
-                        AdaptationFacts.Row("适配方式", summary),
+                        AdaptationFacts.Row("解析统计", summary),
                         AdaptationFacts.Row("生效时机", "本次启动已生效")
                 )
         )

@@ -87,10 +87,10 @@ class DexKitAnchorResolver(
                         { DexKitBridge.create(inputs.loader, inputs.memoryBacked) }) { created ->
                     check(created.isValid && created.getDexNum() > 0) { "宿主类加载器没有可扫描的 dex" }
                     created.setThreadNum(Runtime.getRuntime().availableProcessors().coerceIn(1, 4))
-                    lastReadyCostMs = SystemClock.elapsedRealtime() - started
-                    lastNativeMb = android.os.Debug.getNativeHeapAllocatedSize() / (1024 * 1024)
+                    val readyCostMs = SystemClock.elapsedRealtime() - started
+                    val nativeMb = android.os.Debug.getNativeHeapAllocatedSize() / (1024 * 1024)
                     onIndexing?.invoke(true)
-                    XLog.i("X/Dex", "DexKit 就绪: ${lastReadyCostMs}ms native=${lastNativeMb}MB " +
+                    XLog.i("X/Dex", "DexKit 就绪: ${readyCostMs}ms native=${nativeMb}MB " +
                             "dex=${created.getDexNum()} inputs=${inputs.paths.size} memory=${inputs.memoryBacked} apk=$apkPath")
                 }
                 bridge = opened
@@ -111,14 +111,5 @@ class DexKitAnchorResolver(
 
     companion object {
         private const val CLINIT = "<clinit>"
-
-        @Volatile var lastReadyCostMs = 0L
-            private set
-        @Volatile var lastNativeMb = 0L
-            private set
-        internal fun resetCost() {
-            lastReadyCostMs = 0L
-            lastNativeMb = 0L
-        }
     }
 }

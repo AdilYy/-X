@@ -89,7 +89,7 @@ internal fun AiUsageCards(active: Boolean) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("总 Token", style = MiuixTheme.textStyles.footnote2,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    Text(tokens(counts.total ?: 0L), style = MiuixTheme.textStyles.title1,
+                    Text(compactTokens(counts.total ?: 0L), style = MiuixTheme.textStyles.title1,
                             fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -145,6 +145,7 @@ internal fun AiUsageCards(active: Boolean) {
                 return@XDialogForm
             }
             fun number(value: Long?) = value?.let(::tokens) ?: "0"
+            val otherRequests = (counts.requests - counts.autoReplies).coerceAtLeast(0)
             val items = listOf(
                     "总 Token" to number(counts.total),
                     "输入" to number(counts.input),
@@ -153,12 +154,12 @@ internal fun AiUsageCards(active: Boolean) {
                     "推理" to number(counts.reasoning),
                     "聊天请求" to "${counts.requests} 次",
                     "自动回复" to "${counts.autoReplies} 次",
-                    "已上报" to "${counts.reported} 次")
+                    "其它请求" to "$otherRequests 次",
+                    "已上报" to "${counts.reported} 次",
+                    "未上报" to "${counts.unreported} 次")
             AiUsageGrid(items)
-            Text(buildString {
-                append("只记录接口实际返回的用量；缓存命中与推理分别包含在输入或输出里，不重复相加。")
-                if (counts.unreported > 0) append("其中 ${counts.unreported} 次请求接口未返回用量。")
-            }, style = MiuixTheme.textStyles.footnote2,
+            Text("只记录接口实际返回的用量；缓存命中与推理分别包含在输入或输出里，不重复相加。",
+                    style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         }
     }

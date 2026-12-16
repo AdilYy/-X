@@ -365,7 +365,8 @@ internal class AiStore(
         require(prompt.length <= 4_000) { "总结要求过长" }
         check(preferences.edit().putString("summary_prompt", prompt.trim()).commit()) { "总结要求保存失败" }
     }
-    fun replyContext(): Int = preferences.getInt("reply_context", 100).coerceAtLeast(1)
+    fun replyContext(): Int = preferences.getInt("reply_context", DEFAULT_REPLY_CONTEXT)
+            .takeIf { it in REPLY_CONTEXT_OPTIONS } ?: DEFAULT_REPLY_CONTEXT
     fun contextSince(account: String, talker: String): Long = maxOf(
             preferences.getLong("context_start_" + digest(account), 0),
             preferences.getLong("context_start_" + digest("$account:$talker"), 0))
@@ -375,37 +376,27 @@ internal class AiStore(
         check(preferences.edit().putLong("context_start_$key", System.currentTimeMillis() + 1).commit()) { "上下文清空失败" }
     }
     fun replyPreferences() = ReplyPreferences(
-            preferences.getBoolean("strict_mention", false), preferences.getBoolean("combine_reply", false),
+            preferences.getBoolean("combine_reply", false),
             apiTools(), ToolLimits(preferences.getInt("tool_rounds", 8), preferences.getInt("tool_calls", 12),
                     preferences.getInt("media_calls", 2)))
 
-    fun conversationPreferences(owner: String, talker: String): ConversationPreferences {
-        val key = digest("$owner:$talker")
-        return ConversationPreferences(preferences.getString("prompt_$key", "").orEmpty(),
-                preferences.getInt("context_$key", 0).takeIf { it > 0 })
-    }
-
     fun saveReply(account: String, contacts: Set<String>, prompt: String, context: Int,
-                  options: ReplyPreferences = replyPreferences(),
-                  overrides: Map<String, ConversationPreferences> = emptyMap()) {
+                  options: ReplyPreferences = replyPreferences()) {
         require(account.isNotBlank() && account == SelfAccount.wxid(app)) { "当前登录账号已变化" }
         require(contacts.all(AiText::conversation)) { "请选择有效的联系人或群聊" }
-        require(context > 0) { "上下文条数必须为正整数" }
+        require(context in REPLY_CONTEXT_OPTIONS) { "请选择有效的上下文条数" }
         val editor = preferences.edit()
-        for ((talker, value) in overrides) {
-            require(AiText.conversation(talker) && (value.context == null || value.context > 0))
-            val key = digest("$account:$talker")
-            if (value.prompt.isBlank()) editor.remove("prompt_$key") else editor.putString("prompt_$key", value.prompt)
-            if (value.context == null) editor.remove("context_$key") else editor.putInt("context_$key", value.context)
-        }
         check(editor.putStringSet("contacts_" + digest(account), contacts.toSet())
-                .putBoolean("api_tools", options.apiTools).putBoolean("strict_mention", options.strictMention)
+                .putBoolean("api_tools", options.apiTools)
                 .putBoolean("combine_reply", options.combine).putInt("tool_rounds", options.limits.rounds)
                 .putInt("tool_calls", options.limits.calls).putInt("media_calls", options.limits.media)
                 .putString("reply_prompt", prompt).putInt("reply_context", context).commit()) { "回复设置保存失败" }
     }
 
     companion object {
+        val REPLY_CONTEXT_OPTIONS = listOf(50, 100, 200, 300, 500)
+        const val DEFAULT_REPLY_CONTEXT = 100
+
         private fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
                 .digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
     }

@@ -56,9 +56,23 @@ class AutoReplyCoordinatorTest {
         val s = Setup()
         for ((index, user) in listOf("a", "b").withIndex())
             s.coordinator.receive(s.owner, "group@chatroom", index + 1L, s.now, false,
-                    mentioned = true, sender = user, text = "提问", combine = true)
+                    mentioned = true, sender = user, text = "提问$user", combine = true)
         s.start(); s.complete(); s.start()
         assertEquals(listOf("a", "b"), s.batches.map { it.targets.single().sender })
+    }
+
+    @Test fun `不同成员发送相同内容只处理一次`() {
+        val s = Setup()
+        s.coordinator.receive(s.owner, "group@chatroom", 1, s.now, false, mentioned = true, sender = "a", text = "总结今日群聊")
+        s.start()
+        s.coordinator.receive(s.owner, "group@chatroom", 2, s.now, false, mentioned = true, sender = "b", text = " 总结今日群聊 ")
+        s.complete()
+        assertEquals(listOf(1L), s.sent)
+        assertEquals(1, s.callbacks.size)
+        s.coordinator.receive(s.owner, "group@chatroom", 3, s.now, false, mentioned = true, sender = "b", text = "总结今日群聊")
+        s.start()
+        assertEquals(listOf(1L, 3L), s.batches.map { it.latest.id })
+        assertEquals(2, s.callbacks.size)
     }
 
     @Test fun `收到文字立即调度没有人为等待`() {

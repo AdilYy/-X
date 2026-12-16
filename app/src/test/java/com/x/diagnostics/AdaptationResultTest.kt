@@ -97,9 +97,14 @@ class AdaptationResultTest {
         val targets = TargetReport().apply {
             resolved("anchor", ResolutionSource.AUTO, "descriptor", emptyList(), "")
         }
+        assertEquals("尚未检查", CompatibilityStatus.UNVERIFIED.label())
+        assertEquals("完全适配", CompatibilityStatus.AUTO.label())
+        assertEquals("部分适配", CompatibilityStatus.PARTIAL.label())
+        assertEquals("无法适配", CompatibilityStatus.UNSUPPORTED.label())
+        CompatibilityStatus.values().forEach { assertEquals(4, it.label().length) }
         val auto = result(status = CompatibilityStatus.AUTO, targets = targets)
-        assertTrue(auto.body().contains("自动适配"))
-        assertTrue(auto.facts().rows.any { it.title == "适配状态" && it.value == "自动适配" })
+        assertTrue(auto.body().contains("完全适配"))
+        assertTrue(auto.facts().rows.any { it.title == "适配状态" && it.value == "完全适配" })
     }
 
     @Test

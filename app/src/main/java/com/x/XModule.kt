@@ -22,7 +22,6 @@ import com.x.dex.AnchorParseStats
 import com.x.dex.DexCachePool
 import com.x.dex.DexCacheScope
 import com.x.dex.DexReadyGate
-import com.x.dex.DexKitAnchorResolver
 import com.x.dex.DexKitLibrary
 import com.x.dex.LoadedDexInputs
 import com.x.dex.PatchFingerprint
@@ -435,11 +434,10 @@ class XModule : XposedModule() {
             val source = when {
                 !profile.usesDexEngine -> AdaptSource.NONE
                 skippedAnchors > 0 -> AdaptSource.DEGRADED
-                gate == DexReadyGate.Result.FILLED -> AdaptSource.REUSE
+                gate == DexReadyGate.Result.FILLED -> AdaptSource.CACHE
                 asked == 0 -> AdaptSource.NONE
-                cached == 0 -> AdaptSource.SCAN
-                cached < asked -> AdaptSource.MIXED
-                else -> AdaptSource.CACHE
+                cached == asked -> AdaptSource.CACHE
+                else -> AdaptSource.SCAN
             }
             XLog.i(
                     TAG,
@@ -452,7 +450,7 @@ class XModule : XposedModule() {
                             version.displayName(),
                             BuildConfig.VERSION_NAME,
                             moduleApk,
-                            status?.label() ?: "未验证",
+                            status?.label() ?: CompatibilityStatus.UNVERIFIED.label(),
                             report.entries().size,
                             report.unresolvedIds(),
                             report.count(TargetStatus.RESOLVED)
@@ -468,8 +466,6 @@ class XModule : XposedModule() {
                             .map { it.display() }
                             .distinct(),
                     source = source,
-                    cached = cached,
-                    scanned = scanned,
                     descriptors = report.descriptorLines(),
                     rulesVersion = ruleSet.rulesVersion
             )
@@ -534,7 +530,7 @@ class XModule : XposedModule() {
                     hostLabel = version.displayName(),
                     moduleVersion = BuildConfig.VERSION_NAME,
                     moduleStamp = moduleStamp(moduleApk),
-                    status = status?.label() ?: "未验证",
+                    status = status?.label() ?: CompatibilityStatus.UNVERIFIED.label(),
                     adaptation = report.summary(),
                     report = installReport,
                     missing = report.blockingUnresolvedIds(),
@@ -582,7 +578,7 @@ class XModule : XposedModule() {
                     spec.locked || currentEnabled && (!spec.toggleable ||
                             config.getBoolean(spec.configKey, spec.defaultEnabled))
                 }.map { it.id }.toSet()).rechecked(
-                        again.report, failures, checkedStatus?.label() ?: "未验证", current.scope,
+                        again.report, failures, checkedStatus?.label() ?: CompatibilityStatus.UNVERIFIED.label(), current.scope,
                         environmentIncomplete = failures.isNotEmpty())
                 if (currentEnabled && failures.isEmpty() && featureContext != null) {
                     val eligible = updated.waitingFeatures.filterTo(mutableSetOf()) {
@@ -617,14 +613,9 @@ class XModule : XposedModule() {
                         report.blockingUnresolvedIds().size,
                         report.count(TargetStatus.RESOLVED)
                 )
-                // 耗时写诊断文件，不和宿主自己的配置混在一起；纯缓存命中不会开索引，传 0 会被跳过。
+                // 耗时写诊断文件，不和宿主自己的配置混在一起。
                 XDiagnostics.recordParseCost(diagnosticsPrefs, XParseProgress.lastCostMs)
                 XDiagnostics.recordParseFrames(diagnosticsPrefs, XParseProgress.lastSlowFrames)
-                XDiagnostics.recordDexCost(
-                        diagnosticsPrefs,
-                        DexKitAnchorResolver.lastReadyCostMs,
-                        DexKitAnchorResolver.lastNativeMb
-                )
             }
             XLog.i(TAG, "钩子总数：${hooks?.count()}")
         } catch (t: Throwable) {

@@ -12,6 +12,7 @@ import com.x.feature.wechat.VoiceHostSend
 import com.x.feature.wechat.WeChatFeatures
 import com.x.feature.wechat.WeChatNetQueue
 import com.x.host.SelfAccount
+import com.x.ui.reportColors
 import com.x.api.*
 import com.x.feature.wechat.ApiAudioCodec
 import com.x.feature.wechat.VoiceSendOperation
@@ -338,7 +339,7 @@ internal class AiService(private val context: FeatureContext) {
         val replyText = AiMessageContent.replyText(message, group)
         val incoming = group && info.isSend == 0
         val options = store.replyPreferences()
-        val atMe = incoming && (mentions(info.raw, owner) || !options.strictMention &&
+        val atMe = incoming && (mentions(info.raw, owner) ||
                 replyText != null && replyText.contains('@') && AiText.mentionsAny(replyText, selfNames(owner, talker)))
         replies.receive(owner, talker, info.msgId, at,
                 info.isSend == 1, replyText != null, atMe, sender,
@@ -497,11 +498,10 @@ internal class AiService(private val context: FeatureContext) {
                     check(allowed(owner, talker) && messages.aiCanReply(owner, talker, target, origins.ids(owner, talker))) { "回复目标已变化" }
                     val names = HashMap<String, String>()
                     fun name(id: String): String = names.getOrPut(id) { messages.aiName(owner, id, talker.takeIf(AiText::groupChat)) }
-                    val personal = store.conversationPreferences(owner, talker)
-                    val replyPrompt = personal.prompt.ifBlank { store.prompt() }
+                    val replyPrompt = store.prompt()
                     call.limits = store.replyPreferences().limits
                     call.captionRequested = target.targets.any { AiText.wantsCaption(it.text) }
-                    val context = messages.aiReplyMessages(owner, talker, target.latest, personal.context ?: store.replyContext(), store.contextSince(owner, talker))
+                    val context = messages.aiReplyMessages(owner, talker, target.latest, store.replyContext(), store.contextSince(owner, talker))
                     val inputText = AiText.replyInput(context, target, AiText.groupChat(talker),
                             speaker = { message -> if (message.outgoing) "我" else AiMessageContent.sender(message, owner, talker)
                                     .takeIf(String::isNotBlank)?.let(::name) ?: "群成员（身份未知）" }, name = ::name)
@@ -530,6 +530,51 @@ internal class AiService(private val context: FeatureContext) {
                     val registry = AiToolRegistry()
                     AiWebTools.register(registry, call, ::verify)
                     val configured = store.routes()
+                    if (AiCapability.SUMMARY in configured && enabled(AiTask.SUMMARY)) AiChatSummaryTools.register(registry, call, ::verify,
+                            summarize = { range ->
+                                verify()
+                                report("正在总结聊天记录")
+                                val session = generator.prepare(AiCapability.SUMMARY)
+                                val summaryCall = AiCall(recordRequest = usage::recordRequest, recordUsage = { usage.record(it) })
+                                summaryCall.requestStage = report
+                                val detach = call.attach(summaryCall)
+                                try {
+                                    val collector = AiSummaryCollector(owner, talker, { id, group -> messages.aiName(owner, id, group) })
+                                    val lines = messages.aiSummarySequence(owner, talker, range, cancelled = ::verify).mapNotNull { collector.add(it) }
+                                    val iterator = lines.iterator()
+                                    val text = if (!iterator.hasNext()) {
+                                        val total = collector.snapshot().messages
+                                        if (total > 0) "所选时段没有可读取的文字消息，共 $total 条消息。" else "所选时段没有聊天记录。"
+                                    } else {
+                                        val processor = AiSummaryProcessor(generate = { input, instruction ->
+                                            verify()
+                                            generator.generate(session, summaryCall, AiTask.SUMMARY, input, instruction = instruction,
+                                                    allowTruncated = true, verify = ::verify)
+                                        }, check = ::verify, progress = report, parallel = 4,
+                                                generateLimited = { input, instruction, maxOutputTokens ->
+                                                    verify()
+                                                    generator.generate(session, summaryCall, AiTask.SUMMARY, input, instruction = instruction,
+                                                            maxOutputTokens = maxOutputTokens, allowTruncated = true, verify = ::verify)
+                                                })
+                                        processor.summarize(iterator.asSequence(),
+                                                AiTask.SUMMARY.instruction + "\n总结时段：${range.label()}\n用户要求：${AiText.summaryPrompt(store.summaryPrompt())}")
+                                    }
+                                    AiChatSummaryResult(text, collector.snapshot())
+                                } finally {
+                                    detach()
+                                }
+                            },
+                            emitImage = { range, result ->
+                                verify()
+                                report("正在绘制总结图片")
+                                val document = AiSummaryReport(messages.aiName(owner, talker), range, result.text,
+                                        result.stats, AiText.groupChat(talker)).document()
+                                val colors = reportColors(app, this@AiService.context.config.getString(com.x.config.XSettings.KEY_THEME, ""))
+                                val image = com.x.ui.AiReportImage.generate(app, document, colors, ::verify)
+                                val bytes = try { image.file.readBytes() } finally { image.file.delete() }
+                                verify()
+                                call.emitMedia(bytes, "image/png")
+                            })
                     if (AiCapability.IMAGE_GENERATION in configured) registry.add("generate_image", "生成图片并随本条回复发送到原会话", AiToolRegistry.objectSchema(mapOf("prompt" to AiToolRegistry.string("完整的图片描述"))), media = true, once = true) {
                         verify(); report("正在生成图片")
                         val session = generator.prepare(AiCapability.IMAGE_GENERATION)

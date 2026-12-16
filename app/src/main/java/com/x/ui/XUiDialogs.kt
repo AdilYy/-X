@@ -3,6 +3,7 @@ package com.x.ui
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import com.x.ai.AiCall
 import com.x.ai.AiCancellation
@@ -21,7 +22,7 @@ internal class XUiDialogs {
                           val done: (String) -> Unit) : Request
         data class Selection(val title: String, val choices: List<XChoiceOverlay.Choice>, val selected: Set<String>,
                              val multiple: Boolean, val searchable: Boolean, val limit: Int, val done: (Set<String>) -> Unit) : Request
-        data class Information(val title: String, val text: String) : Request
+        data class Information(val title: String, val text: String, val copyable: Boolean = false) : Request
     }
     private var request by mutableStateOf<Request?>(null)
     private var visible by mutableStateOf(false)
@@ -37,10 +38,12 @@ internal class XUiDialogs {
             selectMany("回复对象", choices, selected, Int.MAX_VALUE, done)
     fun selectMany(title: String, choices: List<XChoiceOverlay.Choice>, selected: Set<String>, limit: Int = Int.MAX_VALUE,
                    done: (Set<String>) -> Unit) = open(Request.Selection(title, choices, selected, true, true, limit, done))
-    fun information(title: String, text: String) = open(Request.Information(title, text))
+    fun information(title: String, text: String, copyable: Boolean = false) =
+            open(Request.Information(title, text, copyable))
 
     @Composable
     fun Render() {
+        val context = LocalContext.current
         val current = request ?: return
         val close = { visible = false }
         val finished = { if (request === current && !visible) request = null }
@@ -50,7 +53,18 @@ internal class XUiDialogs {
                         multiple = current.multiple, searchable = current.searchable, limit = current.limit, onSelect = current.done,
                         onDismiss = close, onDismissFinished = finished)
                 is Request.Information -> WindowDialog(show = visible, title = current.title, onDismissRequest = close, onDismissFinished = finished) {
-                    XDialogForm(actions = { XDialogSingleAction("知道了", onClick = close) }) { AiSupportingText(current.text) }
+                    XDialogForm(actions = {
+                        if (current.copyable) {
+                            XDialogActions(
+                                    primaryText = "知道了",
+                                    onPrimary = close,
+                                    onClose = { copyText(context, current.title, current.text, "已复制") },
+                                    closeText = "复制详情"
+                            )
+                        } else {
+                            XDialogSingleAction("知道了", onClick = close)
+                        }
+                    }) { AiSupportingText(current.text) }
                 }
                 is Request.Editor -> XEditorDialog(show = visible, title = current.title, initialValue = current.value,
                         placeholder = current.hint, limit = current.limit, multiline = current.multiline, secret = current.secret,

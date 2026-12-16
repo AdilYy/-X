@@ -67,14 +67,24 @@ class ProcHealthMergeTest {
         val prefs = FakePrefs()
         prefs.putString(XDiagnostics.KEY_VERSION, "8.0.80(3220)")
         prefs.putLong(XDiagnostics.KEY_PARSE_COST, 7562L)
-        prefs.putLong(XDiagnostics.KEY_DEX_COST, 3282L)
-        prefs.putLong(XDiagnostics.KEY_DEX_NATIVE, 800L)
 
         val snapshot = DiagnosticsSnapshot.read(prefs, "wechat")!!
 
         assertEquals(7562L, snapshot.parseCostMs)
-        assertEquals(3282L, snapshot.dexCostMs)
-        assertEquals(800L, snapshot.dexNativeMb)
+    }
+
+    @Test
+    fun `解析来源只保留三种状态`() {
+        assertEquals(4, AdaptSource.values().size)
+        assertEquals("暂无记录", AdaptSource.NONE.label())
+        assertEquals("来自缓存", AdaptSource.CACHE.label())
+        assertEquals("本次扫描", AdaptSource.SCAN.label())
+        assertEquals("跳过扫描", AdaptSource.DEGRADED.label())
+        AdaptSource.values().forEach { assertEquals(4, it.label().length) }
+        assertEquals(AdaptSource.CACHE, AdaptSource.from("cache"))
+        assertEquals(AdaptSource.SCAN, AdaptSource.from("scan"))
+        assertEquals(AdaptSource.DEGRADED, AdaptSource.from("degraded"))
+        assertEquals(AdaptSource.NONE, AdaptSource.from("unknown"))
     }
 
     @Test

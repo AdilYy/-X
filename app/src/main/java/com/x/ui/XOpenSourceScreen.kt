@@ -32,6 +32,15 @@ private data class OpenSourceProject(
         val repository: String
 )
 
+private val thisProject = OpenSourceProject(
+        "本项目",
+        "X",
+        "未声明许可",
+        "Wliky",
+        "基于 LSPosed 的微信与 QQ 增强模块",
+        "https://github.com/Wliky/X"
+)
+
 private val openSourceProjects = listOf(
         OpenSourceProject(
                 "界面",
@@ -91,6 +100,14 @@ internal fun OpenSourceLicensesScreen(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     XPage(scrollBehavior, topInset = topInset, contentBottomPadding = contentBottomPadding) {
+        item(key = "category:this") {
+            Column {
+                SmallTitle(text = thisProject.category)
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OpenSourceProjectCard(thisProject, context)
+                }
+            }
+        }
         openSourceProjects.groupBy { it.category }.forEach { (category, projects) ->
             item(key = "category:$category") {
                 Column {

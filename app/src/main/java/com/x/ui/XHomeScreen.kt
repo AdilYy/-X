@@ -49,7 +49,12 @@ internal fun HomeScreen(
 ) {
     XPage(scrollBehavior, topInset = topInset, contentBottomPadding = contentBottomPadding) {
         item(key = "home_status") {
-            HomeStatusCard(overview, appVersion, onOpenReport)
+            HomeStatusCard(
+                    overview,
+                    appVersion,
+                    diagnostics?.takeIf { overview.recorded }?.status,
+                    onOpenReport
+            )
         }
         item(key = "home_stats") {
             HomeSummaryCards(

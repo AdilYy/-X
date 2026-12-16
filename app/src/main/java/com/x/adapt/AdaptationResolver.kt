@@ -37,7 +37,6 @@ object AdaptationResolver {
         val adapter = HostAdapters.of(profile)
                 ?: return Resolution.failure(null, listOf("未登记的宿主: ${profile.id}"))
         AnchorParseStats.begin()
-        DexKitAnchorResolver.resetCost()
         val currentScope = DexCacheScope.withLoadedDex(scope, inputs.fingerprint())
         val cache = if (enabled && profile.usesDexEngine) {
             // 降级时只认已经存在的桶：新建桶会淘汰别的进程正在写的缓存。

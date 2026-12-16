@@ -55,6 +55,7 @@ import top.yukonga.miuix.kmp.utils.PressFeedbackType
 internal fun HomeStatusCard(
         overview: HostOverview,
         appVersion: String,
+        status: String?,
         onOpen: () -> Unit
 ) {
     val colors = MiuixTheme.colorScheme
@@ -129,7 +130,9 @@ internal fun HomeStatusCard(
                                     color = foreground.copy(alpha = 0.85f),
                                     modifier = Modifier.weight(1f, fill = false)
                             )
-                            HomeStatusBadge("${overview.enabled} 项已开启", foreground)
+                            status?.takeIf { it.isNotBlank() }?.let {
+                                HomeStatusBadge(it, foreground)
+                            }
                         }
                         Spacer(Modifier.height(12.dp))
                         Text(
@@ -343,7 +346,7 @@ internal fun PendingNoteRows(
     val failed = data.failedBackups ?: return
     XArrowRow(
             title = "$failed 条备份恢复失败",
-            summary = "备份仍保留，可前往数据管理重新备份或检查存储空间。",
+            summary = "备份仍保留，可前往存储与清理重新备份或检查存储空间。",
             icon = XIcons.Warning,
             onClick = onOpenData
     )

@@ -15,14 +15,17 @@ class AiContextStoreTest {
         init { getSharedPreferences("com.tencent.mm_preferences", 0).edit().putString("login_weixin_username", "self").commit() }
     }
 
-    @Test fun `上下文条数保存后读取且拒绝非正数`() {
+    @Test fun `上下文条数按预设保存并拒绝非预设值`() {
         val context = MemoryContext()
         val preferences = MemoryPreferences()
         val store = AiStore(context, preferences = preferences)
         assertEquals(100, store.replyContext())
-        store.saveReply("self", setOf("alice"), "详细回复", 250)
-        assertEquals(250, AiStore(context, preferences = preferences).replyContext())
+        store.saveReply("self", setOf("alice"), "详细回复", 200)
+        assertEquals(200, AiStore(context, preferences = preferences).replyContext())
         assertThrows(IllegalArgumentException::class.java) { store.saveReply("self", setOf("alice"), "", 0) }
+        assertThrows(IllegalArgumentException::class.java) { store.saveReply("self", setOf("alice"), "", 250) }
+        preferences.edit().putInt("reply_context", 250).commit()
+        assertEquals(100, AiStore(context, preferences = preferences).replyContext())
     }
 
     @Test fun `清空单个会话和整个账号的起点持久保存且不改联系人要求`() {
