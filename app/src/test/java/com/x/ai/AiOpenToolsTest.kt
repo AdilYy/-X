@@ -15,13 +15,13 @@ import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPOutputStream
 
 class AiOpenToolsTest {
-    private fun serve(handler: (JsonObject) -> String, block: (String) -> Unit) {
+    private fun serve(handler: (JsonObject) -> String, status: () -> Int = { 200 }, block: (String) -> Unit) {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { exchange ->
             try {
                 val body = Json.parseToJsonElement(exchange.requestBody.readBytes().toString(Charsets.UTF_8)).jsonObject
                 val bytes = handler(body).toByteArray()
-                exchange.sendResponseHeaders(200, bytes.size.toLong()); exchange.responseBody.use { it.write(bytes) }
+                exchange.sendResponseHeaders(status(), bytes.size.toLong()); exchange.responseBody.use { it.write(bytes) }
             } finally { exchange.close() }
         }
         server.start()
@@ -35,6 +35,189 @@ class AiOpenToolsTest {
     else """{"status":"completed","output":[{"type":"reasoning","id":"r$round","encrypted_content":"encrypted-$round"},{"type":"function_call","call_id":"c$round","name":"lookup","arguments":"{}"}]}"""
     private fun finalReply(format: AiFormat) = if (format == AiFormat.CHAT) """{"choices":[{"finish_reason":"stop","message":{"content":"完整答案"}}]}"""
         else """{"status":"completed","output":[{"type":"message","phase":"final_answer","content":[{"type":"output_text","text":"完整答案"}]}]}"""
+
+    @Test fun `服务明确拒绝原生搜索时仅移除该声明并按模型短时记忆`() {
+        val count = AtomicInteger()
+        var now = 0L
+        val support = AiSearchSupport { now }
+        serve({ body ->
+            val step = count.incrementAndGet()
+            val schemas = body.getValue("tools").jsonArray
+            assertEquals(step !in 2..3, schemas.any { it.jsonObject["type"] == JsonPrimitive("web_search") })
+            assertTrue(schemas.toString().contains("read_url"))
+            assertTrue(body["input"].toString().contains("input_image"))
+            if (step == 1) """{"error":{"message":"Unsupported tool type: web_search"}}"""
+            else finalReply(AiFormat.RESPONSES)
+        }, status = { if (count.get() == 1) 400 else 200 }) { address ->
+            fun ask(model: String) {
+                val call = AiCall().apply { searchSupport = support }
+                val text = call.generate(AiOptions(address, "key", model, AiFormat.RESPONSES), AiTask.REPLY, "识图",
+                        images = listOf(byteArrayOf(1)), tools = true)
+                assertEquals("完整答案", text)
+            }
+            ask("first")
+            ask("first")
+            ask("second")
+            now += 600_000L
+            ask("first")
+        }
+        assertEquals(5, count.get())
+    }
+
+    @Test fun `普通参数错误和鉴权失败不触发搜索降级`() {
+        for (code in listOf(400, 401, 403)) {
+            val count = AtomicInteger()
+            serve({
+                count.incrementAndGet()
+                if (code == 400) """{"error":{"message":"invalid value for input_image"}}"""
+                else """{"error":{"message":"web_search not supported"}}"""
+            }, status = { code }) { address ->
+                assertThrows(IllegalStateException::class.java) {
+                    AiCall().generate(AiOptions(address, "key", "model", AiFormat.RESPONSES), AiTask.REPLY, "查询", tools = true)
+                }
+            }
+            assertEquals(1, count.get())
+        }
+    }
+
+    @Test fun `原生搜索后可继续生成媒体并按要求提供配文`() {
+        val count = AtomicInteger()
+        val media = AtomicInteger()
+        val call = AiCall().apply {
+            captionRequested = true
+            hasMedia = { media.get() > 0 }
+            toolRegistry = AiToolRegistry().apply {
+                nativeSearch = true
+                add("generate_image", "画图", AiToolRegistry.objectSchema(emptyMap()), media = true, once = true) {
+                    media.incrementAndGet()
+                    "画面已生成"
+                }
+            }
+        }
+        serve({ body ->
+            val input = body.getValue("input").toString()
+            when (count.incrementAndGet()) {
+                1 -> {
+                    assertTrue(body["tools"].toString().contains("web_search"))
+                    """{"status":"completed","output":[{"type":"web_search_call","id":"ws_1","status":"completed","action":{"type":"search","query":"天气"}}]}"""
+                }
+                2 -> {
+                    assertTrue(input.contains("ws_1"))
+                    assertFalse(body["tools"].toString().contains("web_search"))
+                    toolReply(AiFormat.RESPONSES, 1).replace("lookup", "generate_image")
+                }
+                else -> {
+                    assertTrue(input.contains("ws_1") && input.contains("画面已生成"))
+                    assertNull(body["tools"])
+                    finalReply(AiFormat.RESPONSES)
+                }
+            }
+        }) { address ->
+            assertEquals("完整答案", call.generate(AiOptions(address, "key", "model", AiFormat.RESPONSES),
+                    AiTask.REPLY, "查天气再画图并附上文案", tools = true))
+        }
+        assertEquals(3, count.get())
+        assertEquals(1, media.get())
+    }
+
+    @Test fun `原生搜索和正文同轮完成时不再追加请求`() {
+        val count = AtomicInteger()
+        serve({
+            count.incrementAndGet()
+            """{"status":"completed","output":[{"type":"web_search_call","status":"completed","id":"ws_1"},{"type":"message","content":[{"type":"output_text","text":"查询完成"}]}]}"""
+        }) { address ->
+            assertEquals("查询完成", AiCall().generate(AiOptions(address, "key", "model", AiFormat.RESPONSES), AiTask.REPLY, "查询", tools = true))
+        }
+        assertEquals(1, count.get())
+    }
+
+    @Test fun `两种协议按需展开授权接口且不向模型提供停用接口`() {
+        val enabled = listOf("天气查询", "公交线路", "快递查询", "股票价格", "电影推荐", "音乐搜索")
+                .map { ApiProfile(name = it, aiTool = true) }
+        val profiles = enabled + ApiProfile(name = "内部接口", aiTool = false) +
+                ApiProfile(name = "停用接口", enabled = false, aiTool = true)
+        val names = enabled.map(AiToolRegistry::apiName)
+        for (format in AiFormat.entries) for (rounds in listOf(2, 4)) {
+            val call = AiCall().apply { limits = ToolLimits(rounds = rounds) }
+            val registry = AiToolRegistry()
+            AiWebTools.register(registry, call)
+            AiApiTools.register(registry, profiles, File("."), File("."), call, {}, request = "杭州天气") {}
+            call.toolRegistry = registry
+            val count = AtomicInteger()
+            serve({ body ->
+                val round = count.getAndIncrement()
+                val schemas = body.getValue("tools").jsonArray
+                val tools = schemas.filter { it.jsonObject["type"] == JsonPrimitive("function") }.map { (it.jsonObject["function"] ?: it).jsonObject.getValue("name").jsonPrimitive.content }
+                assertFalse(schemas.toString().contains("内部接口") || schemas.toString().contains("停用接口"))
+                assertTrue(tools.containsAll(listOf("read_url", names.first())))
+                if (round == 0 && rounds > 2) {
+                    assertTrue("load_api_tools" in tools)
+                    assertTrue(names.drop(1).none { it in tools })
+                    toolReply(format, round).replace("lookup", "load_api_tools")
+                } else {
+                    assertTrue(tools.containsAll(names))
+                    assertFalse("load_api_tools" in tools)
+                    finalReply(format)
+                }
+            }) { address ->
+                assertEquals("完整答案", call.generate(AiOptions(address, "key", "model", format), AiTask.REPLY, "杭州天气", tools = true))
+            }
+            assertEquals(if (rounds == 2) 1 else 2, count.get())
+        }
+    }
+
+    @Test fun `网页超限仅重发精简后的模型请求且不重复执行工具`() {
+        for (format in AiFormat.entries) {
+            val count = AtomicInteger()
+            val reads = AtomicInteger()
+            val call = AiCall().apply {
+                toolRegistry = AiToolRegistry().apply {
+                    add("read_url", "读取", AiToolRegistry.objectSchema(emptyMap())) {
+                        reads.incrementAndGet()
+                        "标题" + "长网页".repeat(2000) + "结论"
+                    }
+                }
+            }
+            serve({ body ->
+                when (count.incrementAndGet()) {
+                    1 -> toolReply(format, 0).replace("lookup", "read_url")
+                    2 -> { assertTrue(body.toString().contains("长网页".repeat(2000))); "{}" }
+                    else -> {
+                        assertNull(body["tools"])
+                        val text = body.toString()
+                        assertTrue(text.contains("标题") && text.contains("结论") && text.contains("网页中段已省略"))
+                        assertTrue(text.contains("请阅读") && text.contains("c0"))
+                        assertFalse(text.contains("长网页".repeat(2000)))
+                        finalReply(format)
+                    }
+                }
+            }, status = { if (count.get() == 2) 413 else 200 }) { address ->
+                assertEquals("完整答案", call.generate(AiOptions(address, "key", "model", format), AiTask.REPLY, "请阅读", tools = true))
+            }
+            assertEquals(1, reads.get())
+            assertEquals(3, count.get())
+        }
+    }
+
+    @Test fun `两种接口按独立对话角色传递已提交的问答`() {
+        for (format in AiFormat.entries) {
+            val call = AiCall().apply {
+                replyTurns = listOf(AiReplyTurn("推荐两本书", "第一本小王子，第二本活着"))
+                toolRegistry = registry(AtomicInteger())
+            }
+            serve({ body ->
+                val chat = format == AiFormat.CHAT
+                val rows = body.getValue(if (chat) "messages" else "input").jsonArray.takeLast(3)
+                assertEquals(listOf("user", "assistant", "user"), rows.map { it.jsonObject.getValue("role").jsonPrimitive.content })
+                assertEquals("推荐两本书", rows.first().jsonObject.getValue("content").jsonPrimitive.content)
+                assertTrue(rows[1].toString().contains("小王子"))
+                assertTrue(rows.last().toString().contains("选第二本"))
+                finalReply(format)
+            }) { address ->
+                assertEquals("完整答案", call.generate(AiOptions(address, "key", "model", format), AiTask.REPLY, "选第二本", tools = true))
+            }
+        }
+    }
 
     @Test fun `两种协议均可超过三轮工具且保留推理与调用输出`() {
         for (format in AiFormat.entries) {
@@ -92,6 +275,30 @@ class AiOpenToolsTest {
         assertFalse(retryableTextRequest(IllegalStateException("模型请求失败（HTTP 400）：HTTP 500")))
     }
 
+    @Test fun `最后一轮保留给答案且不执行额外工具`() {
+        for (format in AiFormat.entries) {
+            val count = AtomicInteger()
+            val executed = AtomicInteger()
+            val call = AiCall().apply {
+                limits = ToolLimits(rounds = 2)
+                toolRegistry = registry(executed)
+            }
+            serve({ body ->
+                if (count.getAndIncrement() == 0) toolReply(format, 0) else {
+                    assertNull(body["tools"])
+                    toolReply(format, 1)
+                }
+            }) { address ->
+                val failure = runCatching {
+                    call.generate(AiOptions(address, "key", "model", format), AiTask.REPLY, "查询", tools = true)
+                }.exceptionOrNull()
+                assertTrue(failure?.message.orEmpty().contains("上限"))
+            }
+            assertEquals(1, executed.get())
+            assertEquals(2, count.get())
+        }
+    }
+
     @Test fun `工具调用超过轮数上限时停止继续请求`() {
         val count = AtomicInteger()
         serve({ body ->
@@ -111,7 +318,7 @@ class AiOpenToolsTest {
         val count = AtomicInteger()
         val bothStarted = CountDownLatch(2)
         val tools = AiToolRegistry().apply {
-            add("search_web", "search", AiToolRegistry.objectSchema(emptyMap()), parallel = true) {
+            add("lookup_public", "search", AiToolRegistry.objectSchema(emptyMap()), parallel = true) {
                 bothStarted.countDown()
                 check(bothStarted.await(2, TimeUnit.SECONDS)) { "search tool did not run concurrently" }
                 "search result"
@@ -126,9 +333,9 @@ class AiOpenToolsTest {
             val round = count.getAndIncrement()
             if (round == 0) {
                 val calls = body["tools"]!!.jsonArray
-                assertTrue(calls.any { it.toString().contains("search_web") })
+                assertTrue(calls.any { it.toString().contains("lookup_public") })
                 assertTrue(calls.any { it.toString().contains("read_url") })
-                """{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":null,"tool_calls":[{"id":"s","type":"function","function":{"name":"search_web","arguments":"{}"}},{"id":"r","type":"function","function":{"name":"read_url","arguments":"{}"}}]}}]}"""
+                """{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":null,"tool_calls":[{"id":"s","type":"function","function":{"name":"lookup_public","arguments":"{}"}},{"id":"r","type":"function","function":{"name":"read_url","arguments":"{}"}}]}}]}"""
             } else {
                 val results = body["messages"]!!.jsonArray.mapNotNull { it as? JsonObject }
                         .filter { it["role"] == JsonPrimitive("tool") }.map { it["content"]!!.jsonPrimitive.content }
@@ -483,34 +690,52 @@ data: {"type":"response.completed","response":{"status":"completed","output":[{"
         assertEquals(AiCall.MAX_MEDIA_TOOL_CALLS, executed.get())
     }
 
-    @Test fun `媒体生成成功后忽略模型附加正文`() {
-        val delivered = java.util.concurrent.atomic.AtomicReference<String>()
-        val call = AiCall()
-        call.mediaOutput = { _, mime -> delivered.set(mime) }
-        call.hasMedia = { delivered.get() != null }
-        call.toolRegistry = AiToolRegistry().apply {
-            add("voice", "生成语音", AiToolRegistry.objectSchema(mapOf("text" to AiToolRegistry.string("朗读文字"))),
-                    media = true, once = true) {
-                call.emitMedia(byteArrayOf(1, 2), "audio/wav")
-                "语音已生成。本轮不要输出任何正文，直接结束回复。"
+    @Test fun `两种协议媒体就绪后仅在要求配文时继续生成`() {
+        for (format in AiFormat.entries) for (caption in listOf(false, true)) {
+            val count = AtomicInteger()
+            val delivered = AtomicInteger()
+            val call = AiCall().apply {
+                captionRequested = caption
+                mediaOutput = { _, _ -> delivered.incrementAndGet() }
+                hasMedia = { delivered.get() > 0 }
+                toolRegistry = AiToolRegistry().apply {
+                    add("lookup", "生成语音", AiToolRegistry.objectSchema(emptyMap()), media = true, once = true) {
+                        emitMedia(byteArrayOf(1, 2), "audio/wav")
+                        "已生成"
+                    }
+                }
             }
-        }
-        val count = AtomicInteger()
-        serve({ body ->
-            if (count.getAndIncrement() == 0) {
-                """{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function","function":{"name":"voice","arguments":"{\"text\":\"你好\"}"}}]}}]}"""
-            } else {
-                val result = body["messages"]!!.jsonArray.mapNotNull { it as? JsonObject }
-                        .filter { it["role"] == JsonPrimitive("tool") }.single()["content"]!!.jsonPrimitive.content
-                assertTrue(result.contains("不要输出任何正文"))
-                val extra = "这是一段很长的附加说明，模型没有按要求停止输出正文。".repeat(4)
-                """{"choices":[{"finish_reason":"stop","message":{"content":"$extra"}}]}"""
+            serve({ if (count.getAndIncrement() == 0) toolReply(format, 0) else finalReply(format) }) { address ->
+                val result = call.generate(AiOptions(address, "key", "model", format), AiTask.REPLY, "朗读", tools = true)
+                assertEquals(if (caption) "完整答案" else AiCall.MEDIA_ONLY, result)
             }
-        }) { address ->
-            assertEquals(AiCall.MEDIA_ONLY, call.generate(AiOptions(address, "key", "model"), AiTask.REPLY, "把你好转成语音", tools = true))
+            assertEquals(1, delivered.get())
+            assertEquals(if (caption) 2 else 1, count.get())
         }
-        assertEquals("audio/wav", delivered.get())
-        assertEquals(2, count.get())
+    }
+
+    @Test fun `相同联网查询跨轮复用并停止提供工具`() {
+        for (format in AiFormat.entries) {
+            val count = AtomicInteger()
+            val executed = AtomicInteger()
+            val call = AiCall().apply {
+                toolRegistry = AiToolRegistry().apply {
+                    add("read_url", "读取", AiToolRegistry.objectSchema(emptyMap())) { executed.incrementAndGet().toString() }
+                }
+            }
+            serve({ body ->
+                val round = count.getAndIncrement()
+                if (round < 2) toolReply(format, round).replace("lookup", "read_url")
+                else {
+                    assertNull(body["tools"])
+                    finalReply(format)
+                }
+            }) { address ->
+                assertEquals("完整答案", call.generate(AiOptions(address, "key", "model", format), AiTask.REPLY, "查询", tools = true))
+            }
+            assertEquals(1, executed.get())
+            assertEquals(3, count.get())
+        }
     }
 
     @Test fun `工具参数日志不记录字段名称和内容`() {
@@ -566,12 +791,20 @@ data: [DONE]
         }
     }
 
-    @Test fun `联网默认提供搜索和读取且搜索结果保留来源`() {
-        val schema = AiCall().let { call -> AiToolRegistry().apply { AiWebTools.register(this, call) }.schema(AiFormat.RESPONSES) }
-        assertEquals(setOf("search_web", "read_url"), schema.map { it.jsonObject["name"]!!.jsonPrimitive.content }.toSet())
-        val result = AiWebTools.searchResults("""<rss><channel><item><title>真实标题</title><link>https://example.com/source</link><description>摘要&amp;详情</description></item></channel></rss>""")
-        assertTrue(result.contains("真实标题")); assertTrue(result.contains("https://example.com/source")); assertTrue(result.contains("摘要&详情"))
-        assertThrows(Exception::class.java) { AiWebTools.searchResults("""<!DOCTYPE rss [<!ENTITY x SYSTEM "file:///secret">]><rss><channel><item><title>&x;</title></item></channel></rss>""") }
+    @Test fun `原生搜索仅由Responses提供且两种协议都能读取链接`() {
+        val registry = AiToolRegistry().apply { AiWebTools.register(this, AiCall()) }
+        for (format in AiFormat.entries) {
+            val schema = registry.schema(format)
+            assertEquals(format == AiFormat.RESPONSES, schema.any { it.jsonObject["type"] == JsonPrimitive("web_search") })
+            assertTrue(schema.toString().contains("read_url"))
+        }
+    }
+
+    @Test fun `无效网页不作为已核实的资料`() {
+        for (page in listOf("[]", "{}", "<title>404 Not Found</title>错误", "Please enable JavaScript to run this app.")) {
+            assertThrows(IllegalArgumentException::class.java) { AiWebTools.pageText("example.org", page) }
+        }
+        assertTrue(AiWebTools.pageText("example.org", "气温为 0°C").contains("0°C"))
     }
 
     @Test fun `网页正文优先文章区且拦截登录和空页面`() {
@@ -587,18 +820,6 @@ data: [DONE]
         assertEquals("", AiApiTools.merge(ApiCard("乙", "", "url"), meta, "接口").coverUrl)
         assertEquals("", AiApiTools.merge(ApiCard("甲", "另一个人", "url"), meta, "接口").coverUrl)
         assertEquals("cover", AiApiTools.merge(ApiCard("接口", "", "url"), meta, "接口").coverUrl)
-    }
-
-    @Test fun `联网搜索结果数量与摘要长度有上限并去重`() {
-        val items = (1..10).joinToString("") { index ->
-            """<item><title>标题$index</title><link>https://example.com/$index</link><description>${"摘要内容".repeat(200)}</description></item>"""
-        }
-        val result = AiWebTools.searchResults("<rss><channel>$items</channel></rss>")
-        assertTrue(result.contains("标题1")); assertFalse(result.contains("标题7")); assertFalse(result.contains("标题10"))
-        assertTrue(result.split("摘要内容").size - 1 <= 6 * 100)
-        val duplicate = AiWebTools.searchResults(
-                """<rss><channel><item><title>一</title><link>https://example.com/a</link><description>甲</description></item><item><title>二</title><link>https://example.com/a</link><description>乙</description></item></channel></rss>""")
-        assertEquals(1, Regex("https://example\\.com/a").findAll(duplicate).count())
     }
 
     @Test fun `网页读取解压压缩响应并限制解压后的正文大小`() {
@@ -633,7 +854,7 @@ data: [DONE]
                     aiTool = true, parameters = listOf(ApiParameter(name = "X-Key", value = "local-secret", secret = true, location = ApiLocation.HEADER),
                             ApiParameter(name = "question", source = ApiSource.INPUT, location = ApiLocation.BODY)))
             val call = AiCall(); val registry = AiToolRegistry()
-            AiApiTools.register(registry, listOf(profile), root, File(root, "files"), call, {}, { error("不应返回媒体") })
+            AiApiTools.register(registry, listOf(profile), root, File(root, "files"), call, {}) { error("不应返回媒体") }
             val result = registry.run(AiToolRegistry.apiName(profile), "{\"p0\":\"用户问题\"}")
             assertTrue(result.contains("查询结果")); assertFalse(result.contains("local-secret")); assertEquals(1, requests.get())
             call.cancel()
@@ -690,5 +911,41 @@ data: [DONE]
             val options = AiOptions("http://127.0.0.1:${server.address.port}/v1", "key", "model", AiFormat.RESPONSES)
             assertEquals("完整答案", AiCall().generate(options, AiTask.REPLY, "问题"))
         } finally { server.stop(0) }
+    }
+
+    @Test fun `配文阶段拒绝模型自行追加已隐藏的媒体工具`() {
+        for (format in AiFormat.entries) {
+            val count = AtomicInteger()
+            val media = AtomicInteger()
+            val call = AiCall().apply {
+                captionRequested = true
+                hasMedia = { media.get() > 0 }
+                toolRegistry = AiToolRegistry().apply {
+                    for (name in listOf("picture", "voice")) {
+                        add(name, "媒体", AiToolRegistry.objectSchema(emptyMap()), media = true, once = true) {
+                            media.incrementAndGet()
+                            "已生成"
+                        }
+                    }
+                }
+            }
+            serve({ body ->
+                when (val round = count.getAndIncrement()) {
+                    0 -> toolReply(format, round).replace("lookup", "picture")
+                    1 -> {
+                        assertNull(body["tools"])
+                        toolReply(format, round).replace("lookup", "voice")
+                    }
+                    else -> {
+                        assertTrue(body.toString().contains("当前轮未提供"))
+                        finalReply(format)
+                    }
+                }
+            }) { address ->
+                assertEquals("完整答案", call.generate(AiOptions(address, "key", "model", format), AiTask.REPLY, "画图并配文", tools = true))
+            }
+            assertEquals(1, media.get())
+            assertEquals(3, count.get())
+        }
     }
 }

@@ -19,7 +19,7 @@ class AiTextTest {
     @Test fun `回复输入总长受限且优先保留较新消息`() {
         val background = (1..10).map { AiMessage(it.toLong(), it.toLong(), true, "第${it}条" + "旧".repeat(10_000)) }
         val question = "当前提问" + "文".repeat(20_000)
-        val text = AiText.replyInput(background, AiReplyBatch(listOf(AiReplyTarget(11, 11, text = question))), false)
+        val text = AiText.replyContext(background, AiReplyBatch(listOf(AiReplyTarget(11, 11, text = question))), false).render()
         assertTrue(text.length <= AiText.MAX_REPLY_INPUT_CHARS)
         assertTrue(text.contains("当前提问"))
         assertTrue(text.contains("第10条"))
@@ -27,9 +27,34 @@ class AiTextTest {
         assertTrue(text.contains("…（已截断）"))
     }
 
+    @Test fun `缩短背景保留发言顺序和本轮原话及附件编号`() {
+        val history = listOf(AiMessage(4, 4, false, "未来消息"), AiMessage(2, 2, true, "十一点"),
+                AiMessage(1, 1, true, "旧".repeat(1500)), AiMessage(2, 2, true, "重复行"))
+        val plan = AiText.replyContext(history, AiReplyBatch(listOf(AiReplyTarget(3, 3, text = "改成十二点"))), false)
+        val notes = listOf("附件图片 1 对应消息 3。")
+        val full = plan.render(notes)
+        val short = plan.render(notes, compact = true)
+        assertTrue(full.indexOf("旧") in 0 until full.indexOf("十一点"))
+        assertFalse(full.contains("未来消息") || full.contains("重复行"))
+        assertFalse(short.contains("旧"))
+        assertTrue(short.contains("十一点"))
+        assertTrue(short.endsWith("改成十二点"))
+        assertTrue(short.contains(notes.single()))
+        assertEquals(full.substringAfter("十一点"), short.substringAfter("十一点"))
+    }
+
+    @Test fun `引用中的提及和配文要求不视为本次发言`() {
+        val raw = "alice:\n<appmsg><type>57</type><title>画只猫</title><refermsg><type>1</type><content>@小明 附上说明</content></refermsg></appmsg>"
+        val message = AiMessage(1, 1, false, raw, 49)
+        assertEquals("画只猫", AiMessageContent.authoredText(message, true))
+        val target = AiReplyTarget(1, 1, "alice", AiMessageContent.readable(message, true), 49, rawContent = raw)
+        assertFalse(AiReplyBatch(listOf(target)).wantsCaption)
+        assertTrue(AiReplyBatch(listOf(target.copy(rawContent = raw.replace("画只猫", "画只猫并附上说明")))).wantsCaption)
+    }
+
     @Test fun `单条超长消息按单条上限截断`() {
         val huge = "开头" + "长".repeat(40_000) + "结尾"
-        val text = AiText.replyInput(emptyList(), AiReplyBatch(listOf(AiReplyTarget(1, 1, text = huge))), false)
+        val text = AiText.replyContext(emptyList(), AiReplyBatch(listOf(AiReplyTarget(1, 1, text = huge))), false).render()
         assertTrue(text.length <= AiText.MAX_REPLY_INPUT_CHARS)
         assertTrue(text.contains("开头"))
         assertTrue(text.contains("…（已截断）"))
@@ -71,7 +96,7 @@ class AiTextTest {
 
     @Test fun `群回复明确指定被提及问题且排除之后的聊天`() {
         val messages = listOf(AiMessage(1, 10, false, "alice:\n@我 问题"), AiMessage(2, 20, false, "bob:\n后续闲聊"))
-        val input = AiText.replyInput(messages, AiReplyBatch(listOf(AiReplyTarget(1, 10, "alice", "@我 问题"))), true)
+        val input = AiText.replyContext(messages, AiReplyBatch(listOf(AiReplyTarget(1, 10, "alice", "@我 问题"))), true).render()
         assertTrue(input.contains("提问者 alice"))
         assertTrue(input.contains("问题"))
         assertFalse(input.contains("后续闲聊"))
@@ -146,9 +171,9 @@ class AiTextTest {
 
     @Test fun `群背景使用发言者显示名时间与引用正文`() {
         val body = "alice:\n<appmsg><type>57</type><title>改到十点</title><refermsg><type>1</type><content>原定九点</content></refermsg></appmsg>"
-        val input = AiText.replyInput(listOf(AiMessage(1, 1_800_000_000_000L, false, body, 49)),
+        val input = AiText.replyContext(listOf(AiMessage(1, 1_800_000_000_000L, false, body, 49)),
                 AiReplyBatch(listOf(AiReplyTarget(2, 1_800_000_001_000L, "bob", "几点集合"))), true,
-                speaker = { "小林" }, name = { "阿宁" })
+                speaker = { "小林" }, name = { "阿宁" }).render()
         assertTrue(input.contains("提问者 阿宁"))
         assertTrue(input.contains("小林：改到十点"))
         assertTrue(input.contains("原定九点"))
@@ -180,5 +205,24 @@ class AiTextTest {
         val long = "这是一段完整的说明文字".repeat(6)
         assertEquals("", AiText.mediaBody(long, true))
         assertEquals("", AiText.mediaBody(AiCall.MEDIA_ONLY, false))
+    }
+
+    @Test fun `仅本轮明确要求时保留Markdown并以最后修正为准`() {
+        val raw = "## 标题\n**正文**"
+        val ask = AiReplyTarget(1, 1, text = "用 Markdown 输出")
+        val correct = AiReplyTarget(2, 2, text = "还是用纯文本")
+        assertEquals(raw, AiText.replyBody(raw, AiReplyBatch(listOf(ask))))
+        assertEquals("标题\n正文", AiText.replyBody(raw, AiReplyBatch(listOf(ask, correct))))
+        assertEquals("标题\n正文", AiText.replyBody(raw, AiReplyBatch(listOf(ask.copy(text = "不要用Markdown")))))
+    }
+
+    @Test fun `配文以最后明确要求为准`() {
+        val ask = AiReplyTarget(1, 1, text = "画只猫，附上说明")
+        val cancel = AiReplyTarget(2, 2, text = "改成只发图")
+        val detail = AiReplyTarget(3, 3, text = "白色的猫")
+        assertFalse(AiReplyBatch(listOf(ask, cancel, detail)).wantsCaption)
+        assertTrue(AiReplyBatch(listOf(ask, detail)).wantsCaption)
+        assertTrue(AiText.wantsCaption("不要文案，还是附上说明"))
+        assertFalse(AiText.wantsCaption("来首歌附上歌词，不需要歌词了"))
     }
 }

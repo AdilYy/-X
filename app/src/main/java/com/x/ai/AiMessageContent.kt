@@ -56,6 +56,12 @@ internal object AiMessageContent {
     fun body(message: AiMessage, group: Boolean): String = if (group && !message.outgoing &&
             AiText.singleChat(message.text.substringBefore(":\n", ""))) message.text.substringAfter(":\n") else message.text
 
+    fun authoredText(message: AiMessage, group: Boolean): String = when (kind(message)) {
+        AiMessageKind.TEXT -> body(message, group)
+        AiMessageKind.QUOTE -> MessageXml.xmlTag(body(message, group).substringBefore("<refermsg"), "title")
+        else -> ""
+    }
+
     fun replyText(message: AiMessage, group: Boolean): String? = readable(message, group).takeIf(String::isNotBlank)
             ?: if (kind(message) == AiMessageKind.IMAGE) "请理解并回复这张图片" else null
 

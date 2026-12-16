@@ -11,7 +11,9 @@ internal class AiToolRegistry {
                             val execute: (JsonObject) -> String, val parallel: Boolean, val media: Boolean, val once: Boolean,
                             val validate: (JsonObject) -> Unit)
     private val tools = LinkedHashMap<String, Tool>()
-    val isEmpty: Boolean get() = tools.isEmpty()
+    private var deferred = emptySet<String>()
+    var nativeSearch = false
+    val isEmpty: Boolean get() = tools.isEmpty() && !nativeSearch
 
     fun add(name: String, description: String, parameters: JsonObject, parallel: Boolean = false,
             media: Boolean = false, once: Boolean = false, validate: (JsonObject) -> Unit = {}, execute: (JsonObject) -> String) {
@@ -23,10 +25,28 @@ internal class AiToolRegistry {
     fun isMedia(name: String): Boolean = tools[name]?.media == true
     fun isOnce(name: String): Boolean = tools[name]?.once == true
 
+    /** 当前请求中按需展开的已授权接口。 */
+    fun deferApis(profiles: List<ApiProfile>) {
+        val labels = profiles.associate { apiName(it) to it.name }.filterKeys { it in tools }
+        if (labels.isEmpty()) return
+        deferred = labels.keys
+        val names = labels.values.joinToString("、").take(600)
+        add(LOAD_APIS, "仅当本轮需要下列接口时调用，下一轮提供参数定义，不会直接执行接口。可选接口：$names",
+                objectSchema(emptyMap()), once = true) { "已展开授权接口，按本轮需求选择，缺少必要参数时向用户询问。" }
+    }
+
+    fun hidden(consume: Set<String>, canExpand: Boolean): Set<String> = when {
+        deferred.isEmpty() -> emptySet()
+        !canExpand || LOAD_APIS in consume -> setOf(LOAD_APIS)
+        else -> deferred
+    }
+
     /** consume：已经调用过一次的工具，后续轮次不再暴露，避免模型重复执行。 */
-    fun schema(format: AiFormat, consume: Set<String> = emptySet()): JsonArray = buildJsonArray {
+    fun schema(format: AiFormat, consume: Set<String> = emptySet(), allowMedia: Boolean = true,
+               allowSearch: Boolean = true): JsonArray = buildJsonArray {
+        if (nativeSearch && allowSearch && format == AiFormat.RESPONSES) add(buildJsonObject { put("type", "web_search") })
         tools.values.forEach { tool ->
-            if (tool.name in consume) return@forEach
+            if (tool.name in consume || tool.media && !allowMedia) return@forEach
             val function = buildJsonObject {
                 put("name", tool.name); put("description", tool.description); put("parameters", tool.parameters); put("strict", false)
             }
@@ -35,7 +55,7 @@ internal class AiToolRegistry {
         }
     }
 
-    fun run(name: String, arguments: String, beforeExecute: () -> Unit = {}): String = try {
+    fun run(name: String, arguments: String, onSuccess: (String) -> Unit = {}, beforeExecute: () -> Unit = {}): String = try {
         val tool = tools[name] ?: error("工具未启用或已不存在")
         XLog.trace("X/AI", "工具调用 name=$name args=${AiToolLog.arguments(arguments)}")
         val args = Json.parseToJsonElement(arguments.ifBlank { "{}" }) as? JsonObject ?: error("工具参数需要 JSON 对象")
@@ -45,7 +65,7 @@ internal class AiToolRegistry {
             require(value?.isString == true && value.content.isNotBlank()) { "请补充必填的媒体参数" }
         }
         beforeExecute()
-        val result = tool.execute(args)
+        val result = tool.execute(args).also(onSuccess)
         XLog.trace("X/AI", "工具完成 name=$name resultChars=${result.length}")
         result
     } catch (error: CancellationException) { throw error }
@@ -57,6 +77,7 @@ internal class AiToolRegistry {
     }
 
     companion object {
+        private const val LOAD_APIS = "load_api_tools"
         /** 接口工具的固定前缀，用于识别只需执行一次的通用接口。 */
         const val API_TOOL_PREFIX = "api_"
 

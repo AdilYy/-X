@@ -46,10 +46,23 @@ class AutoReplyCoordinatorTest {
         assertEquals(1500L, s.schedules.single().first)
         s.start()
         assertEquals((1L..4L).toList(), s.batches.single().targets.map { it.id })
-        val input = AiText.replyInput(emptyList(), s.batches.single(), false)
+        val input = AiText.replyContext(emptyList(), s.batches.single(), false).render()
         assertTrue((1..4).all { input.contains("问题$it") })
         s.complete(); s.start()
         assertEquals(5L, s.batches.last().targets.single().id)
+    }
+
+    @Test fun `上一条完成后排队的文字只等待剩余合并时间`() {
+        val s = Setup()
+        s.receive(1)
+        s.start()
+        s.coordinator.receive(s.owner, "friend", 2, s.now, false, text = "明天", combine = true)
+        s.now += 600
+        s.complete()
+        assertEquals(900L, s.schedules.last().first)
+        s.coordinator.receive(s.owner, "friend", 3, s.now, false, text = "天气怎样", combine = true)
+        s.start()
+        assertEquals(listOf(2L, 3L), s.batches.last().targets.map { it.id })
     }
 
     @Test fun `合并模式不混合群成员`() {
@@ -59,6 +72,16 @@ class AutoReplyCoordinatorTest {
                     mentioned = true, sender = user, text = "提问$user", combine = true)
         s.start(); s.complete(); s.start()
         assertEquals(listOf("a", "b"), s.batches.map { it.targets.single().sender })
+    }
+
+    @Test fun `不同成员的图片不按占位文字去重`() {
+        val s = Setup()
+        for (id in 1L..2L) s.coordinator.receive(s.owner, "group@chatroom", id, s.now, false,
+                mentioned = true, sender = "member$id", text = "请理解并回复这张图片", type = 3)
+        s.start()
+        s.complete()
+        s.start()
+        assertEquals(listOf(1L, 2L), s.batches.map { it.latest.id })
     }
 
     @Test fun `不同成员发送相同内容只处理一次`() {
@@ -215,5 +238,26 @@ class AutoReplyCoordinatorTest {
         s.coordinator.cancel(s.owner, "alice")
         s.callbacks[0](Result.success("旧")); s.callbacks[1](Result.success("新"))
         assertEquals(listOf(2L), s.sent)
+    }
+
+    @Test fun `群成员同样的追问分别处理`() {
+        val s = Setup()
+        for (id in 1L..2L) s.coordinator.receive(s.owner, "group@chatroom", id, s.now, false,
+                mentioned = true, sender = "member$id", text = "@小明，继续")
+        s.start()
+        s.complete()
+        s.start()
+        assertEquals(listOf("member1", "member2"), s.batches.map { it.latest.sender })
+    }
+
+    @Test fun `合并消息的其中一句不能替其他成员去重`() {
+        val s = Setup()
+        for (id in 1L..3L) s.coordinator.receive(s.owner, "group@chatroom", id, s.now, false,
+                mentioned = true, sender = if (id == 3L) "bob" else "alice",
+                text = if (id == 2L) "杭州" else "查天气", combine = true)
+        s.start()
+        s.complete()
+        s.start()
+        assertEquals(listOf(2L, 3L), s.batches.map { it.latest.id })
     }
 }

@@ -75,6 +75,8 @@ internal class AiService(private val context: FeatureContext) {
     }
 
     private val replyObservers = CopyOnWriteArrayList<() -> Unit>()
+    private val memory = AiReplyMemory()
+    private val searchSupport = AiSearchSupport()
     private val origins = AiReplyOrigins()
     private val replySession = AiReplySession()
     private val replyMedia = AiReplyMedia()
@@ -90,6 +92,7 @@ internal class AiService(private val context: FeatureContext) {
 
     fun replyAccountStatus(ready: Boolean) {
         if (!replySession.update(account(), ready, enabled(AiTask.REPLY))) return
+        memory.clear()
         if (!ready) { replies.cancelAll(); origins.clear() }
     }
 
@@ -111,6 +114,7 @@ internal class AiService(private val context: FeatureContext) {
             check(owner == account()) { "当前登录账号已变化" }
             store.clearContext(owner, talker)
             if (talker == null) replies.cancelAll() else replies.cancel(owner, talker)
+            memory.clear(owner, talker)
             replySession.restart(talker)
         }, callback = callback)
     }
@@ -155,6 +159,7 @@ internal class AiService(private val context: FeatureContext) {
                 val contacts = store.contacts(owner)
                 store.setContacts(owner, if (selected) contacts + talker else contacts - talker)
                 replies.cancel(owner, talker)
+                memory.clear(owner, talker)
                 replySession.restart(talker)
                 selected
             }, callback = callback)
@@ -213,7 +218,7 @@ internal class AiService(private val context: FeatureContext) {
                 val bundle = replyMedia.take(AiReplyMedia.Key(owner, talker, batch.latest.id))
                 if (bundle?.apiSnapshot != null) check(bundle.apiSnapshot == apiStore.snapshot()) { "接口工具配置已变化，本次结果已取消" }
                 val attached = bundle?.attachments.orEmpty()
-                val includeText = batch.targets.any { AiText.wantsCaption(it.text) }
+                val includeText = batch.wantsCaption
                 val bodyText = AiText.mediaBody(text, attached.isNotEmpty() && !includeText)
                 check(bodyText.isNotBlank() || attached.isNotEmpty()) { "本条回复的媒体已失效，未提交消息" }
                 com.x.core.XLog.trace("X/AutoReply", "准备提交 textChars=${bodyText.length} attachments=${attached.size} textKept=${bodyText.isNotBlank()}")
@@ -226,7 +231,7 @@ internal class AiService(private val context: FeatureContext) {
                 }
                 val source = if (mentions.isEmpty()) null else "<msgsource><atuserlist>${mentions.joinToString(",") { xmlText(it) }}</atuserlist></msgsource>"
                 val progress = ReplySubmission(attached.size + if (body.isBlank()) 0 else 1)
-                progress.track {
+                val submitted = progress.track {
                     attached.filter { it.voice != null }.forEach { attachment ->
                         requireLive()
                         val voice = requireNotNull(attachment.voice)
@@ -294,6 +299,8 @@ internal class AiService(private val context: FeatureContext) {
                         true
                     }
                 }
+                if (submitted && stillValid()) memory.remember(owner, talker, batch, bodyText)
+                submitted
             },
             ready = { textConstructor != null && WeChatNetQueue.ready() },
             failed = { owner, _, result, progress ->
@@ -330,6 +337,7 @@ internal class AiService(private val context: FeatureContext) {
         if (info.isSend == 1 && origins.outgoing(owner, talker, info.msgId)) return
         if (talker !in store.contacts(owner)) return
         if (!refreshReplySession() || !replySession.active(owner)) return
+        if (info.isSend == 1) memory.clear(owner, talker)
         val at = info.createTimeMillis
         if (!replySession.accepts(owner, talker, at) || at < store.contextSince(owner, talker)) return
         val group = AiText.groupChat(talker)
@@ -339,8 +347,9 @@ internal class AiService(private val context: FeatureContext) {
         val replyText = AiMessageContent.replyText(message, group)
         val incoming = group && info.isSend == 0
         val options = store.replyPreferences()
+        val authored = if (incoming) AiMessageContent.authoredText(message, group) else ""
         val atMe = incoming && (mentions(info.raw, owner) ||
-                replyText != null && replyText.contains('@') && AiText.mentionsAny(replyText, selfNames(owner, talker)))
+                authored.contains('@') && AiText.mentionsAny(authored, selfNames(owner, talker)))
         replies.receive(owner, talker, info.msgId, at,
                 info.isSend == 1, replyText != null, atMe, sender,
                 replyText.orEmpty(), info.type, info.imgPath.orEmpty(), text, combine = options.combine)
@@ -417,31 +426,33 @@ internal class AiService(private val context: FeatureContext) {
             }
             val report: (String) -> Unit = { value -> main.post { if (runCatching { verify() }.isSuccess) progress(value) } }
             call.requestStage = report
-            val resolved = generation.resolved
-            val cacheNamespace = listOf(owner, talker, resolved.profile.id, resolved.model.id,
-                    resolved.profile.settings.format.name, resolved.profile.settings.address,
-                    resolved.profile.settings.userAgent).joinToString("\u0000")
-            val processor = AiSummaryProcessor(generate = { input, instruction ->
-                verify()
-                generator.generate(generation, call, if (task == AiTask.REPLY) AiTask.READ else task,
-                        input, instruction = instruction, allowTruncated = true, verify = ::verify)
-            }, check = ::verify, progress = report, parallel = 4,
-                    generateLimited = { input, instruction, maxOutputTokens ->
-                        verify()
-                        generator.generate(generation, call, if (task == AiTask.REPLY) AiTask.READ else task,
-                                input, instruction = instruction, maxOutputTokens = maxOutputTokens,
-                                allowTruncated = true, verify = ::verify)
-                    }, cache = if (task == AiTask.SUMMARY) summaryCache else null, cacheNamespace = cacheNamespace,
-                    generateStream = { input, instruction, maxOutputTokens, onDelta ->
-                        verify()
-                        val previous = call.streamDelta
-                        call.streamDelta = onDelta
-                        try {
-                            generator.generate(generation, call, if (task == AiTask.REPLY) AiTask.READ else task,
+            val processor by lazy(LazyThreadSafetyMode.NONE) {
+                val resolved = generation.resolved
+                val cacheNamespace = listOf(owner, talker, resolved.profile.id, resolved.model.id,
+                        resolved.profile.settings.format.name, resolved.profile.settings.address,
+                        resolved.profile.settings.userAgent).joinToString("\u0000")
+                AiSummaryProcessor(generate = { input, instruction ->
+                    verify()
+                    generator.generate(generation, call, task,
+                            input, instruction = instruction, allowTruncated = true, verify = ::verify)
+                }, check = ::verify, progress = report, parallel = 4,
+                        generateLimited = { input, instruction, maxOutputTokens ->
+                            verify()
+                            generator.generate(generation, call, task,
                                     input, instruction = instruction, maxOutputTokens = maxOutputTokens,
                                     allowTruncated = true, verify = ::verify)
-                        } finally { call.streamDelta = previous }
-                    }, finalDelta = if (task == AiTask.REPLY) null else publishStream)
+                        }, cache = if (task == AiTask.SUMMARY) summaryCache else null, cacheNamespace = cacheNamespace,
+                        generateStream = { input, instruction, maxOutputTokens, onDelta ->
+                            verify()
+                            val previous = call.streamDelta
+                            call.streamDelta = onDelta
+                            try {
+                                generator.generate(generation, call, task,
+                                        input, instruction = instruction, maxOutputTokens = maxOutputTokens,
+                                        allowTruncated = true, verify = ::verify)
+                            } finally { call.streamDelta = previous }
+                        }, finalDelta = publishStream)
+            }
             var stats: AiSummaryStats? = null
             val invocationApiSnapshot = if (task == AiTask.REPLY && store.apiTools()) apiStore.snapshot() else null
             call.beforeRequest = {
@@ -500,12 +511,16 @@ internal class AiService(private val context: FeatureContext) {
                     fun name(id: String): String = names.getOrPut(id) { messages.aiName(owner, id, talker.takeIf(AiText::groupChat)) }
                     val replyPrompt = store.prompt()
                     call.limits = store.replyPreferences().limits
-                    call.captionRequested = target.targets.any { AiText.wantsCaption(it.text) }
-                    val context = messages.aiReplyMessages(owner, talker, target.latest, store.replyContext(), store.contextSince(owner, talker))
-                    val inputText = AiText.replyInput(context, target, AiText.groupChat(talker),
+                    call.captionRequested = target.wantsCaption
+                    val since = store.contextSince(owner, talker)
+                    val rows = messages.aiReplyMessages(owner, talker, target.latest, store.replyContext(), since)
+                    val query = AiReplyHistory.Query(target)
+                    val (context, priority, imageRows) = AiReplyHistory.select(rows, owner, talker, target, query, origins.ids(owner, talker))
+                    val previous = memory.recall(owner, talker, target, since, query, context)
+                    val plan = AiText.replyContext(context, target, AiText.groupChat(talker),
                             speaker = { message -> if (message.outgoing) "我" else AiMessageContent.sender(message, owner, talker)
-                                    .takeIf(String::isNotBlank)?.let(::name) ?: "群成员（身份未知）" }, name = ::name)
-                    val imagesSelected = AiReplyImages.select(context, target.latest)
+                                    .takeIf(String::isNotBlank)?.let(::name) ?: "群成员（身份未知）" }, name = ::name, memory = previous, priority = priority)
+                    val imagesSelected = AiReplyImages.select(imageRows, target.latest, originals = rows)
                     val imagesToAttach = imagesSelected.attached
                     val decodedImages = readReplyImages(imagesToAttach, ::verify)
                     var imageBytes = 0L
@@ -526,13 +541,18 @@ internal class AiService(private val context: FeatureContext) {
                         require(imageBytes <= 24L * 1024 * 1024) { "图片合计超过本地请求容量，请减少上下文条数" }
                         bytes
                     }
-                    val input = inputText + if (imageNotes.isEmpty()) "" else "\n图片附件说明：\n" + imageNotes.joinToString("\n")
+                    call.replyTurns = plan.turns(compact = false)
+                    val input = plan.render(imageNotes)
                     val registry = AiToolRegistry()
                     AiWebTools.register(registry, call, ::verify)
                     val configured = store.routes()
-                    if (AiCapability.SUMMARY in configured && enabled(AiTask.SUMMARY)) AiChatSummaryTools.register(registry, call, ::verify,
+                    fun verifySummary() {
+                        verify()
+                        check(enabled(AiTask.SUMMARY)) { "聊天总结已关闭" }
+                    }
+                    if (enabled(AiTask.SUMMARY)) AiChatSummaryTools.register(registry, call, ::verifySummary,
                             summarize = { range ->
-                                verify()
+                                verifySummary()
                                 report("正在总结聊天记录")
                                 val session = generator.prepare(AiCapability.SUMMARY)
                                 val summaryCall = AiCall(recordRequest = usage::recordRequest, recordUsage = { usage.record(it) })
@@ -540,21 +560,21 @@ internal class AiService(private val context: FeatureContext) {
                                 val detach = call.attach(summaryCall)
                                 try {
                                     val collector = AiSummaryCollector(owner, talker, { id, group -> messages.aiName(owner, id, group) })
-                                    val lines = messages.aiSummarySequence(owner, talker, range, cancelled = ::verify).mapNotNull { collector.add(it) }
+                                    val lines = messages.aiSummarySequence(owner, talker, range, cancelled = ::verifySummary).mapNotNull { collector.add(it) }
                                     val iterator = lines.iterator()
                                     val text = if (!iterator.hasNext()) {
                                         val total = collector.snapshot().messages
                                         if (total > 0) "所选时段没有可读取的文字消息，共 $total 条消息。" else "所选时段没有聊天记录。"
                                     } else {
                                         val processor = AiSummaryProcessor(generate = { input, instruction ->
-                                            verify()
+                                            verifySummary()
                                             generator.generate(session, summaryCall, AiTask.SUMMARY, input, instruction = instruction,
-                                                    allowTruncated = true, verify = ::verify)
-                                        }, check = ::verify, progress = report, parallel = 4,
+                                                    allowTruncated = true, verify = ::verifySummary)
+                                        }, check = ::verifySummary, progress = report, parallel = 4,
                                                 generateLimited = { input, instruction, maxOutputTokens ->
-                                                    verify()
+                                                    verifySummary()
                                                     generator.generate(session, summaryCall, AiTask.SUMMARY, input, instruction = instruction,
-                                                            maxOutputTokens = maxOutputTokens, allowTruncated = true, verify = ::verify)
+                                                            maxOutputTokens = maxOutputTokens, allowTruncated = true, verify = ::verifySummary)
                                                 })
                                         processor.summarize(iterator.asSequence(),
                                                 AiTask.SUMMARY.instruction + "\n总结时段：${range.label()}\n用户要求：${AiText.summaryPrompt(store.summaryPrompt())}")
@@ -565,14 +585,14 @@ internal class AiService(private val context: FeatureContext) {
                                 }
                             },
                             emitImage = { range, result ->
-                                verify()
+                                verifySummary()
                                 report("正在绘制总结图片")
                                 val document = AiSummaryReport(messages.aiName(owner, talker), range, result.text,
                                         result.stats, AiText.groupChat(talker)).document()
                                 val colors = reportColors(app, this@AiService.context.config.getString(com.x.config.XSettings.KEY_THEME, ""))
-                                val image = com.x.ui.AiReportImage.generate(app, document, colors, ::verify)
+                                val image = com.x.ui.AiReportImage.generate(app, document, colors, ::verifySummary)
                                 val bytes = try { image.file.readBytes() } finally { image.file.delete() }
-                                verify()
+                                verifySummary()
                                 call.emitMedia(bytes, "image/png")
                             })
                     if (AiCapability.IMAGE_GENERATION in configured) registry.add("generate_image", "生成图片并随本条回复发送到原会话", AiToolRegistry.objectSchema(mapOf("prompt" to AiToolRegistry.string("完整的图片描述"))), media = true, once = true) {
@@ -604,29 +624,33 @@ internal class AiService(private val context: FeatureContext) {
                     if (apiSnapshot != null) AiApiTools.register(registry, apiStore.profiles(), mediaDirectory,
                             java.io.File(app.filesDir, "x-ai-files"), call, {
                                 verify(); check(apiSnapshot == apiStore.snapshot()) { "接口工具配置已变化" }
-                            }) { media ->
+                            }, request = target.authored.joinToString(" ")) { media ->
                         require(generatedMedia.size < MAX_REPLY_MEDIA) { "本条回复最多附带 $MAX_REPLY_MEDIA 个媒体" }
                         generatedMedia.add(media)
                     }
+                    call.searchSupport = searchSupport
                     call.toolRegistry = registry
                     val online = !registry.isEmpty
-                    fun respond(images: List<ByteArray>, useTools: Boolean,
-                                instruction: String = task.instruction): String = try {
-                        generator.generate(generation, call, task, input, replyPrompt, instruction = instruction,
-                                images = images, tools = useTools, verify = ::verify)
-                    } catch (_: AiContextLimitException) {
-                        check(!call.toolsExecuted) { "工具已执行，本次不重新生成以避免重复调用" }
-                        val compact = processor.summarize(sequenceOf(input), "保留对方提问及必要上下文，压缩冗余背景，不代替用户回答。")
-                        generator.generate(generation, call, task, compact, replyPrompt, instruction = instruction,
-                                images = images, tools = useTools, verify = ::verify)
-                    }
+                    fun respond(text: String) = generator.generate(generation, call, task, text, replyPrompt,
+                            images = attach, tools = online, verify = ::verify)
                     run {
                         if (attach.isNotEmpty()) {
                             report("正在查看图片")
                             com.x.core.XLog.i("X/AI", "附图请求 model=${generation.resolved.model.id} images=${attach.size} omitted=${imagesSelected.omitted.size} bytes=${attach.sumOf { it.size }}")
                         }
-                        val generated = respond(attach, online)
-                        if (generated == AiCall.MEDIA_ONLY) generated else AiText.chatStyle(generated)
+                        val generated = try {
+                            respond(input)
+                        } catch (error: AiContextLimitException) {
+                            if (call.toolsExecuted || call.hasMedia()) throw error
+                            val compact = plan.render(imageNotes, compact = true)
+                            val turns = plan.turns(compact = true)
+                            if (compact == input && turns == call.replyTurns) throw error
+                            call.replyTurns = turns
+                            verify()
+                            report("正在缩短聊天背景")
+                            respond(compact)
+                        }
+                        AiText.replyBody(generated, target)
                     }
                 }
             }
@@ -745,10 +769,11 @@ internal class AiService(private val context: FeatureContext) {
         replyWork.cancelAll()
         replyMedia.clear()
         imageCache.clear()
+        memory.clear()
         replySession.restart()
     }
 
     fun clearSummaryCache() { summaryCache.clear() }
 
-    fun close() { stopObservingAccount(); replies.cancelAll(); origins.clear(); clearSummaryCache(); imageCache.clear(); replyObservers.clear(); work.close(); replyWork.close(); timer.shutdownNow() }
+    fun close() { stopObservingAccount(); replies.cancelAll(); memory.clear(); origins.clear(); clearSummaryCache(); imageCache.clear(); replyObservers.clear(); work.close(); replyWork.close(); timer.shutdownNow() }
 }

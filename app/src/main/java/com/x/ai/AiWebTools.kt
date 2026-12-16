@@ -8,63 +8,28 @@ import java.net.URL
 import java.nio.charset.Charset
 import java.util.zip.GZIPInputStream
 
-/**
- * 自动回复默认可用的网页搜索与正文读取。
- */
+/** 模型原生搜索与指定网页读取。 */
 internal object AiWebTools {
     private const val TIMEOUT_MS = 12_000
     private const val MAX_BODY_BYTES = 8 * 1024 * 1024
-    private const val MAX_SEARCH_RESULTS = 6
-    private const val MAX_TITLE_CHARS = 200
-    private const val MAX_DESCRIPTION_CHARS = 400
     private const val MAX_PAGE_CHARS = 12_000
     private const val UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
     fun register(registry: AiToolRegistry, call: AiCall, verify: () -> Unit = {}) {
-        fun add(name: String, description: String, key: String, hint: String, execute: (String) -> String) {
-            val schema = AiToolRegistry.objectSchema(mapOf(key to AiToolRegistry.string(hint)))
-            registry.add(name, description, schema, parallel = true, validate = { args ->
-                val value = args[key] as? JsonPrimitive
-                require(value?.isString == true && value.content.isNotBlank()) { "请填写$hint" }
-            }) { args ->
-                call.check()
-                verify()
-                execute(args.getValue(key).jsonPrimitive.content.trim())
-            }
+        registry.nativeSearch = true
+        val schema = AiToolRegistry.objectSchema(mapOf("url" to AiToolRegistry.string("完整的 http 或 https 链接")))
+        registry.add("read_url", "读取用户指定的公开链接或核实已知来源的正文，不能用来构造搜索引擎查询。",
+                schema, parallel = true, validate = { args ->
+                    val url = args["url"] as? JsonPrimitive
+                    require(url?.isString == true && url.content.isNotBlank()) { "请填写完整的网页链接" }
+                }) { args ->
+            call.check()
+            verify()
+            readUrl(args.getValue("url").jsonPrimitive.content, call)
         }
-        add("search_web", "搜索公开互联网，返回网页标题、来源链接和摘要，需要准确细节时再读取原文。",
-                "query", "完整的搜索词，可包含时间和限定条件") { search(it, call) }
-        add("read_url", "读取指定网页或数据接口的正文，返回纯文本。",
-                "url", "完整的 http 或 https 链接") { readUrl(it, call) }
     }
 
-    private fun search(query: String, call: AiCall): String {
-        val response = httpGet("https://www.bing.com/search?format=rss&q=" + java.net.URLEncoder.encode(query, "UTF-8"), call)
-        return searchResults(response)
-    }
-
-    internal fun searchResults(xml: String): String {
-        require(!xml.contains("<!DOCTYPE", ignoreCase = true)) { "搜索响应含不支持的文档声明" }
-        val factory = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply {
-            isValidating = false
-            isExpandEntityReferences = false
-        }
-        val document = factory.newDocumentBuilder().parse(java.io.ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8)))
-        val items = document.getElementsByTagName("item")
-        val results = ArrayList<String>(MAX_SEARCH_RESULTS)
-        val seen = HashSet<String>()
-        for (index in 0 until items.length) {
-            if (results.size >= MAX_SEARCH_RESULTS) break
-            val item = items.item(index) as? org.w3c.dom.Element ?: continue
-            fun text(name: String): String = item.getElementsByTagName(name).item(0)?.textContent.orEmpty().trim()
-            val url = text("link")
-            if (!isPublicUrl(url) || !seen.add(url)) continue
-            val title = clip(text("title"), MAX_TITLE_CHARS)
-            val description = clip(htmlToText(text("description")), MAX_DESCRIPTION_CHARS)
-            results += "$title\n$url\n$description"
-        }
-        return results.joinToString("\n\n").ifBlank { "本次搜索没有返回可读结果；不能据此声称目标事实不存在。" }
-    }
+    private val unavailable = Regex("""(?i)^(?:404(?: not found)?|403 forbidden|page not found|service unavailable|页面不存在|网页不存在|页面已删除|请先登录|需要登录|登录后查看|安全验证|访问受限|环境异常|请完成验证|sign in|log in|access denied|just a moment|verify you are human|checking your browser)(?:[\s:：，。！·…|_-]|$)""")
 
     private fun readUrl(raw: String, call: AiCall): String {
         val url = raw.trim().let { if (it.startsWith("http://") || it.startsWith("https://")) it else "https://$it" }
@@ -79,9 +44,13 @@ internal object AiWebTools {
         val text = body ?: htmlToText(html)
         require(text.isNotBlank()) { "页面没有可读正文" }
         val title = Regex("(?is)<title[^>]*>(.*?)</title>").find(html)?.groupValues?.get(1).orEmpty()
-        val blocked = Regex("(?i)^(请先登录|需要登录|登录后查看|安全验证|访问受限|环境异常|请完成验证|sign in|log in|access denied|just a moment)(?:[\\s，。！·…|_-]|$)")
-        require(!blocked.containsMatchIn(title.trim()) && !blocked.containsMatchIn(text)) {
-            "网页要求登录或验证，未获取正文，请勿依据提示页总结"
+        val firstLine = text.lineSequence().first().trim()
+        require(!unavailable.containsMatchIn(title.trim()) && !unavailable.containsMatchIn(firstLine)) {
+            "页面不可用或要求登录验证，请换来源，勿依据提示页总结"
+        }
+        require(text !in setOf("{}", "[]", "null") &&
+                !Regex("""(?i)^(?:please enable javascript|you need to enable javascript|请开启javascript|请启用javascript|请打开微信客户端|该内容已被发布者删除)""").containsMatchIn(text)) {
+            "未获取有效正文，请换来源核实"
         }
         val status = if (text.length > MAX_PAGE_CHARS) "已截断" else "未截断"
         return "来源 $source，正文 ${text.length} 字，$status\n" + clip(text, MAX_PAGE_CHARS)

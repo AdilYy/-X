@@ -45,7 +45,7 @@ internal class AutoReplyCoordinator(
         private val stateChanged: (String, String, AiReplyState, Int) -> Unit = { _, _, _, _ -> }
 ) {
     private data class Key(val owner: String, val talker: String)
-    private class Work(var batch: AiReplyBatch) {
+    private class Work(var batch: AiReplyBatch, val mergeUntil: Long) {
         var dispatch: AiCancellation? = null
         var request: AiCancellation? = null
         var armed = false
@@ -80,35 +80,38 @@ internal class AutoReplyCoordinator(
         if (at > now + 5000) { drop("消息时间在未来"); return }
         if (now - at > 120_000) { drop("消息超过触发窗口"); return }
         val first = synchronized(lock) {
-            if (seen.put(key to message, true) != null || pending[key]?.any { it.batch.latest.id == message } == true) {
+            if (seen.put(key to message, true) != null || pending[key]?.any { work -> work.batch.targets.any { it.id == message } } == true) {
                 drop("消息已处理")
                 return
             }
             val content = text.trim()
-            if (content.isNotEmpty() && sender.isNotBlank() &&
-                    pending[key]?.any { work -> work.batch.targets.any { it.sender.isNotBlank() && it.sender != sender && it.text.trim() == content } } == true) {
+            if (type == 1 && content.isNotEmpty() && sender.isNotBlank() && !AiReplyHistory.isFollowUp(content) &&
+                    pending[key]?.any { work ->
+                        val other = work.batch.targets.singleOrNull()
+                        other != null && other.type == 1 && other.sender != sender && other.text.trim() == content
+                    } == true) {
                 drop("相同内容已由其他成员触发")
                 return
             }
             val queue = pending.getOrPut(key) { java.util.ArrayDeque() }
             val next = AiReplyTarget(message, at, sender, text, type, mediaPath, rawContent)
             val tail = queue.peekLast()
-            if (combine && tail != null && !tail.started && tail.batch.targets.size < 4 &&
+            if (combine && tail != null && now <= tail.mergeUntil && !tail.started && tail.batch.targets.size < 4 &&
                     tail.batch.latest.sender == sender && type == 1 && tail.batch.latest.type == 1 &&
                     at - tail.batch.targets.first().at in 0L..1500L) {
                 tail.batch = AiReplyBatch(tail.batch.targets + next)
-            } else queue.addLast(Work(AiReplyBatch(listOf(next))))
+            } else queue.addLast(Work(AiReplyBatch(listOf(next)), if (combine && type == 1) now + 1500L else 0L))
             if (queue.size > 1) stateChanged(owner, talker, AiReplyState.BUSY, queue.size)
             queue.first()
         }
         XLog.trace(TAG, "接收自动回复 type=${type and 65535} queued=${synchronized(lock) { pending[key]?.size ?: 1 }}")
-        arm(key, first, if (combine && type == 1) 1500L else 0L)
+        arm(key, first)
     }
 
     private fun valid(key: Key, work: Work): Boolean = key.owner == account() && allowed(key.owner, key.talker) &&
             synchronized(lock) { pending[key]?.peekFirst() === work }
 
-    private fun arm(key: Key, work: Work, wait: Long = 0) {
+    private fun arm(key: Key, work: Work, wait: Long = (work.mergeUntil - clock()).coerceIn(0L, 1500L)) {
         synchronized(lock) {
             if (pending[key]?.peekFirst() !== work || work.armed || work.started) return
             work.armed = true

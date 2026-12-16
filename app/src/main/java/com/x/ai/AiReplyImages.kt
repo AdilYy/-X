@@ -8,15 +8,20 @@ internal object AiReplyImages {
     data class Selection(val attached: List<Source>, val omitted: List<Source>)
 
     /** 当前消息的图片全部保留，更早的历史图片只保留最近 maxHistory 张，其余归入省略。 */
-    fun select(messages: List<AiMessage>, target: AiReplyTarget, maxHistory: Int = MAX_HISTORY): Selection {
+    fun select(messages: List<AiMessage>, target: AiReplyTarget, maxHistory: Int = MAX_HISTORY,
+               originals: List<AiMessage> = messages): Selection {
         require(maxHistory >= 0)
         val current = AiMessage(target.id, target.at, false, target.rawContent ?: target.text, target.type, target.mediaPath)
         val history = messages.asReversed().filter { it.id != target.id &&
                 (it.at < target.at || it.at == target.at && it.id < target.id) }
                 .mapNotNull { source(it, required = false) }
         val latest = source(current, required = true)?.let { image ->
-            val matching = history.firstOrNull { it.digest != null && it.digest == image.digest && it.path.isNotBlank() }
-            if (image.path.isBlank() && matching != null) image.copy(path = matching.path) else image
+            if (image.path.isNotBlank() || image.digest == null) return@let image
+            val matching = originals.asReversed().firstOrNull {
+                it.mediaPath.isNotBlank() && (it.at < target.at || it.at == target.at && it.id < target.id) &&
+                        source(it, false)?.digest == image.digest
+            }
+            image.copy(path = matching?.mediaPath.orEmpty())
         }
         val distinct = (listOfNotNull(latest) + history)
                 .distinctBy { it.digest?.takeIf(String::isNotBlank) ?: it.path.ifBlank { "message:${it.message}" } }

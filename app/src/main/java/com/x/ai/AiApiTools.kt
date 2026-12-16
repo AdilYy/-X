@@ -7,9 +7,10 @@ import java.util.UUID
 /** 通用 HTTP 接口到模型函数工具的调用桥。 */
 internal object AiApiTools {
     fun register(registry: AiToolRegistry, profiles: List<ApiProfile>, directory: File, files: File,
-                 call: AiCall, verify: () -> Unit, media: (ApiMedia) -> Unit) {
+                 call: AiCall, verify: () -> Unit, request: String = "", media: (ApiMedia) -> Unit) {
         var remembered: ApiCard? = null
-        profiles.filter { it.enabled && it.aiTool }.forEach { profile ->
+        val enabled = profiles.filter { it.enabled && it.aiTool }
+        enabled.forEach { profile ->
             registry.add(AiToolRegistry.apiName(profile), "${profile.name}。只填写用户当前要求的内容，不要把历史背景、说明或多余文字带入参数；返回媒体后仅附用户明确要求的文字。", AiToolRegistry.apiSchema(profile),
                     parallel = profile.method == ApiMethod.GET, once = true, validate = { call.check(); AiToolRegistry.apiInputs(profile, it) }, execute = { arguments ->
                 call.check()
@@ -58,6 +59,16 @@ internal object AiApiTools {
                     }
                 } finally { detach() }
             })
+        }
+        if (enabled.size > 4 && request.isNotBlank()) {
+            val terms = AiReplyHistory.terms(request)
+            val ranked = enabled.map { profile ->
+                val label = profile.name.trim()
+                val score = if (label.isNotBlank() && request.contains(label, ignoreCase = true)) Int.MAX_VALUE
+                        else AiReplyHistory.terms(label).count { it in terms }
+                profile to score
+            }.filter { it.second > 0 }.sortedByDescending { it.second }.take(4).map { it.first }
+            registry.deferApis(enabled.filterNot { it in ranked })
         }
     }
 
