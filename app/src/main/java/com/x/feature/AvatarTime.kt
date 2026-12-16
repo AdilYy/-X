@@ -2,6 +2,7 @@ package com.x.feature
 
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -13,29 +14,35 @@ import com.x.feature.wechat.MessageTimeLogic
 internal class AvatarTime private constructor(private val root: ViewGroup) : View.OnLayoutChangeListener, View.OnAttachStateChangeListener {
     private val label = TextView(root.context).apply {
         includeFontPadding = false
-        setSingleLine()
+        gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        setPadding(0, 0, 0, 0)
+        setSingleLine(false)
+        breakStrategy = android.text.Layout.BREAK_STRATEGY_SIMPLE
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         isClickable = false
         isLongClickable = false
         isFocusable = false
     }
     private val bounds = Rect()
-    private val clip = Rect()
+    private val ink = Rect()
     private var avatar: View? = null
     private var above = false
     private var gap = 0
     private var offset = 0
-    private var labelWidth = 0
-    private var labelHeight = 0
     private var lastText: String? = null
     private var lastTextSizeSp = Float.NaN
     private var lastColor = Int.MIN_VALUE
-    private var appliedScale = 1f
-    private var appliedShift = 0f
+    private var baseTop = root.paddingTop
+    private var baseBottom = root.paddingBottom
+    private var extraTop = 0
+    private var extraBottom = 0
+    private val edge = (2 * root.resources.displayMetrics.density).toInt()
+    private val updateSpacing = Runnable {
+        if (root.getTag(TAG) === this && root.isAttachedToWindow) layoutOverlay(true)
+    }
 
     private fun render(avatar: View, seconds: Long, config: ConfigSource) {
         if (avatar !== this.avatar) {
-            restoreAvatar()
             this.avatar?.removeOnLayoutChangeListener(this)
             this.avatar = avatar
             avatar.addOnLayoutChangeListener(this)
@@ -62,64 +69,73 @@ internal class AvatarTime private constructor(private val root: ViewGroup) : Vie
             label.setTextColor(color)
             lastColor = color
         }
-        label.measure(
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        )
-        labelWidth = label.measuredWidth
-        labelHeight = label.measuredHeight
         layoutOverlay()
     }
 
-    private fun restoreAvatar() {
-        val view = avatar ?: return
-        if (appliedScale != 1f && view.scaleX == appliedScale && view.scaleY == appliedScale) {
-            view.scaleX = 1f
-            view.scaleY = 1f
+    private fun syncPadding() {
+        if (root.paddingTop != baseTop + extraTop) {
+            baseTop = root.paddingTop
+            extraTop = 0
         }
-        if (appliedShift != 0f && view.translationY == appliedShift) view.translationY = 0f
-        appliedScale = 1f
-        appliedShift = 0f
+        if (root.paddingBottom != baseBottom + extraBottom) {
+            baseBottom = root.paddingBottom
+            extraBottom = 0
+        }
     }
 
-    private fun layoutOverlay() {
+    private fun setSpacing(top: Int, bottom: Int) {
+        if (extraTop == top && extraBottom == bottom) return
+        extraTop = top
+        extraBottom = bottom
+        if (root.isPaddingRelative) {
+            root.setPaddingRelative(root.paddingStart, baseTop + top, root.paddingEnd, baseBottom + bottom)
+        } else {
+            root.setPadding(root.paddingLeft, baseTop + top, root.paddingRight, baseBottom + bottom)
+        }
+    }
+
+    private fun layoutOverlay(applySpacing: Boolean = false) {
         val view = avatar ?: return
         label.visibility = View.INVISIBLE
-        restoreAvatar()
-        if (!root.isShown || !view.isShown || view.width <= 0 || view.height <= 0) return
-        if (view.scaleX != 1f || view.scaleY != 1f || view.translationY != 0f) return
+        if (!root.isShown || !view.isShown || view.width <= 0 || view.height <= 0 || root.width <= 0) return
         view.getDrawingRect(bounds)
         if (runCatching { root.offsetDescendantRectToMyCoords(view, bounds) }.isFailure) return
-        // 中间容器可能只包住头像，移动时要避开它的裁剪边界。
-        var minY = 0
-        var maxY = root.height
-        var parent = view.parent as? ViewGroup
-        while (parent != null && parent !== root) {
-            if (parent.clipChildren) {
-                parent.getDrawingRect(clip)
-                root.offsetDescendantRectToMyCoords(parent, clip)
-                minY = maxOf(minY, clip.top)
-                maxY = minOf(maxY, clip.bottom)
-            }
-            parent = parent.parent as? ViewGroup
+        val column = columnWidth(root.width, bounds.left, bounds.right)
+        if (column <= 0) return
+        label.measure(
+                View.MeasureSpec.makeMeasureSpec(column, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val lines = label.layout ?: return
+        val text = lines.text.toString()
+        var first = label.measuredHeight
+        var last = 0
+        for (i in 0 until lines.lineCount) {
+            label.paint.getTextBounds(text, lines.getLineStart(i), lines.getLineVisibleEnd(i), ink)
+            if (ink.isEmpty) continue
+            val baseline = lines.getLineBaseline(i)
+            first = minOf(first, baseline + ink.top)
+            last = maxOf(last, baseline + ink.bottom)
         }
+        if (last <= first) return
+        // 同字号的数字共用高度，时间位置按实际字形边缘对齐。
+        label.paint.getTextBounds("0123456789", 0, 10, ink)
+        val reserve = maxOf(last - first, ink.height() + lines.getLineBaseline(lines.lineCount - 1) -
+                lines.getLineBaseline(0))
+        syncPadding()
         val position = place(root.width, root.height, bounds.left, bounds.top, bounds.right, bounds.bottom,
-                labelWidth, labelHeight, above, gap, offset, minY, maxY) ?: return
-        val scale = position.avatarHeight.toFloat() / view.height
-        val shift = position.avatarTop - bounds.top - view.pivotY * (1f - scale)
-        if (scale != 1f || shift != 0f) {
-            appliedScale = scale
-            appliedShift = shift
-            view.scaleX = scale
-            view.scaleY = scale
-            view.translationY = shift
-        }
-        label.pivotX = 0f
-        label.pivotY = 0f
-        label.scaleX = position.textScale
-        label.scaleY = position.textScale
-        label.layout(position.x, position.y, position.x + labelWidth, position.y + labelHeight)
+                label.measuredWidth, first, last, above, gap, offset, reserve, edge,
+                if (above) extraTop else extraBottom)
+        label.layout(position.x, position.y, position.x + label.measuredWidth, position.y + label.measuredHeight)
         label.visibility = View.VISIBLE
+        val top = if (above) position.extra else 0
+        val bottom = if (above) 0 else position.extra
+        if (applySpacing) {
+            setSpacing(top, bottom)
+        } else if (top != extraTop || bottom != extraBottom) {
+            root.removeCallbacks(updateSpacing)
+            root.post(updateSpacing)
+        }
     }
 
     override fun onViewAttachedToWindow(v: View) {
@@ -128,7 +144,7 @@ internal class AvatarTime private constructor(private val root: ViewGroup) : Vie
 
     override fun onViewDetachedFromWindow(v: View) {
         label.visibility = View.INVISIBLE
-        restoreAvatar()
+        root.removeCallbacks(updateSpacing)
     }
 
     override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int,
@@ -136,37 +152,25 @@ internal class AvatarTime private constructor(private val root: ViewGroup) : Vie
         if (root.getTag(TAG) === this) layoutOverlay()
     }
 
-    internal data class Placement(val x: Int, val y: Int, val textScale: Float,
-                                  val avatarTop: Int, val avatarHeight: Int)
+    internal data class Placement(val x: Int, val y: Int, val extra: Int)
 
     companion object {
         private const val TAG = 0x7F0EFF04
 
-        /** 时间始终留在头像列，先使用空白，再在短消息内为时间让出最少空间。 */
+        internal fun columnWidth(width: Int, left: Int, right: Int): Int =
+                if (left + right <= width) right else width - left
+
+        /** 时间留在头像列，消息行只补足字形与外侧间距所需的空间。 */
         internal fun place(width: Int, height: Int, left: Int, top: Int, right: Int, bottom: Int,
-                           textWidth: Int, textHeight: Int, above: Boolean, gap: Int, offset: Int,
-                           minY: Int = 0, maxY: Int = height): Placement? {
-            val size = bottom - top
-            if (left < 0 || right > width || left >= right || top < 0 || bottom > height || size <= 0 ||
-                    textWidth <= 0 || textHeight <= 0) return null
-            val incoming = left + right <= width
-            val column = if (incoming) right else width - left
-            val minAvatar = (size * 4 + 4) / 5
-            if (minY > top || maxY < bottom) return null
-            val available = if (above) maxY else height - minY
-            val scale = minOf(1f, column.toFloat() / textWidth, (available - minAvatar).toFloat() / textHeight)
-            if (scale < 0.6f) return null
-            val w = kotlin.math.ceil(textWidth * scale).toInt().coerceAtMost(column)
-            val h = kotlin.math.ceil(textHeight * scale).toInt()
-            val avatarHeight = minOf(size, available - h)
-            val space = gap.coerceIn(0, available - h - avatarHeight)
-            val avatarTop = if (above) maxOf(top, h + space)
-                    else minOf(top, height - h - space - avatarHeight)
-            val y = if (above) avatarTop - h - space else avatarTop + avatarHeight + space
-            val center = (left + right - w) / 2
-            val x = if (incoming) (center + offset).coerceIn(0, right - w)
-                    else (center - offset).coerceIn(left, width - w)
-            return Placement(x, y, scale, avatarTop, avatarHeight)
+                           textWidth: Int, first: Int, last: Int, above: Boolean, gap: Int, offset: Int,
+                           reserve: Int, edge: Int, applied: Int): Placement {
+            val center = (left + right - textWidth) / 2
+            val x = if (left + right <= width) (center + offset).coerceIn(0, right - textWidth)
+                    else (center - offset).coerceIn(left, width - textWidth)
+            val y = if (above) top - gap - last else bottom + gap - first
+            val available = (if (above) top else height - bottom) - applied
+            val extra = (reserve + gap + edge - available.coerceAtLeast(0)).coerceAtLeast(0)
+            return Placement(x, y, extra)
         }
 
         private fun find(view: View, qq: Boolean): View? {
@@ -205,7 +209,9 @@ internal class AvatarTime private constructor(private val root: ViewGroup) : Vie
             root.removeOnAttachStateChangeListener(state)
             root.removeOnLayoutChangeListener(state)
             state.avatar?.removeOnLayoutChangeListener(state)
-            state.restoreAvatar()
+            root.removeCallbacks(state.updateSpacing)
+            state.syncPadding()
+            state.setSpacing(0, 0)
             root.overlay.remove(state.label)
             root.setTag(TAG, null)
         }

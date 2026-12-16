@@ -7,46 +7,43 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ChatDisplayTest {
-    @Test fun timeUsesActualAvatarEdges() {
-        val below = AvatarTime.place(320, 140, 10, 20, 52, 62, 38, 12, false, 2, 0)!!
-        assertEquals(64, below.y)
+    @Test fun zeroGapUsesVisibleGlyphEdges() {
+        val below = AvatarTime.place(320, 140, 10, 20, 52, 62, 38, 3, 12, false, 0, 0, 10, 2, 0)
+        assertEquals(62, below.y + 3)
         assertEquals(12, below.x)
-        assertEquals(42, below.avatarHeight)
-        assertEquals(20, below.avatarTop)
-        val above = AvatarTime.place(320, 140, 268, 20, 310, 62, 38, 12, true, 2, 0)!!
-        assertEquals(6, above.y)
+        assertEquals(0, below.extra)
+        val above = AvatarTime.place(320, 140, 268, 20, 310, 62, 38, 3, 12, true, 0, 0, 10, 2, 0)
+        assertEquals(20, above.y + 12)
         assertEquals(270, above.x)
+        assertEquals(0, above.extra)
     }
 
-    @Test fun timeStaysInAvatarColumnAndNeverCrossesTheImage() {
-        for (above in listOf(true, false)) for (incoming in listOf(true, false)) {
-            val left = if (incoming) 8 else 272
-            for (height in 40..100) for (start in 0..height - 40) {
-                val p = AvatarTime.place(320, height, left, start, left + 40, start + 40,
-                        52, 12, above, 0, 500)!!
-                val h = kotlin.math.ceil(12 * p.textScale).toInt()
-                val w = kotlin.math.ceil(52 * p.textScale).toInt()
-                assertTrue(p.x >= 0 && p.x + w <= 320 && p.y >= 0 && p.y + h <= height)
-                assertTrue(if (incoming) p.x + w <= left + 40 else p.x >= left)
-                assertTrue(p.avatarTop >= 0 && p.avatarTop + p.avatarHeight <= height)
-                assertEquals(if (above) p.avatarTop - h else p.avatarTop + p.avatarHeight, p.y)
-                assertTrue(p.avatarHeight in 32..40)
+    @Test fun shortRowsKeepFullSizeAndSpacingDoesNotAccumulate() {
+        for (above in listOf(true, false)) for (left in listOf(8, 272)) {
+            val column = AvatarTime.columnWidth(320, left, left + 40)
+            assertEquals(48, column)
+            for (space in 0..80) for (inkHeight in 9..10) {
+                fun position(extra: Int): AvatarTime.Placement {
+                    val top = if (above) space + extra else 0
+                    return AvatarTime.place(320, 40 + space + extra, left, top, left + 40, top + 40,
+                            column, 3, 3 + inkHeight, above, 1, 500, 10, 2, extra)
+                }
+                val extra = position(0).extra
+                val p = position(extra)
+                assertEquals(extra, p.extra)
+                assertEquals(maxOf(13, space), space + extra)
+                assertEquals(if (above) space + extra - 1 - inkHeight else 41, p.y + 3)
+                assertEquals(if (left == 8) 0 else left, p.x)
             }
         }
     }
 
-    @Test fun clippedAvatarStaysInsideItsWrapper() {
-        val below = AvatarTime.place(320, 62, 10, 20, 50, 60, 40, 11, false, 0, 0, 20, 60)!!
-        assertTrue(below.avatarTop >= 20 && below.avatarTop + below.avatarHeight <= 60)
-        assertEquals(below.avatarTop + below.avatarHeight, below.y)
-        val above = AvatarTime.place(320, 150, 10, 2, 50, 42, 40, 11, true, 0, 0, 2, 42)!!
-        assertTrue(above.avatarTop >= 2 && above.avatarTop + above.avatarHeight <= 42)
-        assertEquals(0, above.y)
-    }
-
-    @Test fun badBoundsAndOversizeLabelsAvoidTheBubble() {
-        assertNull(AvatarTime.place(300, 60, 10, 0, 10, 40, 50, 12, true, 0, 0))
-        assertNull(AvatarTime.place(300, 60, 10, 0, 50, 40, 200, 12, false, 0, 0))
+    @Test fun wrappedTimeAndReusedLongRows() {
+        val wrapped = AvatarTime.place(320, 40, 8, 0, 48, 40, 48, 2, 36, false, 0, 0, 34, 2, 0)
+        assertEquals(36, wrapped.extra)
+        val reused = AvatarTime.place(320, 180, 8, 0, 48, 40, 42, 2, 12, false, 0, 0, 10, 2, wrapped.extra)
+        assertEquals(0, reused.extra)
+        assertEquals(40, reused.y + 2)
     }
 
     @Test fun momentsSourceValidation() {
