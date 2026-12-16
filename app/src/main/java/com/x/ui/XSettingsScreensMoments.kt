@@ -183,17 +183,20 @@ internal fun MomentsSourceDetailScreen(
         onUpdate: (String, String) -> Unit, scrollBehavior: ScrollBehavior,
         topInset: Dp, contentBottomPadding: Dp, onBack: () -> Unit
 ) {
-    val initial = SourceLabel.parse(moments.sourceLabel) ?: SourceLabel.presets.first()
+    val initial = SourceLabel.parse(moments.sourceLabel)
     var enabled by rememberSaveable { mutableStateOf(feature.enabled) }
-    var name by rememberSaveable { mutableStateOf(initial.name) }
-    var id by rememberSaveable { mutableStateOf(initial.id) }
+    var name by rememberSaveable { mutableStateOf(initial?.name.orEmpty()) }
+    var id by rememberSaveable { mutableStateOf(initial?.id.orEmpty()) }
     var picking by rememberSaveable { mutableStateOf(false) }
-    val value = SourceLabel.parse("$id|$name")
-    val preset = SourceLabel.presets.firstOrNull { it.id == id && it.name == name }
+    val value = SourceLabel.encodeInput(id, name)
+    val unset = value == ""
+    val preset = if (value.isNullOrEmpty()) null else SourceLabel.presets.firstOrNull {
+        it.id == id.trim() && it.name == name.trim()
+    }
     val choices = remember { SourceLabel.presets.map { XChoiceOverlay.Choice(it.id, it.name, it.id) } }
     FeatureSettingsPage(scrollBehavior, topInset, contentBottomPadding, onBack,
-            canSave = value != null || !enabled, save = {
-                if (value != null && value.encoded != moments.sourceLabel) onUpdate(XSettings.KEY_MOMENTS_SOURCE_LABEL, value.encoded)
+            canSave = value != null, save = {
+                if (value != null && value != moments.sourceLabel) onUpdate(XSettings.KEY_MOMENTS_SOURCE_LABEL, value)
                 if (enabled != feature.enabled) onToggle(feature.id, enabled)
             }) {
         unavailableNotice(feature, "当前微信版本的来源设置入口未就绪。")
@@ -202,15 +205,15 @@ internal fun MomentsSourceDetailScreen(
         }
         group(title = "应用来源") {
             XArrowRow(title = "应用预设", summary = "共 ${SourceLabel.presets.size} 个应用，可搜索选择",
-                    value = preset?.name ?: "自定义", icon = XIcons.Link,
+                    value = if (unset) "未设置" else preset?.name ?: "自定义", icon = XIcons.Link,
                     onClick = { picking = true })
             XTextFieldRow(title = "来源名称", value = name, placeholder = "输入 1～64 个字符",
                     onValueChange = { name = it }, supportingText = {
-                        if (it.trim().length !in 1..64) "请输入 1～64 个字符" else null
+                        if (!unset && !SourceLabel.validName(it)) "请输入 1～64 个有效字符" else null
                     })
             XTextFieldRow(title = "应用 ID", value = id, placeholder = "wx 或 ww 开头的应用 ID",
                     onValueChange = { id = it }, supportingText = {
-                        if (SourceLabel.parse("$it|X") == null) "请填写 wx 或 ww 加 16 位十六进制字符" else null
+                        if (!unset && !SourceLabel.validId(it)) "请填写 wx 或 ww 加 16 位十六进制字符" else null
                     })
         }
         featureFooter(feature)
@@ -218,7 +221,7 @@ internal fun MomentsSourceDetailScreen(
     XSelectionDialog(
             show = picking, title = "选择应用预设",
             choices = choices,
-            selected = setOf(id),
+            selected = setOfNotNull(preset?.id),
             onSelect = { ids ->
                 SourceLabel.presets.firstOrNull { it.id in ids }?.let { name = it.name; id = it.id }
                 picking = false

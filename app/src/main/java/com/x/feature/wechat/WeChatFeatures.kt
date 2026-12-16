@@ -39,7 +39,7 @@ object WeChatFeatures {
             supportsLateInstall = true,
             id = "message_time",
             label = "消息时间",
-            summary = "在头像上方或下方显示时间，保留原生时间",
+            summary = "自定义时间随头像上下方显示",
             defaultEnabled = false,
             requiredTargets = listOf("chat_bind"),
             hostId = HOST_ID,
@@ -111,7 +111,7 @@ object WeChatFeatures {
     val REPEAT_MESSAGE = FeatureSpec(
             id = "repeat_message",
             label = "引用复读",
-            summary = "长按复读，可开启左滑引用、右滑复读",
+            summary = "左滑引用，右滑或长按复读",
             defaultEnabled = false,
             requiredTargets = listOf("chat_bind", "message_menu_create", "message_menu_click"),
             optionalTargets = listOf("voice_info_remove", "voice_send_fail", "chat_quote_input", "ai_chat_talker"),

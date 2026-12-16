@@ -46,6 +46,21 @@ class ChatDisplayTest {
         assertEquals(40, reused.y + 2)
     }
 
+    @Test fun clearingMomentsSourceKeepsSwitchAndSurvivesBackup() {
+        val preset = SourceLabel.presets.first()
+        assertEquals(preset.encoded, SourceLabel.encodeInput(preset.id, preset.name))
+        assertNull(SourceLabel.encodeInput(preset.id, ""))
+        assertNull(SourceLabel.encodeInput("", preset.name))
+        assertEquals("", SourceLabel.encodeInput("", ""))
+        val cleared = requireNotNull(SourceLabel.encodeInput(" ", "  "))
+        val values = mapOf(XSettings.KEY_MOMENTS_SOURCE_LABEL to cleared,
+                WeChatFeatures.MOMENTS_SOURCE.configKey to true)
+        val restored = ConfigDocument.decode(ConfigDocument.encode(values, "wechat"), "wechat")
+        assertEquals(true, restored[WeChatFeatures.MOMENTS_SOURCE.configKey])
+        assertEquals("", restored[XSettings.KEY_MOMENTS_SOURCE_LABEL])
+        assertNull(SourceLabel.parse(restored[XSettings.KEY_MOMENTS_SOURCE_LABEL] as String))
+    }
+
     @Test fun momentsSourceValidation() {
         for (item in SourceLabel.presets) assertEquals(item, SourceLabel.parse(item.encoded))
         assertNull(SourceLabel.parse("bad|name"))

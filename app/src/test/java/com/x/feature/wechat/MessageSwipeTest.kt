@@ -74,7 +74,7 @@ class MessageSwipeTest {
 
     private class Message
 
-    private class Footer {
+    private open class Footer {
         fun typedQuote(name: String, localId: Long, raw: Message) = nativeQuote(name, localId, raw)
 
         var id = 0L
@@ -85,6 +85,9 @@ class MessageSwipeTest {
             id = localId
             message = extra
         }
+    }
+
+    private class DirectFooter : Footer() {
         fun setLastQuoteMsgInfo(raw: Any) { message = raw }
         fun setLastQuoteMsgId(value: Long) { id = value }
     }
@@ -100,7 +103,13 @@ class MessageSwipeTest {
         val typed = Footer::class.java.declaredMethods.single { it.name == "typedQuote" }
         assertTrue(NativeQuote.apply(modern, info, typed))
         assertSame(raw, modern.message)
-        val old = Footer()
+        val direct = DirectFooter()
+        val native = Footer::class.java.declaredMethods.single { it.name == "nativeQuote" }
+        assertTrue(NativeQuote.apply(direct, info, native))
+        assertSame(raw, direct.message)
+        assertEquals(77L, direct.id)
+        assertEquals("", direct.talker)
+        val old = DirectFooter()
         assertTrue(NativeQuote.apply(old, info, null))
         assertSame(raw, old.message)
         assertEquals(77L, old.id)

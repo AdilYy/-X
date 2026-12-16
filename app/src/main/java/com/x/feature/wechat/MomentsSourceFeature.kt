@@ -13,10 +13,20 @@ internal data class SourceLabel(val id: String, val name: String) {
     companion object {
         val presets: List<SourceLabel> = SourceLabelDefaults.items.map { SourceLabel(it.first, it.second) }
         private val appId = Regex("w[xw][0-9a-fA-F]{16}")
+        fun validId(id: String) = appId.matches(id.trim())
+        fun validName(name: String) = name.trim().let { it.length in 1..64 && it.none(Char::isISOControl) }
+
+        /** 空字符串表示清除来源，null 表示输入不完整或格式错误。 */
+        fun encodeInput(id: String, name: String): String? = when {
+            id.isBlank() && name.isBlank() -> ""
+            validId(id) && validName(name) -> SourceLabel(id.trim(), name.trim()).encoded
+            else -> null
+        }
+
         fun parse(value: String): SourceLabel? {
             val id = value.substringBefore('|').trim()
             val name = value.substringAfter('|', "").trim()
-            if (!appId.matches(id) || name.length !in 1..64 || name.any { it.isISOControl() }) return null
+            if (!validId(id) || !validName(name)) return null
             return SourceLabel(id, name)
         }
     }

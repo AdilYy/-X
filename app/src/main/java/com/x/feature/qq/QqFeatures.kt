@@ -46,7 +46,7 @@ object QqFeatures {
             supportsLateInstall = true,
             id = "qq_message_time",
             label = "消息时间",
-            summary = "在头像上方或下方显示时间，保留原生时间",
+            summary = "自定义时间随头像上下方显示",
             defaultEnabled = false,
             hostId = HOST_ID,
             group = "CHAT",

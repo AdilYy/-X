@@ -253,13 +253,12 @@ internal class MessageSwipe(private val context: FeatureContext) {
         footer.post {
             if (!footer.isShown || !footer.hasWindowFocus() ||
                     ChatFooterBinding.room(footer)?.let { it != info.talker } == true) return@post
-            val current = Reflect.invoke(footer, Reflect.methodUp(footer.javaClass, "getLastQuoteMsgId")) as? Long
-            if (current != null && current != info.msgId) return@post
+            val current = Reflect.invoke(footer, Reflect.methodUp(footer.javaClass, "getLastQuoteMsgId")) as? Number
+            if (current != null && current.toLong() != info.msgId) return@post
             val input = findView(footer) { it is EditText && it.isEnabled && it.isShown } as? EditText
                     ?: return@post
             runCatching {
                 input.requestFocus()
-                input.performClick()
                 footer.requestLayout()
                 footer.invalidate()
                 if (input.hasFocus() && input.showSoftInputOnFocus) {
@@ -278,6 +277,18 @@ internal class MessageSwipe(private val context: FeatureContext) {
 
 internal object NativeQuote {
     fun apply(footer: Any, info: ChatBinding.MessageInfo, method: Method?): Boolean {
+        val setId = Reflect.methodUp(footer.javaClass, "setLastQuoteMsgId", java.lang.Long.TYPE)
+        if (setId != null && !Reflect.isStatic(setId)) {
+            val setInfo = Reflect.methodUp(footer.javaClass, "setLastQuoteMsgInfo", info.raw.javaClass)
+                    ?: Reflect.methodByCount(footer.javaClass, "setLastQuoteMsgInfo", 1)
+            if (setInfo != null && !Reflect.isStatic(setInfo) && setInfo.parameterTypes[0].isInstance(info.raw)) {
+                val bound = runCatching {
+                    setInfo.invoke(footer, info.raw)
+                    setId.invoke(footer, info.msgId)
+                }.isSuccess
+                if (bound) return true
+            }
+        }
         if (method != null && method.declaringClass.isInstance(footer) && !Reflect.isStatic(method) &&
                 method.returnType == Void.TYPE && method.parameterTypes.let {
                     it.size == 3 && it[0] == String::class.java && it[1] == java.lang.Long.TYPE && !it[2].isPrimitive
@@ -289,15 +300,6 @@ internal object NativeQuote {
                 method.invoke(footer, info.talker, info.msgId, message)
             }.isSuccess
         }
-        val type = footer.javaClass
-        val setId = Reflect.methodUp(type, "setLastQuoteMsgId", java.lang.Long.TYPE) ?: return false
-        val setInfo = Reflect.allMethods(type).singleOrNull {
-            it.name == "setLastQuoteMsgInfo" && !Reflect.isStatic(it) && it.parameterCount == 1 &&
-                    it.parameterTypes[0].isInstance(info.raw)
-        } ?: return false
-        return runCatching {
-            setInfo.invoke(footer, info.raw)
-            setId.invoke(footer, info.msgId)
-        }.isSuccess
+        return false
     }
 }
