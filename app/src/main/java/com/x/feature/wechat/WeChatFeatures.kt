@@ -101,14 +101,14 @@ object WeChatFeatures {
             configKey = "feature_group_member_history_enabled"
     )
 
-    /** 长按复读。 */
+    /** 引用复读。 */
     val REPEAT_MESSAGE = FeatureSpec(
             id = "repeat_message",
-            label = "长按复读",
-            summary = "长按消息再次发送",
+            label = "引用复读",
+            summary = "长按复读，可开启左滑引用、右滑复读",
             defaultEnabled = false,
             requiredTargets = listOf("chat_bind", "message_menu_create", "message_menu_click"),
-            optionalTargets = listOf("voice_info_remove", "voice_send_fail"),
+            optionalTargets = listOf("voice_info_remove", "voice_send_fail", "chat_quote_input", "ai_chat_talker"),
             hostId = HOST_ID,
             group = "CHAT",
             configKey = "feature_repeat_message_enabled"

@@ -593,6 +593,7 @@ internal class SettingsState(
                 spec.id == WeChatFeatures.RED_PACKET_DETAILS.id -> FeatureKind.RED_PACKET_DETAILS
                 spec.id == WeChatFeatures.AUTO_RED_PACKET.id ||
                         spec.id == WeChatFeatures.AUTO_RECEIVE_TRANSFER.id -> FeatureKind.PAYMENT
+                spec.id == WeChatFeatures.REPEAT_MESSAGE.id -> FeatureKind.REPEAT_MESSAGE
                 spec.id == WeChatFeatures.VOICE_FORWARD.id -> FeatureKind.VOICE_FORWARD
                 spec.id == WeChatFeatures.FAKE_VOICE_DURATION.id -> FeatureKind.FAKE_VOICE_DURATION
                 spec.id == WeChatFeatures.AUTO_ORIGINAL_IMAGE.id -> FeatureKind.AUTO_ORIGINAL_IMAGE
@@ -902,6 +903,8 @@ internal class SettingsState(
                 antiRevokeEnabled = antiRevokeSpec()?.let { spec ->
                     featureStates[spec.id] ?: spec.defaultEnabled
                 } ?: false,
+                swipeQuote = preferences.getBoolean(XSettings.KEY_SWIPE_QUOTE, false),
+                swipeRepeat = preferences.getBoolean(XSettings.KEY_SWIPE_REPEAT, false),
                 chatVoiceForwardEnabled = preferences.getBoolean(
                         XSettings.KEY_CHAT_VOICE_FORWARD, true
                 ),

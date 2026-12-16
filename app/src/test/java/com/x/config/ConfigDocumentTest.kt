@@ -11,6 +11,12 @@ class ConfigDocumentTest {
     private fun rejected(bytes: ByteArray, host: String = "wechat") =
             assertTrue(runCatching { ConfigDocument.decode(bytes, host) }.isFailure)
 
+    @Test fun `引用复读手势仅随微信配置导入导出`() {
+        val flags = mapOf(XSettings.KEY_SWIPE_QUOTE to true, XSettings.KEY_SWIPE_REPEAT to false)
+        assertEquals(flags, ConfigDocument.decode(ConfigDocument.encode(flags, "wechat"), "wechat"))
+        assertEquals(emptyMap<String, Any>(), ConfigDocument.decode(ConfigDocument.encode(flags, "qq"), "qq"))
+    }
+
     @Test fun `导出只包含当前宿主的用户配置`() {
         val bytes = ConfigDocument.encode(mapOf("module_enabled" to true, "ui_theme" to "dark",
                 "tablet_pad_entries" to "cache", "diag_status" to "ready", XConfig.KEY_QQ_SPLASH_AD to true), "wechat")

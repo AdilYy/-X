@@ -23,7 +23,8 @@ internal object ConfigDocument {
             XSettings.KEY_MESSAGE_TIME_TEXT_COLOR_DARK, XSettings.KEY_MESSAGE_TIME_TEXT_SIZE,
             XSettings.KEY_MESSAGE_TIME_MARGIN_H, XSettings.KEY_MESSAGE_TIME_MARGIN_V,
             XSettings.KEY_THEME, XSettings.KEY_LOG_LEVEL)
-    private val wechatBooleans = setOf(XSettings.KEY_CHAT_VOICE_FORWARD, XSettings.KEY_CHAT_VOICE_SAVE,
+    private val wechatBooleans = setOf(XSettings.KEY_SWIPE_QUOTE, XSettings.KEY_SWIPE_REPEAT,
+            XSettings.KEY_CHAT_VOICE_FORWARD, XSettings.KEY_CHAT_VOICE_SAVE,
             XSettings.KEY_FAVORITE_VOICE_FORWARD, XSettings.KEY_FAVORITE_VOICE_SAVE,
             XSettings.KEY_FAKE_VOICE_DURATION_APPLY_FORWARD, XSettings.KEY_AUTO_ORIGINAL_SEND,
             XSettings.KEY_AUTO_ORIGINAL_VIEW, XSettings.KEY_MOMENTS_DETAIL_HIDE_GROUP,

@@ -848,6 +848,9 @@ private fun FeatureDetailContent(
                 tools, feature, onToggleFeature, onUpdateText, scrollBehavior,
                 topInset, contentBottomPadding, onBack
         )
+        FeatureKind.REPEAT_MESSAGE -> RepeatMessageDetailScreen(
+                chat, feature, onToggleFeature, onUpdateFlag, scrollBehavior, topInset, contentBottomPadding
+        )
         FeatureKind.VOICE_FORWARD -> VoiceForwardDetailScreen(
                 chat = chat,
                 feature = feature,

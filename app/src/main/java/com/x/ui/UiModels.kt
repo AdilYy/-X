@@ -7,6 +7,8 @@ import java.util.Locale
 
 internal data class ChatUi(
         val antiRevokeEnabled: Boolean = false,
+        val swipeQuote: Boolean = false,
+        val swipeRepeat: Boolean = false,
         val chatVoiceForwardEnabled: Boolean = true,
         val chatVoiceSaveEnabled: Boolean = true,
         val favoriteVoiceForwardEnabled: Boolean = true,
@@ -52,6 +54,7 @@ internal enum class FeatureKind {
     EXT_LOGIN,
     RED_PACKET_DETAILS,
     PAYMENT,
+    REPEAT_MESSAGE,
     VOICE_FORWARD,
     FAKE_VOICE_DURATION,
     AUTO_ORIGINAL_IMAGE,

@@ -16,6 +16,7 @@ scan_camera_handler=扫一扫跳转
 red_packet_open=红包开包回调
 red_packet_detail=红包详情回调
 red_packet_time=红包时间字段
+chat_quote_input=聊天输入栏引用
 chat_bind=聊天页绑定
 forward_limit_check=转发会话数上限判定
 forward_limit_page=转发对象选择页

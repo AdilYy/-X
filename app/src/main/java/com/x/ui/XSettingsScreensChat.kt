@@ -289,6 +289,33 @@ internal fun MessageTimeDetailScreen(
 }
 
 @Composable
+internal fun RepeatMessageDetailScreen(
+        chat: ChatUi,
+        feature: FeatureUi,
+        onToggleFeature: (String, Boolean) -> Unit,
+        onUpdateFlag: (String, Boolean) -> Unit,
+        scrollBehavior: ScrollBehavior,
+        topInset: Dp,
+        contentBottomPadding: Dp
+) {
+    val enabled = feature.switchEnabled && feature.enabled
+    XPage(scrollBehavior, topInset = topInset, contentBottomPadding = contentBottomPadding) {
+        unavailableNotice(feature, "当前微信版本未找到聊天消息或长按菜单入口。")
+        group(title = "开关") {
+            XSwitchRow(feature.title, "开启后，长按消息可选择「复读」", feature.listIcon(),
+                    feature.enabled, feature.switchEnabled) { onToggleFeature(feature.id, it) }
+        }
+        group(title = "滑动手势") {
+            XSwitchRow("左滑引用", "向左滑动消息，松手后在输入框引用", XIcons.Messages,
+                    chat.swipeQuote, enabled) { onUpdateFlag(XSettings.KEY_SWIPE_QUOTE, it) }
+            XSwitchRow("右滑复读", "向右滑动消息，松手后直接发送到当前会话", XIcons.Repeat,
+                    chat.swipeRepeat, enabled) { onUpdateFlag(XSettings.KEY_SWIPE_REPEAT, it) }
+        }
+        featureFooter(feature)
+    }
+}
+
+@Composable
 internal fun VoiceForwardDetailScreen(
         chat: ChatUi,
         feature: FeatureUi,

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "hostId": "wechat",
-  "rulesVersion": 90,
+  "rulesVersion": 91,
   "signature": "",
   "rules": [
     {
@@ -152,6 +152,13 @@
       "paramCount": 2,
       "returnType": "java.lang.String",
       "packagePrefix": "Lcom/tencent/mm/plugin/luckymoney/"
+    },
+    {
+      "id": "chat_quote_input",
+      "name": "聊天输入栏引用",
+      "strings": ["invalid quote msg id"],
+      "paramCount": 3,
+      "returnType": "void"
     },
     {
       "id": "chat_bind",

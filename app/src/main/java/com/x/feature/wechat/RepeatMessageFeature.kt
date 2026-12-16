@@ -47,6 +47,7 @@ class RepeatMessageFeature : Feature {
         )
         ChatMenuHost.install(context)
         RepeatTransparentHook.install(context)
+        MessageSwipe(context).install()
     }
 
     companion object {

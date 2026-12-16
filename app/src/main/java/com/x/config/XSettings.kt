@@ -16,6 +16,8 @@ object XSettings {
     const val KEY_ANTI_REVOKE_TIME_FORMAT = XConfig.KEY_ANTI_REVOKE_TIME_FORMAT
     const val KEY_MODULE_ENABLED = XConfig.KEY_ENABLED
     const val KEY_VERBOSE_LOG = XConfig.KEY_VERBOSE_LOG
+    const val KEY_SWIPE_QUOTE = "chat_swipe_quote"
+    const val KEY_SWIPE_REPEAT = "chat_swipe_repeat"
     const val KEY_CHAT_VOICE_FORWARD = "chat_voice_forward"
     const val KEY_CHAT_VOICE_SAVE = "chat_voice_save"
     const val KEY_FAVORITE_VOICE_FORWARD = "favorite_voice_forward"

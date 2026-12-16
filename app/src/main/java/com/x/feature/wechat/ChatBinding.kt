@@ -50,12 +50,15 @@ class ChatBinding {
         }
     }
 
+    /** 仅匹配已绑定的消息行根视图。 */
+    internal fun boundMessage(row: View): Any? = synchronized(messageByView) { messageByView[row] }
+
     /** 按视图查消息。 */
     fun messageOf(view: View?): Any? {
         var current = view
         var depth = 0
         while (current != null && depth < 24) {
-            val found = synchronized(messageByView) { messageByView[current] }
+            val found = boundMessage(current)
             if (found != null) return found
             current = current.parent as? View
             depth++
