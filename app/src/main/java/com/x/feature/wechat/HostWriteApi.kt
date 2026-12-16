@@ -684,6 +684,18 @@ class HostWriteApi internal constructor(private val context: FeatureContext,
     }
 
     @Synchronized
+    internal fun roomRoles(room: String): RoomRoles? {
+        val database = messageDb() ?: return null
+        val cursor = dbQuery?.invoke(database,
+                "SELECT roomowner,roomdata FROM chatroom WHERE chatroomname=? LIMIT 1", arrayOf(room))
+                as? android.database.Cursor ?: return null
+        return cursor.use {
+            if (!it.moveToFirst() || it.isNull(1)) null
+            else RoomRoles.parse(it.getString(0).orEmpty(), it.getBlob(1))
+        }
+    }
+
+    @Synchronized
     internal fun contactName(username: String, talker: String? = null): String {
         return WeChatNames.display(context.target("display_name"), username, talker) { runCatching {
             val database = messageDb() ?: return@runCatching username

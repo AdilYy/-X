@@ -38,11 +38,11 @@ object ChatMenuHost {
     val binding = ChatBinding()
 
     private val actions = LinkedHashMap<Int, ChatMenuAction>()
-    private val bindListeners = ArrayList<(View?, Int) -> Unit>()
+    private val bindListeners = ArrayList<(View?, Int, Any?) -> Unit>()
 
     /** 绑定回调的无锁快照，登记时整体替换。 */
     @Volatile
-    private var listenerSnapshot: Array<(View?, Int) -> Unit> = emptyArray()
+    private var listenerSnapshot: Array<(View?, Int, Any?) -> Unit> = emptyArray()
 
     /** holder 上的 itemView 字段，按类缓存，绑定回调每条消息都要取。 */
     private val holderItemViews = HashMap<Class<*>, Field?>()
@@ -89,10 +89,12 @@ object ChatMenuHost {
         }
     }
 
-    /** 登记绑定回调。 */
-    fun onBind(context: FeatureContext, listener: (View?, Int) -> Unit) {
-        val owned: (View?, Int) -> Unit = { view, position ->
-            if (context.hooks.isActive) listener(view, position)
+    fun onBind(context: FeatureContext, listener: (View?, Int) -> Unit) =
+            onRow(context) { view, position, _ -> listener(view, position) }
+
+    fun onRow(context: FeatureContext, listener: (View?, Int, Any?) -> Unit) {
+        val owned: (View?, Int, Any?) -> Unit = { view, position, holder ->
+            if (context.hooks.isActive) listener(view, position, holder)
         }
         synchronized(bindListeners) {
             bindListeners.add(owned)
@@ -145,7 +147,13 @@ object ChatMenuHost {
                             binding.remember(owner, holder, position)
                             val view = Reflect.read(holder, itemViewFieldOf(holder)) as? View
                             if (view != null) {
-                                for (listener in listenerSnapshot) listener(view, position)
+                                for (listener in listenerSnapshot) {
+                                    try {
+                                        listener(view, position, holder)
+                                    } catch (_: Throwable) {
+                                        continue
+                                    }
+                                }
                             }
                         } catch (_: Throwable) {
                         }

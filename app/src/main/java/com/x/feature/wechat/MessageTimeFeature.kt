@@ -1,13 +1,7 @@
 package com.x.feature.wechat
 
-import android.content.res.Configuration
-import android.util.TypedValue
-import android.view.Gravity
-import android.view.View
+import com.x.feature.AvatarTime
 import android.view.ViewGroup
-import android.widget.LinearLayout
-import android.widget.RelativeLayout
-import android.widget.TextView
 import com.x.config.ConfigSource
 import com.x.config.XConfig
 import com.x.config.XSettings
@@ -23,26 +17,10 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.WeakHashMap
-import java.util.concurrent.atomic.AtomicInteger
 
 private const val TAG = "X/MessageTime"
-private const val LABEL_TAG = "x.message_time.label"
-private const val TAG_ANCHOR = 0x7F0EFF02
-private const val TAG_ORIGINAL_PADDING = 0x7F0EFF03
-private const val TAG_RENDERED = 0x7F0EFF04
 private const val TAG_REMEMBERED = 0x7F0EFF05
-private const val CHATTING_AVATAR_CLASS = "com.tencent.mm.ui.chatting.view.ChattingAvatarImageView"
 
-/** 指纹里样式部分的权重，避开时间与方向那几位。 */
-private const val STYLE_WEIGHT = 1_000_003L
-
-/** 原生时间条向下查找的层数、文本长度上限、诊断条数与时间条形态。 */
-private const val NATIVE_TIME_DEPTH = 1
-private const val NATIVE_TIME_LENGTH = 16
-private const val TRACE_LIMIT = 3
-private val TIME_TEXT = Regex("\\d{1,2}:\\d{2}")
-
-/** 消息时间：每条消息上方显示时间。 */
 class MessageTimeFeature : Feature {
 
     /** 功能元数据。 */
@@ -53,9 +31,6 @@ class MessageTimeFeature : Feature {
 
     /** 已渲染的消息行，关开关时清标签。 */
     private val roots = Collections.newSetFromMap(WeakHashMap<ViewGroup, Boolean>())
-
-    /** 诊断日志计数。 */
-    private val traces = AtomicInteger()
 
     /** 安装消息时间钩子。 */
     override fun install(context: FeatureContext) {
@@ -101,24 +76,8 @@ class MessageTimeFeature : Feature {
         val alive = snapshot()
         XLog.i(TAG, "外观配置变化，重画 ${alive.size} 行")
         for (root in alive) {
-            labelOf(root)?.setTag(TAG_RENDERED, null)
             decorate(root, binding, config)
         }
-    }
-
-    /** 行内容指纹：时间、方向与样式，任一变化都要重画。 */
-    private fun signatureOf(seconds: Long, isSelf: Boolean, config: ConfigSource): Long {
-        val style = StringBuilder()
-                .append(config.getString(XSettings.KEY_MESSAGE_TIME_TEXT_SIZE,
-                        XSettings.DEFAULT_MESSAGE_TIME_TEXT_SIZE.toString()))
-                .append('|').append(config.getString(XSettings.KEY_MESSAGE_TIME_MARGIN_H,
-                        XSettings.DEFAULT_MESSAGE_TIME_MARGIN_H.toString()))
-                .append('|').append(config.getString(XSettings.KEY_MESSAGE_TIME_MARGIN_V,
-                        XSettings.DEFAULT_MESSAGE_TIME_MARGIN_V.toString()))
-                .append('|').append(config.getString(XSettings.KEY_MESSAGE_TIME_PATTERN,
-                        XSettings.DEFAULT_MESSAGE_TIME_PATTERN))
-                .append('|').append(MessageTimeLogic.color(config, false))
-        return (seconds * 2L + if (isSelf) 1L else 0L) * STYLE_WEIGHT + style.toString().hashCode()
     }
 
     /** 每条行只登记一次，行对象被回收后由弱引用自负其责。 */
@@ -130,252 +89,18 @@ class MessageTimeFeature : Feature {
 
     private fun snapshot(): List<ViewGroup> = synchronized(roots) { roots.toList() }
 
-    /** 时间标签只加在行根容器的直接子层。 */
-    private fun labelOf(root: ViewGroup): TextView? {
-        for (index in 0 until root.childCount) {
-            val child = root.getChildAt(index)
-            if (child.tag == LABEL_TAG) return child as? TextView
-        }
-        return null
-    }
+    private fun clearLabel(root: ViewGroup) = AvatarTime.clear(root)
 
     private fun decorate(root: ViewGroup, binding: ChatBinding, config: ConfigSource): Boolean {
-        val info = binding.read(binding.messageOf(root))
-        if (info == null) {
+        val info = binding.read(binding.boundMessage(root))
+        if (info == null || !MessageTimeLogic.accepts(info.createTimeSeconds, info.type, info.talker)) {
             clearLabel(root)
             return false
         }
-        if (!MessageTimeLogic.accepts(info.createTimeSeconds, info.type, info.talker)) {
-            clearLabel(root)
-            return false
-        }
-        if (hasNativeTime(root, 0)) {
-            trace("行内已有微信时间条，跳过：" + info.createTimeSeconds)
-            clearLabel(root)
-            return false
-        }
-        val isSelf = info.isSend != 0
-        val attached = labelOf(root)
-        // 行内时间、方向与样式都没变时跳过样式、布局与文案重设。
-        val signature = signatureOf(info.createTimeSeconds, isSelf, config)
-        if (attached != null && attached.parent != null &&
-                attached.getTag(TAG_RENDERED) == signature) {
-            return true
-        }
-        val label = ensureLabel(root, attached, isSelf, config)
-        label.text = MessageTimeLogic.format(info.createTimeSeconds, config)
-        label.visibility = View.VISIBLE
-        label.setTag(TAG_RENDERED, signature)
-        return true
-    }
-
-    private fun ensureLabel(
-            root: ViewGroup,
-            attached: TextView?,
-            isSelf: Boolean,
-            config: ConfigSource
-    ): TextView {
-        val label = attached ?: TextView(root.context).apply {
-            tag = LABEL_TAG
-            setSingleLine(true)
-            gravity = Gravity.CENTER
-        }
-        applyStyle(label, config)
-        applyLayout(root, label, isSelf, config)
-        return label
-    }
-
-    private fun applyStyle(label: TextView, config: ConfigSource) {
-        val night = (label.context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                Configuration.UI_MODE_NIGHT_YES
-        var color = MessageTimeLogic.color(config, night)
-        if ((color ushr 24) == 0) color = 0xFF888888.toInt()
-        val size = floatOf(config, XSettings.KEY_MESSAGE_TIME_TEXT_SIZE, XSettings.DEFAULT_MESSAGE_TIME_TEXT_SIZE)
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
-        label.setTextColor(color)
-        label.background = null
-        label.includeFontPadding = false
-    }
-
-    private fun applyLayout(root: ViewGroup, label: TextView, isSelf: Boolean, config: ConfigSource) {
-        if (root is RelativeLayout) {
-            applyRelativeLayout(root, label, isSelf, config)
-            return
-        }
-        val marginH = dp(root, floatOf(config, XSettings.KEY_MESSAGE_TIME_MARGIN_H,
-                XSettings.DEFAULT_MESSAGE_TIME_MARGIN_H))
-        val marginV = dp(root, floatOf(config, XSettings.KEY_MESSAGE_TIME_MARGIN_V,
-                XSettings.DEFAULT_MESSAGE_TIME_MARGIN_V))
-        val params: ViewGroup.LayoutParams = if (root is LinearLayout) {
-            LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                leftMargin = marginH
-                rightMargin = marginH
-                topMargin = marginV
-                bottomMargin = marginV
-            }
-        } else {
-            ViewGroup.MarginLayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                leftMargin = marginH
-                rightMargin = marginH
-                topMargin = marginV
-                bottomMargin = marginV
-            }
-        }
-        label.layoutParams = params
-        label.gravity = if (isSelf) Gravity.END else Gravity.START
-        if (label.parent == null) {
-            try {
-                if (root is LinearLayout && root.orientation == LinearLayout.VERTICAL) {
-                    root.addView(label, 0)
-                } else {
-                    root.addView(label)
-                }
-            } catch (_: Throwable) {
-                label.layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                )
-                root.addView(label)
-            }
-        }
-    }
-
-    private fun applyRelativeLayout(
-            root: RelativeLayout,
-            label: TextView,
-            isSelf: Boolean,
-            config: ConfigSource
-    ) {
-        val avatar = findAvatarView(root, true) ?: findAvatarView(root, false) ?: return
-        // 相对规则只认根容器的直接子 View，锚点取包裹头像的那层容器。
-        val anchor = directChildOf(root, avatar) ?: avatar
-        val anchorId = ensureViewId(anchor)
-        trace("时间行对齐：方向=" + (if (isSelf) "自己" else "对方") +
-                "，锚点=" + anchor.javaClass.simpleName)
-        val marginH = dp(root, floatOf(config, XSettings.KEY_MESSAGE_TIME_MARGIN_H,
-                XSettings.DEFAULT_MESSAGE_TIME_MARGIN_H))
-        val marginV = dp(root, floatOf(config, XSettings.KEY_MESSAGE_TIME_MARGIN_V,
-                XSettings.DEFAULT_MESSAGE_TIME_MARGIN_V))
-        val params = RelativeLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply {
-            // 贴头像列顶边，只占头像这一列。
-            addRule(RelativeLayout.ALIGN_TOP, anchorId)
-            addRule(if (isSelf) RelativeLayout.ALIGN_RIGHT else RelativeLayout.ALIGN_LEFT, anchorId)
-            topMargin = marginV
-            if (isSelf) rightMargin = marginH else leftMargin = marginH
-        }
-        label.layoutParams = params
-        label.setTag(TAG_ANCHOR, anchor)
-        if (label.parent == null) root.addView(label)
-        label.measure(
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        )
-        reservePadding(anchor, label.measuredHeight)
-    }
-
-    private fun clearLabel(root: ViewGroup) {
-        val label = labelOf(root) ?: return
-        val anchor = label.getTag(TAG_ANCHOR) as? View
-        if (anchor != null) restorePadding(anchor)
-        label.setTag(TAG_ANCHOR, null)
-        (label.parent as? ViewGroup)?.removeView(label)
-    }
-
-    private fun findAvatarView(view: View?, visibleOnly: Boolean): View? {
-        if (view == null) return null
-        val name = view.javaClass.name
-        if ((name == CHATTING_AVATAR_CLASS || name.contains("ChattingAvatar")) &&
-                (!visibleOnly || view.visibility == View.VISIBLE)) {
-            return view
-        }
-        if (view is ViewGroup) {
-            for (index in 0 until view.childCount) {
-                val found = findAvatarView(view.getChildAt(index), visibleOnly)
-                if (found != null) return found
-            }
-        }
-        return null
-    }
-
-    /** 行内是否已有微信自己的时间条。 */
-    private fun hasNativeTime(view: View, depth: Int): Boolean {
-        if (view !is ViewGroup) return false
-        for (index in 0 until view.childCount) {
-            val child = view.getChildAt(index)
-            if (child is TextView && child.tag != LABEL_TAG && child.visibility == View.VISIBLE &&
-                    child.background == null && isTimeText(child.text)) {
-                return true
-            }
-            if (depth < NATIVE_TIME_DEPTH && hasNativeTime(child, depth + 1)) return true
-        }
-        return false
-    }
-
-    /** 文本是否为时间条形态。 */
-    private fun isTimeText(raw: CharSequence?): Boolean {
-        val text = raw?.toString()?.trim().orEmpty()
-        if (text.isEmpty() || text.length > NATIVE_TIME_LENGTH) return false
-        return TIME_TEXT.containsMatchIn(text)
-    }
-
-    /** 每个进程只记前几条诊断。 */
-    private fun trace(message: String) {
-        if (traces.getAndIncrement() >= TRACE_LIMIT) return
-        XLog.i(TAG, message)
-    }
-
-    private fun directChildOf(root: View, descendant: View): View? {
-        var current: View? = descendant
-        while (current != null && current.parent !== root) {
-            current = current.parent as? View
-        }
-        return current
-    }
-
-    private fun ensureViewId(view: View): Int {
-        if (view.id == View.NO_ID) view.id = View.generateViewId()
-        return view.id
-    }
-
-    private fun dp(view: View, value: Float): Int = TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP, value, view.resources.displayMetrics
-    ).toInt()
-
-    private fun floatOf(config: ConfigSource, key: String, default: Float): Float =
-            XSettings.messageTimeDimension(key, config.getString(key, "")) ?: default
-
-    private fun reservePadding(anchor: View, labelHeight: Int) {
-        if (labelHeight <= 0) return
-        val stored = anchor.getTag(TAG_ORIGINAL_PADDING) as? IntArray
-        val original = stored ?: intArrayOf(
-                anchor.paddingLeft, anchor.paddingTop, anchor.paddingRight, anchor.paddingBottom
-        ).also { anchor.setTag(TAG_ORIGINAL_PADDING, it) }
-        // 从原始内边距算起，改字号反复重画时不会把上一次预留的空间累加进去。
-        val top = maxOf(original[1], labelHeight)
-        if (anchor.paddingLeft == original[0] && anchor.paddingTop == top &&
-                anchor.paddingRight == original[2] && anchor.paddingBottom == original[3]) {
-            return
-        }
-        anchor.setPadding(original[0], top, original[2], original[3])
-    }
-
-    private fun restorePadding(anchor: View) {
-        val original = anchor.getTag(TAG_ORIGINAL_PADDING) as? IntArray ?: return
-        anchor.setPadding(original[0], original[1], original[2], original[3])
-        anchor.setTag(TAG_ORIGINAL_PADDING, null)
+        return AvatarTime.bind(root, info.createTimeSeconds, config, false)
     }
 }
 
-/** 消息时间判定与渲染。 */
 object MessageTimeLogic {
 
     private val OFFICIAL_TALKERS = arrayOf(

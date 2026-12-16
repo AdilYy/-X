@@ -22,13 +22,8 @@ internal object AiChatSummaryEntry {
         val talker = context.target("ai_chat_talker") ?: return
         check(bind.parameterTypes.contentEquals(arrayOf(View::class.java, String::class.java)) &&
                 talker.parameterTypes.contentEquals(arrayOf(String::class.java)) && bind.declaringClass == talker.declaringClass)
-        val names = WeakHashMap<Any, String>()
+        ChatFooterBinding.install(context)
         val buttons = WeakHashMap<View, Pair<WeakReference<Any>, Boolean>>()
-        context.hooks.hook(talker, XposedInterface.Hooker { chain ->
-            val result = chain.proceed()
-            chain.getThisObject()?.let { footer -> synchronized(names) { names[footer] = chain.getArgs().firstOrNull() as? String ?: "" } }
-            result
-        }, "x.ai.chat_talker")
         context.hooks.hook(bind, XposedInterface.Hooker { chain ->
             val result = chain.proceed()
             val args = chain.getArgs()
@@ -43,7 +38,7 @@ internal object AiChatSummaryEntry {
         context.hooks.hook(View::class.java.getDeclaredMethod("performLongClick"), XposedInterface.Hooker { chain ->
             val view = chain.getThisObject() as? View
             val footer = synchronized(buttons) { buttons[view]?.first?.get() }
-            val target = synchronized(names) { names[footer] }
+            val target = ChatFooterBinding.room(footer)
             val activity = UiSupport.activityOf(view)
             val available = {
                 AiRuntime.current?.let { it.enabled(AiTask.SUMMARY) || it.enabled(AiTask.REPLY) } == true ||
@@ -57,7 +52,6 @@ internal object AiChatSummaryEntry {
         }, "x.ai.chat_plus_long_click")
         context.hooks.onRollback {
             synchronized(buttons) { buttons.forEach { (view, state) -> view.post { view.isLongClickable = state.second } }; buttons.clear() }
-            synchronized(names) { names.clear() }
         }
     }
 }

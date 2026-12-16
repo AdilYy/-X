@@ -17,7 +17,6 @@ import com.x.feature.FeatureContext
 import io.github.libxposed.api.XposedInterface
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
-import java.util.WeakHashMap
 import kotlin.math.abs
 
 internal enum class SwipeAction(val key: String) {
@@ -63,7 +62,6 @@ internal class SwipeGesture(private val quote: Boolean, private val repeat: Bool
 internal class MessageSwipe(private val context: FeatureContext) {
     private val binding get() = ChatMenuHost.binding
     private val config get() = context.config
-    private val talkers = WeakHashMap<View, String>()
     private var active: Drag? = null
     private val quoteMethod = context.target("chat_quote_input")
 
@@ -86,13 +84,8 @@ internal class MessageSwipe(private val context: FeatureContext) {
     }
 
     fun install() {
-        val talker = context.target("ai_chat_talker")
-        if (talker != null) context.hooks.optionalHook(talker, XposedInterface.Hooker { chain ->
-            val result = chain.proceed()
-            val view = chain.getThisObject() as? View
-            if (view != null) talkers[view] = chain.getArgs().firstOrNull() as? String ?: ""
-            result
-        }, "x.repeat.talker")
+        if (context.has("ai_chat_talker")) runCatching { ChatFooterBinding.install(context) }
+                .onFailure { XLog.w("X/Swipe", "输入栏绑定未就绪") }
         ChatMenuHost.onBind(context) { row, _ ->
             active?.takeIf { it.row.get() === row }?.let { it.gesture.cancel(); it.reset() }
         }
@@ -191,9 +184,9 @@ internal class MessageSwipe(private val context: FeatureContext) {
         if (raw !== start.raw || info.msgId != start.msgId || info.talker != start.talker ||
                 info.type != start.type || info.content != start.content) return
         val root = row.rootView
-        val known = talkers.keys.filter { it.isShown && it.rootView === root }
+        val known = ChatFooterBinding.visible(root)
         val footer = if (known.isEmpty()) findView(root) { it.javaClass.name == FOOTER }
-                else known.singleOrNull { talkers[it] == info.talker }
+                else known.singleOrNull { ChatFooterBinding.room(it) == info.talker }
         if (footer == null) {
             UiSupport.toast(row.context, "无法确认当前会话，已取消操作")
             return
@@ -220,7 +213,7 @@ internal class MessageSwipe(private val context: FeatureContext) {
         Reflect.invoke(footer, Reflect.methodUp(footer.javaClass, "setMsgQuoteRlVisibility", Integer.TYPE), View.VISIBLE)
         footer.requestLayout()
         footer.post {
-            if (!footer.isShown || talkers[footer]?.let { it != info.talker } == true) return@post
+            if (!footer.isShown || ChatFooterBinding.room(footer)?.let { it != info.talker } == true) return@post
             val input = findView(footer) { it is EditText } as? EditText ?: return@post
             if (input.requestFocus()) input.context.getSystemService(InputMethodManager::class.java)
                     ?.showSoftInput(input, 0)

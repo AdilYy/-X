@@ -593,6 +593,7 @@ internal class SettingsState(
                 spec.id == WeChatFeatures.RED_PACKET_DETAILS.id -> FeatureKind.RED_PACKET_DETAILS
                 spec.id == WeChatFeatures.AUTO_RED_PACKET.id ||
                         spec.id == WeChatFeatures.AUTO_RECEIVE_TRANSFER.id -> FeatureKind.PAYMENT
+                spec == WeChatFeatures.CHAT_SOURCE || spec == WeChatFeatures.MOMENTS_SOURCE -> FeatureKind.SOURCE_LABEL
                 spec.id == WeChatFeatures.REPEAT_MESSAGE.id -> FeatureKind.REPEAT_MESSAGE
                 spec.id == WeChatFeatures.VOICE_FORWARD.id -> FeatureKind.VOICE_FORWARD
                 spec.id == WeChatFeatures.FAKE_VOICE_DURATION.id -> FeatureKind.FAKE_VOICE_DURATION
@@ -632,6 +633,8 @@ internal class SettingsState(
     private fun applyText(current: ChatUi, key: String, value: String): ChatUi = when (key) {
         XSettings.KEY_ANTI_REVOKE_NOTICE_TEXT -> current.copy(noticeText = value)
         XSettings.KEY_ANTI_REVOKE_TIME_FORMAT -> current.copy(noticeTimeFormat = value)
+        XSettings.KEY_SOURCE_LABEL -> current.copy(sourceLabel = value)
+        XSettings.KEY_TIME_POSITION -> current.copy(timePosition = value)
         XSettings.KEY_MESSAGE_TIME_PATTERN -> current.copy(messageTimePattern = value)
         XSettings.KEY_MESSAGE_TIME_TEXT_COLOR -> current.copy(messageTimeTextColor = value)
         XSettings.KEY_MESSAGE_TIME_TEXT_COLOR_DARK -> current.copy(messageTimeTextColorDark = value)
@@ -903,6 +906,7 @@ internal class SettingsState(
                 antiRevokeEnabled = antiRevokeSpec()?.let { spec ->
                     featureStates[spec.id] ?: spec.defaultEnabled
                 } ?: false,
+                sourceLabel = rawOrBlank(XSettings.KEY_SOURCE_LABEL),
                 swipeQuote = preferences.getBoolean(XSettings.KEY_SWIPE_QUOTE, false),
                 swipeRepeat = preferences.getBoolean(XSettings.KEY_SWIPE_REPEAT, false),
                 chatVoiceForwardEnabled = preferences.getBoolean(
@@ -931,6 +935,7 @@ internal class SettingsState(
                 messageTimeEnabled = messageTimeSpec()?.let { spec ->
                     featureStates[spec.id] ?: spec.defaultEnabled
                 } ?: false,
+                timePosition = rawOrBlank(XSettings.KEY_TIME_POSITION),
                 messageTimePattern = rawOrBlank(XSettings.KEY_MESSAGE_TIME_PATTERN),
                 messageTimeTextColor = rawOrBlank(XSettings.KEY_MESSAGE_TIME_TEXT_COLOR),
                 messageTimeTextColorDark = rawOrBlank(XSettings.KEY_MESSAGE_TIME_TEXT_COLOR_DARK),

@@ -4,7 +4,7 @@ layout: home
 hero:
   name: X
   text: 微信 / QQ 增强模块
-  tagline: 基于 LSPosed 的宿主增强 · 48 项功能 · 内置规则随 APK 发版
+  tagline: 基于 LSPosed 的宿主增强 · 52 项功能 · 内置规则随 APK 发版
   image:
     src: /logo.png
     alt: X
@@ -73,8 +73,8 @@ X 是一个运行在 LSPosed 框架下的宿主增强模块，作用域为微信
 | 项目 | 值 |
 | --- | --- |
 | 源码版本 | <Badge text="2.2.0" type="tip" /> `versionCode 220`，开发中 |
-| 规则版本 | 微信 `90` · QQ `16` |
-| 支持范围 | 微信 42 项 · QQ 6 项（共 48 项） |
+| 规则版本 | 微信 `92` · QQ `16` |
+| 支持范围 | 微信 46 项 · QQ 6 项（共 52 项） |
 | 安装包 | [Releases](https://github.com/Wliky/X/releases) |
 
 ## 功能分布
@@ -136,5 +136,5 @@ X 是一个运行在 LSPosed 框架下的宿主增强模块，作用域为微信
 ## 开始使用
 
 1. [安装与启用](/guide/install) —— 从安装 APK 到重启宿主的完整步骤
-2. [功能清单](/guide/features) —— 48 项功能逐条说明
+2. [功能清单](/guide/features) —— 52 项功能逐条说明
 3. [版本适配](/guide/compat) —— 当前支持的宿主版本与规则状态

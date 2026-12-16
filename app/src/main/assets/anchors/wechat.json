@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "hostId": "wechat",
-  "rulesVersion": 91,
+  "rulesVersion": 92,
   "signature": "",
   "rules": [
     {
@@ -152,6 +152,39 @@
       "paramCount": 2,
       "returnType": "java.lang.String",
       "packagePrefix": "Lcom/tencent/mm/plugin/luckymoney/"
+    },
+    {
+      "id": "source_send_click",
+      "name": "聊天发送按钮",
+      "strings": ["send msg onClick", "MicroMsg.ChatFooter"],
+      "methodName": "onClick",
+      "paramTypes": ["android.view.View"],
+      "returnType": "void"
+    },
+    {
+      "id": "source_app_send",
+      "name": "应用消息发送",
+      "strings": ["summerbig sendAppMsg attachFilePath"],
+      "returnType": "android.util.Pair"
+    },
+    {
+      "id": "source_commit",
+      "name": "朋友圈发布",
+      "strings": ["commit sns info ret %d"],
+      "paramCount": 0,
+      "returnType": "int"
+    },
+    {
+      "id": "source_sdk_id",
+      "name": "朋友圈来源 ID",
+      "strings": ["setSdkId"],
+      "paramTypes": ["java.lang.String"]
+    },
+    {
+      "id": "source_sdk_name",
+      "name": "朋友圈来源名称",
+      "strings": ["setSdkAppName"],
+      "paramTypes": ["java.lang.String"]
     },
     {
       "id": "chat_quote_input",

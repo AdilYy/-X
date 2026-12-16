@@ -16,6 +16,7 @@ object XSettings {
     const val KEY_ANTI_REVOKE_TIME_FORMAT = XConfig.KEY_ANTI_REVOKE_TIME_FORMAT
     const val KEY_MODULE_ENABLED = XConfig.KEY_ENABLED
     const val KEY_VERBOSE_LOG = XConfig.KEY_VERBOSE_LOG
+    const val KEY_SOURCE_LABEL = "chat_source_label"
     const val KEY_SWIPE_QUOTE = "chat_swipe_quote"
     const val KEY_SWIPE_REPEAT = "chat_swipe_repeat"
     const val KEY_CHAT_VOICE_FORWARD = "chat_voice_forward"
@@ -30,6 +31,7 @@ object XSettings {
     const val KEY_WECHAT_STEP_QUIET_END = XConfig.KEY_WECHAT_STEP_QUIET_END
     const val KEY_AUTO_ORIGINAL_SEND = "auto_original_send"
     const val KEY_AUTO_ORIGINAL_VIEW = "auto_original_view"
+    const val KEY_TIME_POSITION = "message_time_position"
     const val KEY_MESSAGE_TIME_PATTERN = "message_time_pattern"
     const val KEY_MESSAGE_TIME_TEXT_COLOR = "message_time_text_color"
     const val KEY_MESSAGE_TIME_TEXT_COLOR_DARK = "message_time_text_color_dark"
@@ -77,8 +79,8 @@ object XSettings {
     const val DEFAULT_MESSAGE_TIME_TEXT_COLOR = "#888888"
     const val DEFAULT_MESSAGE_TIME_TEXT_COLOR_DARK = "#888888"
     const val DEFAULT_MESSAGE_TIME_TEXT_SIZE = 10f
-    const val DEFAULT_MESSAGE_TIME_MARGIN_H = 10f
-    const val DEFAULT_MESSAGE_TIME_MARGIN_V = 6f
+    const val DEFAULT_MESSAGE_TIME_MARGIN_H = 0f
+    const val DEFAULT_MESSAGE_TIME_MARGIN_V = 1f
 
     fun messageTimeDimension(key: String, value: String): Float? = value.trim().toFloatOrNull()?.takeIf {
         when (key) {

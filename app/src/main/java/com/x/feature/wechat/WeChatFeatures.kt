@@ -39,7 +39,7 @@ object WeChatFeatures {
             supportsLateInstall = true,
             id = "message_time",
             label = "消息时间",
-            summary = "在聊天消息上方显示时间",
+            summary = "在头像上方或下方显示时间，保留原生时间",
             defaultEnabled = false,
             requiredTargets = listOf("chat_bind"),
             hostId = HOST_ID,
@@ -99,6 +99,31 @@ object WeChatFeatures {
             hostId = HOST_ID,
             group = "OTHER",
             configKey = "feature_group_member_history_enabled"
+    )
+
+    val CHAT_SOURCE = FeatureSpec(
+            id = "chat_source", label = "消息标签", summary = "手动发送普通文本时附带应用来源（实验性）",
+            defaultEnabled = false, requiredTargets = listOf("source_send_click", "source_app_send", "ai_chat_talker"),
+            hostId = HOST_ID, group = "CHAT", configKey = "feature_chat_source_enabled"
+    )
+
+    val MOMENTS_SOURCE = FeatureSpec(
+            id = "moments_source", label = "朋友圈小尾巴", summary = "发布朋友圈时附带应用来源",
+            defaultEnabled = false, requiredTargets = listOf("source_commit", "source_sdk_id", "source_sdk_name"),
+            hostId = HOST_ID, group = "MOMENTS", configKey = "feature_moments_source_enabled"
+    )
+
+    val ROOM_BADGES = FeatureSpec(
+            id = "room_badges", label = "群成员标签", summary = "在群昵称前显示群主、管理员和群员",
+            defaultEnabled = false, requiredTargets = listOf("chat_bind", "message_identity"),
+            optionalTargets = listOf("display_name"), hostId = HOST_ID, group = "CHAT",
+            configKey = "feature_room_badges_enabled"
+    )
+
+    val ROOM_MENTIONS = FeatureSpec(
+            id = "room_mentions", label = "群聊 @ 高亮", summary = "高亮群聊中 @ 我和 @ 群主的文字",
+            defaultEnabled = false, requiredTargets = listOf("chat_bind", "message_identity"),
+            hostId = HOST_ID, group = "CHAT", configKey = "feature_room_mentions_enabled"
     )
 
     /** 引用复读。 */
@@ -519,7 +544,7 @@ object WeChatFeatures {
     val all: List<FeatureSpec> = listOf(
             HOST_DIAGNOSTICS, ANTI_REVOKE, MESSAGE_TIME,
             PROFILE_ID, REAL_NAME_TAIL, GROUP_MEMBER_INVITER, GROUP_MEMBER_HISTORY,
-            REPEAT_MESSAGE, EMOJI_SAVE, VOICE_FORWARD,
+            CHAT_SOURCE, MOMENTS_SOURCE, ROOM_BADGES, ROOM_MENTIONS, REPEAT_MESSAGE, EMOJI_SAVE, VOICE_FORWARD,
             FAKE_VOICE_DURATION, EDIT_MESSAGE, CALL_MEDIA_LIMIT, TYPING_REPORT_BLOCK,
             REMOVE_FORWARD_LIMIT,
             REMOVE_MOMENTS_ADS, MINI_PROGRAM_SPLASH_ADS, MINI_PROGRAM_VIDEO_ADS,
