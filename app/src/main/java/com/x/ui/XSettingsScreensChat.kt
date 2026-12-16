@@ -3,15 +3,12 @@ package com.x.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.input.KeyboardType
 import com.x.config.XSettings
 import com.x.feature.wechat.WeChatFeatures
-import com.x.feature.wechat.SourceLabel
-import com.x.ui.components.XArrowRow
 import com.x.ui.components.XDropdownRow
 import com.x.ui.components.XPage
 import com.x.ui.components.XSwitchRow
@@ -549,57 +546,4 @@ internal fun AutoOriginalImageDetailScreen(
         }
         featureFooter(feature)
     }
-}
-
-@Composable
-internal fun SourceDetailScreen(
-        chat: ChatUi, feature: FeatureUi, onToggle: (String, Boolean) -> Unit,
-        onUpdate: (String, String) -> Unit, scrollBehavior: ScrollBehavior,
-        topInset: Dp, contentBottomPadding: Dp, onBack: () -> Unit
-) {
-    val initial = SourceLabel.parse(chat.sourceLabel) ?: SourceLabel.presets.first()
-    var enabled by rememberSaveable { mutableStateOf(feature.enabled) }
-    var name by rememberSaveable { mutableStateOf(initial.name) }
-    var id by rememberSaveable { mutableStateOf(initial.id) }
-    var picking by rememberSaveable { mutableStateOf(false) }
-    val value = SourceLabel.parse("$id|$name")
-    val preset = SourceLabel.presets.firstOrNull { it.id == id && it.name == name }
-    val choices = remember { SourceLabel.presets.map { XChoiceOverlay.Choice(it.id, it.name, it.id) } }
-    FeatureSettingsPage(scrollBehavior, topInset, contentBottomPadding, onBack,
-            canSave = value != null || !enabled, save = {
-                if (value != null && value.encoded != chat.sourceLabel) onUpdate(XSettings.KEY_SOURCE_LABEL, value.encoded)
-                if (enabled != feature.enabled) onToggle(feature.id, enabled)
-            }) {
-        unavailableNotice(feature, "当前微信版本的来源设置入口未就绪。")
-        group(title = "开关") {
-            XSwitchRow(feature.title, if (feature.id == WeChatFeatures.CHAT_SOURCE.id)
-                    "实验性功能，所有会话中点击发送的普通文字将以应用消息发出，显示效果取决于接收端"
-                    else "发布朋友圈时使用所选应用来源", feature.listIcon(), enabled, feature.switchEnabled) { enabled = it }
-        }
-        group(title = "聊天与朋友圈共用") {
-            XArrowRow(title = "标签预设", summary = "共 ${SourceLabel.presets.size} 个应用，可搜索选择",
-                    value = preset?.name ?: "自定义", icon = XIcons.Link,
-                    onClick = { picking = true })
-            XTextFieldRow(title = "标签名称", value = name, placeholder = "输入 1～64 个字符",
-                    onValueChange = { name = it }, supportingText = {
-                        if (it.trim().length !in 1..64) "请输入 1～64 个字符" else null
-                    })
-            XTextFieldRow(title = "应用 ID", value = id, placeholder = "wx 或 ww 开头的应用 ID",
-                    onValueChange = { id = it }, supportingText = {
-                        if (SourceLabel.parse("$it|X") == null) "请填写 wx 或 ww 加 16 位十六进制字符" else null
-                    })
-        }
-        featureFooter(feature)
-    }
-    XSelectionDialog(
-            show = picking, title = "选择标签预设",
-            choices = choices,
-            selected = setOf(id),
-            onSelect = { ids ->
-                SourceLabel.presets.firstOrNull { it.id in ids }?.let { name = it.name; id = it.id }
-                picking = false
-            },
-            onDismiss = { picking = false },
-            onDismissFinished = {}
-    )
 }

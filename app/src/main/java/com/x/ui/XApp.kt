@@ -848,8 +848,8 @@ private fun FeatureDetailContent(
                 tools, feature, onToggleFeature, onUpdateText, scrollBehavior,
                 topInset, contentBottomPadding, onBack
         )
-        FeatureKind.SOURCE_LABEL -> SourceDetailScreen(
-                chat, feature, onToggleFeature, onUpdateText, scrollBehavior, topInset, contentBottomPadding, onBack
+        FeatureKind.MOMENTS_SOURCE -> MomentsSourceDetailScreen(
+                moments, feature, onToggleFeature, onUpdateText, scrollBehavior, topInset, contentBottomPadding, onBack
         )
         FeatureKind.REPEAT_MESSAGE -> RepeatMessageDetailScreen(
                 chat, feature, onToggleFeature, onUpdateFlag, scrollBehavior, topInset, contentBottomPadding

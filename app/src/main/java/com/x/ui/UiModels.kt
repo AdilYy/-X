@@ -7,7 +7,6 @@ import java.util.Locale
 
 internal data class ChatUi(
         val antiRevokeEnabled: Boolean = false,
-        val sourceLabel: String = "",
         val swipeQuote: Boolean = false,
         val swipeRepeat: Boolean = false,
         val chatVoiceForwardEnabled: Boolean = true,
@@ -56,7 +55,7 @@ internal enum class FeatureKind {
     EXT_LOGIN,
     RED_PACKET_DETAILS,
     PAYMENT,
-    SOURCE_LABEL,
+    MOMENTS_SOURCE,
     REPEAT_MESSAGE,
     VOICE_FORWARD,
     FAKE_VOICE_DURATION,
@@ -93,6 +92,7 @@ internal data class ToolsUi(
 )
 
 internal data class MomentsUi(
+        val sourceLabel: String = "",
         val bottomDetailEnabled: Boolean = false,
         val textFormat: String = "",
         val timeFormat: String = "",

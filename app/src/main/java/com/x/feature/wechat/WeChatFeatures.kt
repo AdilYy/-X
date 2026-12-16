@@ -101,12 +101,6 @@ object WeChatFeatures {
             configKey = "feature_group_member_history_enabled"
     )
 
-    val CHAT_SOURCE = FeatureSpec(
-            id = "chat_source", label = "消息标签", summary = "手动发送普通文本时附带应用来源（实验性）",
-            defaultEnabled = false, requiredTargets = listOf("source_send_click", "source_app_send", "ai_chat_talker"),
-            hostId = HOST_ID, group = "CHAT", configKey = "feature_chat_source_enabled"
-    )
-
     val MOMENTS_SOURCE = FeatureSpec(
             id = "moments_source", label = "朋友圈小尾巴", summary = "发布朋友圈时附带应用来源",
             defaultEnabled = false, requiredTargets = listOf("source_commit", "source_sdk_id", "source_sdk_name"),
@@ -531,7 +525,7 @@ object WeChatFeatures {
     val all: List<FeatureSpec> = listOf(
             HOST_DIAGNOSTICS, ANTI_REVOKE, MESSAGE_TIME,
             PROFILE_ID, REAL_NAME_TAIL, GROUP_MEMBER_INVITER, GROUP_MEMBER_HISTORY,
-            CHAT_SOURCE, MOMENTS_SOURCE, REPEAT_MESSAGE, EMOJI_SAVE, VOICE_FORWARD,
+            MOMENTS_SOURCE, REPEAT_MESSAGE, EMOJI_SAVE, VOICE_FORWARD,
             FAKE_VOICE_DURATION, EDIT_MESSAGE, CALL_MEDIA_LIMIT, TYPING_REPORT_BLOCK,
             REMOVE_FORWARD_LIMIT,
             REMOVE_MOMENTS_ADS, MINI_PROGRAM_SPLASH_ADS, MINI_PROGRAM_VIDEO_ADS,

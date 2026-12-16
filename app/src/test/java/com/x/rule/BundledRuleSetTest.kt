@@ -37,9 +37,16 @@ class BundledRuleSetTest {
         assertTrue(rules.all { it.usable() })
     }
 
+    @Test fun momentsSourceTargetsMatchBundledRules() {
+        val rules = load("wechat").selectForVersion(3240L)
+        assertTrue(rules.conflictIds.isEmpty())
+        assertEquals(setOf("source_commit", "source_sdk_id", "source_sdk_name"),
+                rules.ruleSet.rules.map { it.id }.filter { it.startsWith("source_") }.toSet())
+    }
+
     @Test fun messageDigestRetainsCompleteOrderedBusinessContractForBothVersions() {
         val bundled = load("wechat")
-        assertEquals(92, bundled.rulesVersion)
+        assertEquals(94, bundled.rulesVersion)
         for (version in listOf(3200L, 3220L)) {
             val digest = bundled.filterByVersion(version).rules.single { it.id == "message_digest" }
             assertEquals(5, digest.paramCount)

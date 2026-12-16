@@ -593,7 +593,7 @@ internal class SettingsState(
                 spec.id == WeChatFeatures.RED_PACKET_DETAILS.id -> FeatureKind.RED_PACKET_DETAILS
                 spec.id == WeChatFeatures.AUTO_RED_PACKET.id ||
                         spec.id == WeChatFeatures.AUTO_RECEIVE_TRANSFER.id -> FeatureKind.PAYMENT
-                spec == WeChatFeatures.CHAT_SOURCE || spec == WeChatFeatures.MOMENTS_SOURCE -> FeatureKind.SOURCE_LABEL
+                spec == WeChatFeatures.MOMENTS_SOURCE -> FeatureKind.MOMENTS_SOURCE
                 spec.id == WeChatFeatures.REPEAT_MESSAGE.id -> FeatureKind.REPEAT_MESSAGE
                 spec.id == WeChatFeatures.VOICE_FORWARD.id -> FeatureKind.VOICE_FORWARD
                 spec.id == WeChatFeatures.FAKE_VOICE_DURATION.id -> FeatureKind.FAKE_VOICE_DURATION
@@ -633,7 +633,6 @@ internal class SettingsState(
     private fun applyText(current: ChatUi, key: String, value: String): ChatUi = when (key) {
         XSettings.KEY_ANTI_REVOKE_NOTICE_TEXT -> current.copy(noticeText = value)
         XSettings.KEY_ANTI_REVOKE_TIME_FORMAT -> current.copy(noticeTimeFormat = value)
-        XSettings.KEY_SOURCE_LABEL -> current.copy(sourceLabel = value)
         XSettings.KEY_TIME_POSITION -> current.copy(timePosition = value)
         XSettings.KEY_MESSAGE_TIME_PATTERN -> current.copy(messageTimePattern = value)
         XSettings.KEY_MESSAGE_TIME_TEXT_COLOR -> current.copy(messageTimeTextColor = value)
@@ -647,6 +646,7 @@ internal class SettingsState(
 
     private fun applyMomentsText(current: MomentsUi, key: String, value: String): MomentsUi =
             when (key) {
+                XSettings.KEY_MOMENTS_SOURCE_LABEL -> current.copy(sourceLabel = value)
                 XSettings.KEY_MOMENTS_DETAIL_TEXT_FORMAT -> current.copy(textFormat = value)
                 XSettings.KEY_MOMENTS_DETAIL_TIME_FORMAT -> current.copy(timeFormat = value)
                 XSettings.KEY_MOMENTS_DETAIL_DELETED_MARK -> current.copy(deletedMark = value)
@@ -906,7 +906,6 @@ internal class SettingsState(
                 antiRevokeEnabled = antiRevokeSpec()?.let { spec ->
                     featureStates[spec.id] ?: spec.defaultEnabled
                 } ?: false,
-                sourceLabel = rawOrBlank(XSettings.KEY_SOURCE_LABEL),
                 swipeQuote = preferences.getBoolean(XSettings.KEY_SWIPE_QUOTE, false),
                 swipeRepeat = preferences.getBoolean(XSettings.KEY_SWIPE_REPEAT, false),
                 chatVoiceForwardEnabled = preferences.getBoolean(
@@ -957,6 +956,7 @@ internal class SettingsState(
 
     private fun refreshMoments() {
         moments = MomentsUi(
+                sourceLabel = rawOrBlank(XSettings.KEY_MOMENTS_SOURCE_LABEL),
                 bottomDetailEnabled = featureStates[WeChatFeatures.MOMENTS_BOTTOM_DETAIL.id]
                         ?: WeChatFeatures.MOMENTS_BOTTOM_DETAIL.defaultEnabled,
                 textFormat = rawOrBlank(XSettings.KEY_MOMENTS_DETAIL_TEXT_FORMAT),
