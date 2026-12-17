@@ -57,10 +57,7 @@ internal fun PaymentFeatureDetailScreen(tools: ToolsUi, feature: FeatureUi,
     }
     fun choose(white: Boolean) {
         val selected = if (white) whitelist else blacklist
-        val choices = conversations.map { it.choice() } + (selected - conversations.map { it.id }.toSet()).map {
-            XChoiceOverlay.Choice(it, it, "当前通讯录不可用，可取消选择", if (it.endsWith("@chatroom")) "群聊" else "好友")
-        }
-        dialogs.selectMany(if (white) "白名单" else "黑名单", choices, selected, limit = 200) {
+        dialogs.chooseContacts(if (white) "白名单" else "黑名单", conversations, selected) {
             if (white) whitelist = it else blacklist = it
         }
     }
@@ -78,10 +75,7 @@ internal fun PaymentFeatureDetailScreen(tools: ToolsUi, feature: FeatureUi,
         })
     }) {
         unavailableNotice(feature, "当前微信版本缺少后台支付处理接口。")
-        group {
-            XSwitchRow(feature.title, feature.summary, icon = feature.listIcon(), checked = enabled,
-                    enabled = feature.switchEnabled, onCheckedChange = { enabled = it })
-        }
+        featureMaster(feature, checked = enabled, onChange = { enabled = it })
         group(title = "名单过滤") {
             XDropdownRow("过滤方式", items = modes, selectedIndex = mode.toIntOrNull()?.coerceIn(0, 2) ?: 0,
                     enabled = controlsEnabled, onSelectedIndexChange = { mode = it.toString() })
@@ -120,4 +114,13 @@ internal fun PaymentFeatureDetailScreen(tools: ToolsUi, feature: FeatureUi,
         featureFooter(feature)
     }
     dialogs.Render()
+}
+
+/** 好友和群聊多选，保留已失效的选项供取消。 */
+internal fun XUiDialogs.chooseContacts(title: String, conversations: List<AiConversation>, selected: Set<String>,
+                                      done: (Set<String>) -> Unit) {
+    val choices = conversations.map { it.choice() } + (selected - conversations.map { it.id }.toSet()).map {
+        XChoiceOverlay.Choice(it, it, "当前通讯录不可用，可取消选择", if (it.endsWith("@chatroom")) "群聊" else "好友")
+    }
+    selectMany(title, choices, selected, limit = 200, done = done)
 }

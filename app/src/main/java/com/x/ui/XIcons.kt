@@ -51,6 +51,7 @@ import top.yukonga.miuix.kmp.icon.symbol.SharedMembers
 import top.yukonga.miuix.kmp.icon.symbol.Show
 import top.yukonga.miuix.kmp.icon.symbol.Smile
 import top.yukonga.miuix.kmp.icon.symbol.Steps
+import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.Stopwatch
 import top.yukonga.miuix.kmp.icon.symbol.SuperXiaoai
 import top.yukonga.miuix.kmp.icon.symbol.Tags
@@ -64,6 +65,7 @@ import top.yukonga.miuix.kmp.symbol.toImageVector
 
 /** 功能与设置项的语义图标。 */
 internal object XIcons {
+    val Search by lazy { MiuixIcons.Symbol.Search.toImageVector() }
     val AddCircle by lazy { MiuixIcons.Symbol.AddCircle.toImageVector() }
     val Ai by lazy { MiuixIcons.Symbol.Ai.toImageVector() }
     val Assistant by lazy { MiuixIcons.Symbol.SuperXiaoai.toImageVector() }

@@ -7,6 +7,7 @@ import java.util.Locale
 
 internal data class ChatUi(
         val antiRevokeEnabled: Boolean = false,
+        val groupActivity: String = "",
         val swipeQuote: Boolean = false,
         val swipeRepeat: Boolean = false,
         val chatVoiceForwardEnabled: Boolean = true,
@@ -32,13 +33,13 @@ internal data class ChatUi(
         val autoOriginalView: Boolean = true
 )
 
-internal enum class FeatureGroup(val title: String, val summary: String) {
-    CHAT("聊天", "聊天消息、语音与图片"),
-    MOMENTS("朋友圈", "时间详情与本地互动"),
-    ADS("广告", "朋友圈、小程序与公众号广告"),
-    PAYMENT("支付", "收款、红包详情与零钱显示"),
-    OTHER("其他", "资料查询、登录环境与趣味工具"),
-    AI("智能", "AI 对话、总结与通用接口配置")
+internal enum class FeatureGroup(val title: String) {
+    CHAT("聊天"),
+    MOMENTS("朋友圈"),
+    ADS("广告"),
+    PAYMENT("支付"),
+    OTHER("其他"),
+    AI("智能")
 }
 
 internal enum class FeatureKind {
@@ -56,6 +57,7 @@ internal enum class FeatureKind {
     RED_PACKET_DETAILS,
     PAYMENT,
     MOMENTS_SOURCE,
+    GROUP_ACTIVITY,
     REPEAT_MESSAGE,
     VOICE_FORWARD,
     FAKE_VOICE_DURATION,
@@ -107,10 +109,26 @@ internal fun FeatureUi.listSummary(): String {
     return summary
 }
 
+internal fun FeatureUi.sectionTitle(): String = when (id) {
+    "emoji_save", "voice_forward", "fake_voice_duration", "call_media_limit", "auto_original_image" -> "语音与图片"
+    "profile_id", "real_name_tail", "group_member_inviter", "group_member_history", "group_activity" -> "好友与群聊"
+    "tablet_mode", "ext_device_login", "disable_hot_update" -> "设备与登录"
+    "plus_menu", "settings_entry", "qq_settings_entry" -> "模块入口"
+    "mini_program_splash_ads", "mini_program_video_ads", "mini_program_embedded_ads" -> "小程序"
+    "article_ads", "official_feed_ads" -> "公众号"
+    "remove_moments_ads" -> "朋友圈"
+    else -> when (group) {
+        FeatureGroup.CHAT -> "聊天消息"
+        FeatureGroup.OTHER -> "实用工具"
+        else -> group.title
+    }
+}
+
 internal class FeatureSearch(features: List<FeatureUi>) {
     private val entries = features.map { feature ->
         val text = with(feature) {
-            listOf(id, title, summary, badge, group.title, listSummary()).joinToString(" ").searchText()
+            listOf(id, title, summary, badge, group.title, sectionTitle(), listSummary())
+                    .distinct().joinToString(" ").searchText()
         }
         feature to text
     }

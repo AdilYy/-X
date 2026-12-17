@@ -44,6 +44,12 @@ class FeatureSearchTest {
         assertTrue(feature.matchesSearch("朋友圈"))
     }
 
+    @Test fun visibleSectionTitleMatchesSearch() {
+        val group = feature.copy(id = "group_activity", title = "群成员动态", group = FeatureGroup.OTHER)
+        assertTrue(group.matchesSearch("好友与群聊 群成员"))
+        assertFalse(group.matchesSearch("设备与登录"))
+    }
+
     @Test
     fun requiresEverySearchTermAndAllowsBlankQuery() {
         assertFalse(feature.matchesSearch("点赞 语音"))

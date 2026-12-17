@@ -31,6 +31,7 @@ import com.x.feature.wechat.MiniProgramEmbeddedAdsFeature
 import com.x.feature.wechat.OfficialAccountAdsFeature
 import com.x.feature.wechat.MomentsBottomDetailFeature
 import com.x.feature.wechat.PlusMenuFeature
+import com.x.feature.wechat.GroupActivityFeature
 import com.x.feature.wechat.GroupMemberHistoryFeature
 import com.x.feature.wechat.GroupMemberInviterFeature
 import com.x.feature.wechat.ProfileIdFeature
@@ -324,6 +325,7 @@ class FeatureManager(
                     PlusMenuFeature(),
                     AiTextFeature(),
                     AiAutoReplyFeature(),
+                    GroupActivityFeature(),
                     com.x.feature.wechat.ApiMessageFeature()
             )
             else -> emptyList()

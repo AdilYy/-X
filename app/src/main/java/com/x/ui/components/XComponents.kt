@@ -343,13 +343,14 @@ internal fun XArrowSwitchRow(
     val direction = LocalLayoutDirection.current
     val startAction: (@Composable () -> Unit)? = if (icon != null) { { XPreferenceIcon(icon) } } else null
     BasicComponent(
+            title = title, summary = summary,
             onClick = onClick,
             startAction = startAction,
             endActions = {
                 Switch(
                         checked = checked,
                         onCheckedChange = onCheckedChange,
-                        modifier = Modifier.padding(end = 16.dp).semantics {
+                        modifier = Modifier.padding(end = 12.dp).semantics {
                             contentDescription = "$title 开关"
                         },
                         enabled = switchEnabled
@@ -365,21 +366,7 @@ internal fun XArrowSwitchRow(
                                 .graphicsLayer { scaleX = if (direction == LayoutDirection.Rtl) -1f else 1f }
                 )
             }
-    ) {
-        Text(
-                text = title,
-                style = MiuixTheme.textStyles.headline1,
-                fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onBackground
-        )
-        Text(
-                text = summary,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-        )
-    }
+    )
 }
 
 /** 带语义图标的设置开关。 */
@@ -423,7 +410,7 @@ internal fun XPreferenceIcon(icon: ImageVector, enabled: Boolean = true) {
             contentDescription = null,
             tint = if (enabled) MiuixTheme.colorScheme.onSurface
                     else MiuixTheme.colorScheme.disabledOnSurface,
-            modifier = Modifier.padding(end = 8.dp).size(24.dp)
+            modifier = Modifier.padding(end = 12.dp).size(22.dp)
     )
 }
 

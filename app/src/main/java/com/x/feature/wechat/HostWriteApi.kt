@@ -666,6 +666,45 @@ class HostWriteApi internal constructor(private val context: FeatureContext,
         return name
     }
 
+    /** 只缓存群资料查询所需的反射信息，数据库实例随当前账号重新获取。 */
+    private var groupQuery: Pair<Field, Method>? = null
+
+    private fun groupCursor(sql: String, id: String): android.database.Cursor? {
+        val store = if (storageProvider == null) resolveStorageByLocator() else storageProvider.invoke()
+        if (store == null) return null
+        val cached = groupQuery?.takeIf { it.first.declaringClass.isInstance(store) }
+        val (field, query) = cached ?: run {
+            val field = databaseField(store)?.field ?: return null
+            val query = findDbQuery(field.type) ?: return null
+            (field to query).also { groupQuery = it }
+        }
+        val database = field.get(store) ?: return null
+        return query.invoke(database, sql, arrayOf(id)) as? android.database.Cursor
+    }
+
+    @Synchronized
+    internal fun groupSnapshot(account: String, room: String): GroupActivity.Source? {
+        require(account.isNotBlank() && ProfilePageLogic.isRoom(room))
+        if (editAccount() != account) return null
+        val cursor = groupCursor("SELECT memberlist, roomdata FROM chatroom WHERE chatroomname=? LIMIT 1", room)
+                ?: return null
+        val source = cursor.use {
+            if (!it.moveToFirst() || it.isNull(0) || it.isNull(1)) return null
+            GroupActivity.Source(it.getString(0), it.getBlob(1))
+        }
+        return source.takeIf { editAccount() == account }
+    }
+
+    /** 群内公开提示只使用昵称，排除本机备注。 */
+    @Synchronized
+    internal fun publicNickname(member: String): String {
+        val cursor = groupCursor("SELECT nickname FROM rcontact WHERE username=? LIMIT 1", member) ?: return ""
+        return cursor.use {
+            if (it.moveToFirst()) WeChatNames.clean(it.getString(0).orEmpty()).takeUnless { name -> name == member }.orEmpty()
+            else ""
+        }
+    }
+
     /** 当前群成员的邀请人。 */
     @Synchronized
     internal fun groupMemberInviter(account: String, room: String, member: String): GroupMemberInviter.Inviter {
@@ -710,18 +749,24 @@ class HostWriteApi internal constructor(private val context: FeatureContext,
 
     /** 最近会话的联系人名称。 */
     @Synchronized
-    internal fun aiConversations(account: String, contacts: Boolean = false): List<com.x.ai.AiConversation> {
+    internal fun aiConversations(account: String, contacts: Boolean = false, groupsOnly: Boolean = false): List<AiConversation> {
         require(account.isNotBlank() && editAccount() == account) { "当前登录账号已变化" }
         val database = messageDb() ?: error("消息数据库尚未就绪")
         val query = dbQuery ?: error("消息查询接口未就绪")
         val rows = ArrayList<com.x.ai.AiConversation>()
-        val source = if (contacts) "(SELECT username FROM rconversation UNION SELECT username FROM rcontact WHERE (type & 1)!=0 OR username LIKE '%@chatroom')" else "rconversation"
+        val source = when {
+            groupsOnly -> "(SELECT username FROM rconversation WHERE username LIKE '%@chatroom' " +
+                    "UNION SELECT username FROM rcontact WHERE username LIKE '%@chatroom')"
+            contacts -> "(SELECT username FROM rconversation UNION SELECT username FROM rcontact WHERE (type & 1)!=0 OR username LIKE '%@chatroom')"
+            else -> "rconversation"
+        }
         val cursor = query.invoke(database,
                 "SELECT c.username,coalesce(nullif(r.conRemark,''),nullif(r.nickname,''),c.username),coalesce(r.type,0),coalesce(r.verifyFlag,0),coalesce(r.deleteFlag,0) FROM $source c LEFT JOIN rcontact r ON r.username=c.username ORDER BY c.username",
                 emptyArray<String>()) as? android.database.Cursor ?: error("最近会话无法读取")
         cursor.use {
             while (it.moveToNext()) {
                 val id = it.getString(0).orEmpty()
+                if (groupsOnly && !AiText.groupChat(id)) continue
                 if (id != account && AiText.selectable(id, it.getInt(2), it.getInt(3), it.getInt(4)) && !aiSystemContact(id)) rows.add(AiConversation(id,
                         it.getString(1).orEmpty().ifBlank { id }, true))
             }
@@ -866,27 +911,31 @@ class HostWriteApi internal constructor(private val context: FeatureContext,
         return matched.values.singleOrNull()?.apply { isAccessible = true }
     }
 
-    private fun resolveDatabase(store: Any?, report: Boolean) {
-        if (store == null) return
+    private class DatabaseField(val field: Field, val value: Any, val update: Method)
+
+    private fun databaseField(store: Any): DatabaseField? {
         var current: Class<*>? = store.javaClass
         while (current != null && current != Any::class.java) {
             for (candidate in current.declaredFields) {
                 val update = findDbUpdate(candidate.type) ?: continue
                 candidate.isAccessible = true
-                val value = try {
-                    candidate.get(store)
-                } catch (_: Throwable) {
-                    null
-                } ?: continue
-                db = value
-                dbUpdate = update
-                dbQuery = findDbQuery(candidate.type)
-                messageTable = runCatching { findMessageTable(store.javaClass) }.getOrNull()
-                if (report) XLog.i(TAG, "消息库句柄已解析：${candidate.type.name}")
-                return
+                val value = runCatching { candidate.get(store) }.getOrNull() ?: continue
+                return DatabaseField(candidate, value, update)
             }
             current = current.superclass
         }
+        return null
+    }
+
+    private fun resolveDatabase(store: Any?, report: Boolean) {
+        if (store == null) return
+        val resolved = databaseField(store) ?: return
+        val field = resolved.field
+        db = resolved.value
+        dbUpdate = resolved.update
+        dbQuery = findDbQuery(field.type)
+        messageTable = runCatching { findMessageTable(store.javaClass) }.getOrNull()
+        if (report) XLog.i(TAG, "消息库句柄已解析：${field.type.name}")
     }
 
     private fun findDbUpdate(type: Class<*>): Method? = type.methods.firstOrNull {

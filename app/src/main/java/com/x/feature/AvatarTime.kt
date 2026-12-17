@@ -2,27 +2,40 @@ package com.x.feature
 
 import android.content.res.Configuration
 import android.graphics.Rect
-import android.view.Gravity
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.drawable.Drawable
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
-import android.widget.TextView
 import com.x.config.ConfigSource
 import com.x.config.XSettings
 import com.x.feature.wechat.MessageTimeLogic
 
 /** 在消息行内按头像位置摆放时间，保留原生时间和宿主消息布局。 */
-internal class AvatarTime private constructor(private val root: ViewGroup) : View.OnLayoutChangeListener, View.OnAttachStateChangeListener, ViewTreeObserver.OnPreDrawListener {
-    private val label = TextView(root.context).apply {
-        includeFontPadding = false
-        gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        setPadding(0, 0, 0, 0)
-        setSingleLine(false)
-        breakStrategy = android.text.Layout.BREAK_STRATEGY_SIMPLE
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        isClickable = false
-        isLongClickable = false
-        isFocusable = false
+internal class AvatarTime private constructor(private val root: ViewGroup) : View.OnLayoutChangeListener, View.OnAttachStateChangeListener {
+    private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG)
+    private var textLayout: StaticLayout? = null
+    private val label = object : Drawable() {
+        override fun draw(canvas: Canvas) {
+            if (!isVisible) return
+            val text = textLayout ?: return
+            val checkpoint = canvas.save()
+            canvas.translate(this.bounds.left.toFloat(), this.bounds.top.toFloat())
+            text.draw(canvas)
+            canvas.restoreToCount(checkpoint)
+        }
+
+        override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+        override fun setColorFilter(filter: ColorFilter?) { paint.colorFilter = filter }
+        @Deprecated("Android drawable opacity")
+        override fun getOpacity() = PixelFormat.TRANSLUCENT
     }
     private val bounds = Rect()
     private val ink = Rect()
@@ -31,75 +44,113 @@ internal class AvatarTime private constructor(private val root: ViewGroup) : Vie
     private var gap = 0
     private var offset = 0
     private var lastText: String? = null
-    private var lastTextSizeSp = Float.NaN
-    private var lastColor = Int.MIN_VALUE
+    private var contentChanged = true
     private var baseTop = root.paddingTop
     private var baseBottom = root.paddingBottom
     private var extraTop = 0
     private var extraBottom = 0
     private val edge = (2 * root.resources.displayMetrics.density).toInt()
-    private var pending: ViewTreeObserver? = null
+    private var pending: Frame? = null
     private var measuredColumn = 0
     private var first = 0
     private var last = 0
     private var reserve = 0
 
-    /** 同一帧的绑定、挂载和布局变更共用一次定位。 */
+    /** 同一列表的消息行在绘制前统一测量和补齐间距。 */
+    private class Frame(private val list: ViewGroup) : ViewTreeObserver.OnPreDrawListener {
+        private val rows = linkedSetOf<AvatarTime>()
+        private var observer: ViewTreeObserver? = null
+        private var firstCorrection = true
+
+        fun add(row: AvatarTime) {
+            rows.add(row)
+            if (observer?.isAlive != true) {
+                observer = list.viewTreeObserver.also { it.addOnPreDrawListener(this) }
+            }
+        }
+
+        fun remove(row: AvatarTime) {
+            rows.remove(row)
+            if (rows.isEmpty()) stop()
+        }
+
+        private fun stop() {
+            observer?.takeIf { it.isAlive }?.removeOnPreDrawListener(this)
+            observer = null
+        }
+
+        override fun onPreDraw(): Boolean {
+            stop()
+            val batch = rows.toList()
+            rows.clear()
+            var changed = false
+            for (row in batch) {
+                if (row.pending !== this) continue
+                row.pending = null
+                if (!row.root.isAttachedToWindow || row.root.getTag(TAG) !== row) continue
+                if (runCatching { row.layoutOverlay() }.getOrDefault(false)) {
+                    changed = true
+                    row.schedule()
+                }
+            }
+            val defer = firstCorrection && changed
+            if (defer) firstCorrection = false
+            return !defer
+        }
+    }
+
     private fun schedule() {
-        if (!root.isAttachedToWindow || pending?.isAlive == true) return
-        pending = root.viewTreeObserver.also { it.addOnPreDrawListener(this) }
+        if (!root.isAttachedToWindow) return
+        val list = root.parent as? ViewGroup ?: root
+        val frame = list.getTag(FRAME_TAG) as? Frame ?: Frame(list).also { list.setTag(FRAME_TAG, it) }
+        if (pending !== frame) {
+            unschedule()
+            pending = frame
+        }
+        frame.add(this)
     }
 
     private fun unschedule() {
-        pending?.takeIf { it.isAlive }?.removeOnPreDrawListener(this)
+        pending?.remove(this)
         pending = null
-    }
-
-    override fun onPreDraw(): Boolean {
-        unschedule()
-        if (root.getTag(TAG) !== this || !root.isAttachedToWindow) return true
-        val changed = runCatching { layoutOverlay() }.getOrDefault(false)
-        if (!changed) return true
-        schedule()
-        val list = root.parent as? ViewGroup ?: return true
-        // 仅首次补齐列表留白时等待重排，滚动中不阻塞绘制。
-        if (list.getTag(READY_TAG) != null) return true
-        list.setTag(READY_TAG, true)
-        return false
     }
 
     private fun render(avatar: View, seconds: Long, config: ConfigSource) {
         if (avatar !== this.avatar) {
             this.avatar?.removeOnLayoutChangeListener(this)
             this.avatar = avatar
+            contentChanged = true
             avatar.addOnLayoutChangeListener(this)
         }
         fun size(key: String, default: Float) =
                 XSettings.messageTimeDimension(key, config.getString(key, "")) ?: default
         val density = root.resources.displayMetrics.density
         val night = root.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        val oldAbove = above
+        val oldGap = gap
+        val oldOffset = offset
         above = config.getString(XSettings.KEY_TIME_POSITION, "") == "above"
         gap = (size(XSettings.KEY_MESSAGE_TIME_MARGIN_V, XSettings.DEFAULT_MESSAGE_TIME_MARGIN_V) * density).toInt()
         offset = (size(XSettings.KEY_MESSAGE_TIME_MARGIN_H, XSettings.DEFAULT_MESSAGE_TIME_MARGIN_H) * density).toInt()
         val text = MessageTimeLogic.format(seconds, config)
-        if (lastText != text) {
-            measuredColumn = 0
-            label.text = text
-            lastText = text
-        }
         val textSizeSp = size(XSettings.KEY_MESSAGE_TIME_TEXT_SIZE, XSettings.DEFAULT_MESSAGE_TIME_TEXT_SIZE)
-        if (lastTextSizeSp != textSizeSp) {
+        val pixels = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, textSizeSp, root.resources.displayMetrics)
+        if (lastText != text || paint.textSize != pixels) {
             measuredColumn = 0
-            label.textSize = textSizeSp
-            lastTextSizeSp = textSizeSp
+            lastText = text
+            paint.textSize = pixels
+            contentChanged = true
         }
         val color = MessageTimeLogic.color(config, night)
-        if (lastColor != color) {
-            label.setTextColor(color)
-            lastColor = color
+        if (paint.color != color) {
+            paint.color = color
+            contentChanged = true
         }
+        if (root.isAttachedToWindow && !root.isInLayout && !contentChanged && label.isVisible &&
+                above == oldAbove && gap == oldGap && offset == oldOffset && !root.isLayoutRequested &&
+                root.paddingTop == baseTop + extraTop && root.paddingBottom == baseBottom + extraBottom) return
         schedule()
-        if (root.isAttachedToWindow && !root.isInLayout) root.invalidate()
+        if (root.isAttachedToWindow && !root.isInLayout) label.invalidateSelf()
     }
 
     private fun syncPadding() {
@@ -126,16 +177,17 @@ internal class AvatarTime private constructor(private val root: ViewGroup) : Vie
 
     private fun measureLabel(column: Int): Boolean {
         if (column == measuredColumn) return true
-        label.measure(
-                View.MeasureSpec.makeMeasureSpec(column, View.MeasureSpec.AT_MOST),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        )
-        val lines = label.layout ?: return false
-        val text = lines.text.toString()
-        first = label.measuredHeight
+        val text = lastText ?: return false
+        val width = kotlin.math.ceil(Layout.getDesiredWidth(text, paint)).toInt().coerceIn(1, column)
+        val lines = StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+                .setIncludePad(false)
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
+                .build()
+        first = lines.height
         last = 0
         for (i in 0 until lines.lineCount) {
-            label.paint.getTextBounds(text, lines.getLineStart(i), lines.getLineVisibleEnd(i), ink)
+            paint.getTextBounds(text, lines.getLineStart(i), lines.getLineVisibleEnd(i), ink)
             if (ink.isEmpty) continue
             val baseline = lines.getLineBaseline(i)
             first = minOf(first, baseline + ink.top)
@@ -143,29 +195,38 @@ internal class AvatarTime private constructor(private val root: ViewGroup) : Vie
         }
         if (last <= first) return false
         // 同字号的数字共用高度，时间位置按实际字形边缘对齐。
-        label.paint.getTextBounds("0123456789", 0, 10, ink)
+        paint.getTextBounds("0123456789", 0, 10, ink)
         reserve = maxOf(last - first, ink.height() + lines.getLineBaseline(lines.lineCount - 1) -
                 lines.getLineBaseline(0))
+        textLayout = lines
         measuredColumn = column
         return true
     }
 
     private fun layoutOverlay(): Boolean {
         val view = avatar ?: return false
-        if (!view.isShown || view.width <= 0 || view.height <= 0 || root.width <= 0) {
-            label.visibility = View.INVISIBLE
+        if (view.visibility != View.VISIBLE || view.width <= 0 || view.height <= 0 || root.width <= 0) {
+            label.setVisible(false, false)
             return false
         }
         view.getDrawingRect(bounds)
         root.offsetDescendantRectToMyCoords(view, bounds)
         val column = columnWidth(root.width, bounds.left, bounds.right)
-        if (column <= 0 || !measureLabel(column)) return false
+        if (column <= 0 || !measureLabel(column)) {
+            label.setVisible(false, false)
+            return false
+        }
+        val lines = textLayout ?: return false
         syncPadding()
         val position = place(root.width, root.height, bounds.left, bounds.top, bounds.right, bounds.bottom,
-                label.measuredWidth, first, last, above, gap, offset, reserve, edge,
+                lines.width, first, last, above, gap, offset, reserve, edge,
                 if (above) extraTop else extraBottom)
-        label.layout(position.x, position.y, position.x + label.measuredWidth, position.y + label.measuredHeight)
-        label.visibility = View.VISIBLE
+        val old = label.bounds
+        val moved = old.left != position.x || old.top != position.y ||
+                old.width() != lines.width || old.height() != lines.height
+        if (moved) label.setBounds(position.x, position.y, position.x + lines.width, position.y + lines.height)
+        if (!label.setVisible(true, false) && (moved || contentChanged)) label.invalidateSelf()
+        contentChanged = false
         val top = if (above) position.extra else 0
         val bottom = if (above) 0 else position.extra
         if (top == extraTop && bottom == extraBottom) return false
@@ -185,7 +246,7 @@ internal class AvatarTime private constructor(private val root: ViewGroup) : Vie
     internal data class Placement(val x: Int, val y: Int, val extra: Int)
 
     companion object {
-        private const val READY_TAG = 0x7F0EFF07
+        private const val FRAME_TAG = 0x7F0EFF07
         private const val TAG = 0x7F0EFF04
 
         internal fun columnWidth(width: Int, left: Int, right: Int): Int =

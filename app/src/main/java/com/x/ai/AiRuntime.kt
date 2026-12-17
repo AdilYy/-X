@@ -364,9 +364,10 @@ internal class AiService(private val context: FeatureContext) {
         return names.filter { it.isNotBlank() }
     }
 
-    fun conversations(contacts: Boolean = false, callback: (Result<List<AiConversation>>) -> Unit): AiCancellation {
+    fun conversations(contacts: Boolean = false, callback: (Result<List<AiConversation>>) -> Unit,
+                      groupsOnly: Boolean = false): AiCancellation {
         val owner = account()
-        return work.submit(block = { messages.aiConversations(owner, contacts) }) { response ->
+        return work.submit(block = { messages.aiConversations(owner, contacts, groupsOnly) }) { response ->
             callback(response.mapCatching { check(owner == account()) { "当前登录账号已变化" }; it })
         }
     }
@@ -700,13 +701,14 @@ internal class AiService(private val context: FeatureContext) {
     fun sendResult(owner: String, talker: String, text: String, callback: (Result<Boolean>) -> Unit): AiCancellation =
             sendText(owner, talker, text, AiTask.SUMMARY, callback)
 
-    fun sendText(owner: String, talker: String, text: String, task: AiTask?, callback: (Result<Boolean>) -> Unit): AiCancellation =
+    fun sendText(owner: String, talker: String, text: String, task: AiTask?, callback: (Result<Boolean>) -> Unit,
+                 allowed: () -> Boolean = { true }): AiCancellation =
             work.submit(block = {
-                check(owner == account() && owner.isNotBlank() && (task == null || enabled(task))) { "账号或功能开关已变化" }
+                check(allowed() && owner == account() && owner.isNotBlank() && (task == null || enabled(task))) { "账号或功能开关已变化" }
                 check(text.isNotBlank() && text.length <= 20_000) { "文字为空或过长" }
                 check(messages.aiConversationAllowed(owner, talker)) { "原会话已不可用" }
                 VoiceHostSend.onHost {
-                    check(owner == account() && (task == null || enabled(task))) { "账号或功能开关已变化" }
+                    check(allowed() && owner == account() && (task == null || enabled(task))) { "账号或功能开关已变化" }
                     check(WeChatNetQueue.ready()) { "文本发送队列尚未就绪" }
                     val ctor = requireNotNull(textConstructor) { "文本发送接口未就绪" }
                     WeChatNetQueue.send(ctor.newInstance(talker, text, 1, 0, 0L, null))

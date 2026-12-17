@@ -83,17 +83,20 @@ class AiUsageTest {
         writer.recordRequest(true)
         writer.record(AiUsage(total = 21L))
         assertEquals(initial + 2, reader.changes.value)
-        assertEquals(21L, reader.snapshot().total)
+        assertEquals(21L, reader.overview().totals.total)
         writer.clear()
         assertEquals(initial + 3, reader.changes.value)
-        assertEquals(0L, reader.snapshot().requests)
+        assertEquals(0L, reader.overview().totals.requests)
     }
 
     @Test fun dailyLedgerKeepsSevenDaysAndBreakdown() {
         val store = AiUsageStore(ContextWrapper(null), MemoryPreferences())
         store.record(AiUsage(10, 5, 15, 3, 2))
         store.recordRequest(false)
-        val days = store.daily()
+        val overview = store.overview()
+        assertEquals(15L, overview.totals.total)
+        assertEquals(1L, overview.totals.requests)
+        val days = overview.daily
         assertEquals(7, days.size)
         val today = days.last()
         assertEquals(15L, today.tokens)
