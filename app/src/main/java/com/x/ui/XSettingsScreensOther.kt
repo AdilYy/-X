@@ -1,6 +1,7 @@
 package com.x.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -9,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -19,7 +21,10 @@ import com.x.feature.wechat.StepQuietWindow
 import com.x.feature.wechat.WeChatStepFeature
 import com.x.feature.wechat.WeChatStepMath
 import com.x.feature.wechat.WeChatStepRuntime
-import com.x.ui.components.XArrowRow
+import com.x.feature.wechat.ScriptPlugin
+import com.x.feature.wechat.ScriptPluginRules
+import com.x.feature.wechat.ScriptPluginStore
+import com.x.host.SelfAccount
 import com.x.ui.components.XDialogActions
 import com.x.ui.components.XDialogForm
 import com.x.ui.components.XDialogHint
@@ -30,6 +35,7 @@ import com.x.ui.components.XSliderRow
 import com.x.ui.components.XSwitchRow
 import com.x.ui.components.XTextFieldRow
 import com.x.ui.components.XTextRow
+import com.x.ui.components.XArrowRow
 import com.x.ui.components.XTimePicker
 import com.x.ui.components.group
 import java.time.LocalDate
@@ -37,9 +43,155 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.roundToInt
+import android.widget.Toast
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.window.WindowDialog
+
+/** 群员头衔显示选项。 */
+@Composable
+internal fun MemberTitleDetailScreen(
+        tools: ToolsUi,
+        feature: FeatureUi,
+        onToggleFeature: (String, Boolean) -> Unit,
+        onUpdateFlag: (String, Boolean) -> Unit,
+        scrollBehavior: ScrollBehavior,
+        topInset: Dp,
+        contentBottomPadding: Dp,
+        onBack: () -> Unit
+) {
+    var enabled by rememberSaveable(feature.id) { mutableStateOf(feature.enabled) }
+    var showMember by rememberSaveable(feature.id, tools.memberTitleShowMember) {
+        mutableStateOf(tools.memberTitleShowMember)
+    }
+    FeatureSettingsPage(scrollBehavior, topInset, contentBottomPadding, onBack, save = {
+        if (enabled != feature.enabled) onToggleFeature(feature.id, enabled)
+        if (showMember != tools.memberTitleShowMember) {
+            onUpdateFlag(XConfig.KEY_MEMBER_TITLE_SHOW_MEMBER, showMember)
+        }
+    }) {
+        unavailableNotice(feature, "当前宿主版本没有找到群聊消息昵称的显示入口。")
+        group(title = "显示") {
+            XSwitchRow(
+                    title = feature.title,
+                    summary = "在群聊消息的成员昵称后显示自定义头衔",
+                    icon = feature.listIcon(),
+                    checked = enabled,
+                    enabled = feature.switchEnabled,
+                    onCheckedChange = { enabled = it }
+            )
+            XSwitchRow(
+                    title = "显示默认群员头衔",
+                    summary = "没有自定义头衔的成员显示“群员”",
+                    icon = XIcons.Members,
+                    checked = showMember,
+                    enabled = feature.switchEnabled && enabled,
+                    onCheckedChange = { showMember = it }
+            )
+            XTextRow(
+                    title = "编辑自定义头衔",
+                    summary = "在群聊中长按成员消息，选择“设置群员头衔”",
+                    icon = XIcons.Edit
+            )
+        }
+        featureFooter(feature)
+    }
+}
+
+/** 微信强保活细项。 */
+@Composable
+internal fun WeChatKeepAliveDetailScreen(
+        tools: ToolsUi,
+        feature: FeatureUi,
+        onToggleFeature: (String, Boolean) -> Unit,
+        onUpdateFlag: (String, Boolean) -> Unit,
+        scrollBehavior: ScrollBehavior,
+        topInset: Dp,
+        contentBottomPadding: Dp,
+        onBack: () -> Unit
+) {
+    var enabled by rememberSaveable(feature.id) { mutableStateOf(feature.enabled) }
+    var foreground by rememberSaveable(feature.id, tools.keepAliveForeground) { mutableStateOf(tools.keepAliveForeground) }
+    var wakeLock by rememberSaveable(feature.id, tools.keepAliveWakeLock) { mutableStateOf(tools.keepAliveWakeLock) }
+    var watchdog by rememberSaveable(feature.id, tools.keepAliveWatchdog) { mutableStateOf(tools.keepAliveWatchdog) }
+    var heartbeat by rememberSaveable(feature.id, tools.keepAliveHeartbeat) { mutableStateOf(tools.keepAliveHeartbeat) }
+    var rootDoze by rememberSaveable(feature.id, tools.keepAliveRootDoze) { mutableStateOf(tools.keepAliveRootDoze) }
+    var rootAppOps by rememberSaveable(feature.id, tools.keepAliveRootAppOps) { mutableStateOf(tools.keepAliveRootAppOps) }
+    val controlsEnabled = feature.switchEnabled && enabled
+
+    FeatureSettingsPage(scrollBehavior, topInset, contentBottomPadding, onBack, save = {
+        if (enabled != feature.enabled) onToggleFeature(feature.id, enabled)
+        if (foreground != tools.keepAliveForeground) onUpdateFlag(XConfig.KEY_KEEP_ALIVE_FOREGROUND, foreground)
+        if (wakeLock != tools.keepAliveWakeLock) onUpdateFlag(XConfig.KEY_KEEP_ALIVE_WAKE_LOCK, wakeLock)
+        if (watchdog != tools.keepAliveWatchdog) onUpdateFlag(XConfig.KEY_KEEP_ALIVE_WATCHDOG, watchdog)
+        if (heartbeat != tools.keepAliveHeartbeat) onUpdateFlag(XConfig.KEY_KEEP_ALIVE_HEARTBEAT, heartbeat)
+        if (rootDoze != tools.keepAliveRootDoze) onUpdateFlag(XConfig.KEY_KEEP_ALIVE_ROOT_DOZE, rootDoze)
+        if (rootAppOps != tools.keepAliveRootAppOps) onUpdateFlag(XConfig.KEY_KEEP_ALIVE_ROOT_APP_OPS, rootAppOps)
+    }) {
+        unavailableNotice(feature, "当前宿主版本没有找到强保活服务入口。")
+        group(title = "微信强保活") {
+            XSwitchRow(
+                    title = feature.title,
+                    summary = "启用前台服务及下方选定的保活方式",
+                    icon = feature.listIcon(),
+                    checked = enabled,
+                    enabled = feature.switchEnabled,
+                    onCheckedChange = { enabled = it }
+            )
+            XSwitchRow(
+                    title = "前台服务通知",
+                    summary = "运行常驻服务并显示低优先级通知",
+                    icon = XIcons.Tasks,
+                    checked = foreground,
+                    enabled = controlsEnabled,
+                    onCheckedChange = { foreground = it }
+            )
+            XSwitchRow(
+                    title = "息屏 WakeLock",
+                    summary = "请求 CPU 在息屏时保持运行",
+                    icon = XIcons.Shield,
+                    checked = wakeLock,
+                    enabled = controlsEnabled,
+                    onCheckedChange = { wakeLock = it }
+            )
+        }
+        group(title = "附加选项") {
+            XSwitchRow(
+                    title = "微信进程看门狗",
+                    summary = "检测微信进程退出后尝试重新启动",
+                    icon = XIcons.Refresh,
+                    checked = watchdog,
+                    enabled = controlsEnabled && foreground,
+                    onCheckedChange = { watchdog = it }
+            )
+            XSwitchRow(
+                    title = "网络心跳",
+                    summary = "定时请求 connectivitycheck.gstatic.com/generate_204",
+                    icon = XIcons.Link,
+                    checked = heartbeat,
+                    enabled = controlsEnabled && foreground,
+                    onCheckedChange = { heartbeat = it }
+            )
+            XSwitchRow(
+                    title = "Root Doze 白名单",
+                    summary = "通过 su 将微信加入设备空闲白名单",
+                    icon = XIcons.Shield,
+                    checked = rootDoze,
+                    enabled = controlsEnabled,
+                    onCheckedChange = { rootDoze = it }
+            )
+            XSwitchRow(
+                    title = "Root AppOps 放行",
+                    summary = "通过 su 放行后台运行、唤醒与前台服务操作",
+                    icon = XIcons.Settings,
+                    checked = rootAppOps,
+                    enabled = controlsEnabled,
+                    onCheckedChange = { rootAppOps = it }
+            )
+        }
+        featureFooter(feature)
+    }
+}
 
 @Composable
 internal fun FakeLocationDetailScreen(
@@ -514,6 +666,177 @@ internal fun WeChatStepDetailScreen(
         }
     }
     dialogs.Render()
+}
+
+/** 脚本插件管理。 */
+@Composable
+internal fun ScriptPluginsDetailScreen(
+        feature: FeatureUi,
+        onToggleFeature: (String, Boolean) -> Unit,
+        scrollBehavior: ScrollBehavior,
+        topInset: Dp,
+        contentBottomPadding: Dp,
+        onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    var enabled by rememberSaveable(feature.id) { mutableStateOf(feature.enabled) }
+    var account by remember(context) { mutableStateOf(SelfAccount.wxid(context)) }
+    DisposableEffect(context) {
+        val stopObserving = SelfAccount.observe(context) { account = SelfAccount.wxid(context) }
+        onDispose(stopObserving)
+    }
+    var plugins by remember(context, account) {
+        mutableStateOf(runCatching {
+            if (account.isBlank()) emptyList() else ScriptPluginStore.load(context, account)
+        }.getOrDefault(emptyList()))
+    }
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingName by rememberSaveable { mutableStateOf("") }
+    var editingSource by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(account) {
+        editingId = null
+        editingName = ""
+        editingSource = ""
+    }
+
+    fun persist(next: List<ScriptPlugin>): Boolean = runCatching {
+        check(account.isNotBlank() && SelfAccount.wxid(context) == account) { "当前登录账号已变化" }
+        ScriptPluginStore.save(context, account, next)
+        plugins = ScriptPluginStore.load(context, account)
+        true
+    }.getOrElse {
+        Toast.makeText(context, it.message ?: "脚本插件保存失败", Toast.LENGTH_SHORT).show()
+        false
+    }
+
+    FeatureSettingsPage(scrollBehavior, topInset, contentBottomPadding, onBack, save = {
+        if (enabled != feature.enabled) onToggleFeature(feature.id, enabled)
+    }) {
+        unavailableNotice(feature, "当前宿主版本没有找到消息入库或文本发送接口。")
+        group(title = "运行") {
+            XSwitchRow(
+                    title = "脚本插件",
+                    summary = "新收到的消息触发已启用脚本；脚本可记录日志、提示或回复文本",
+                    icon = XIcons.Document,
+                    checked = enabled,
+                    enabled = feature.switchEnabled,
+                    onCheckedChange = { enabled = it }
+            )
+            XTextRow(
+                    title = "脚本入口",
+                    summary = "每个脚本实现 onMessage(message, api)。api 提供 log(text)、toast(text)、reply(text)。",
+                    icon = XIcons.Info
+            )
+        }
+        group(title = "当前账号的脚本 · ${plugins.size}/${ScriptPluginRules.MAX_PLUGINS}") {
+            if (account.isBlank()) XTextRow("当前账号未就绪", "登录微信后才能读取或保存脚本", XIcons.Info)
+            if (plugins.isEmpty() && account.isNotBlank()) XTextRow("还没有脚本", "新建后保存并启用即可处理新消息", XIcons.Notes)
+            plugins.forEach { plugin ->
+                XSwitchRow(
+                        title = plugin.name,
+                        summary = if (plugin.enabled) "处理收到的新消息 · 点按下方编辑" else "已停用 · 点按下方编辑",
+                        icon = XIcons.Document,
+                        checked = plugin.enabled,
+                        enabled = feature.switchEnabled && account.isNotBlank(),
+                        onCheckedChange = { checked ->
+                            persist(plugins.map { if (it.id == plugin.id) it.copy(enabled = checked) else it })
+                        }
+                )
+                XArrowRow(
+                        title = "编辑 ${plugin.name}",
+                        summary = "查看或修改脚本代码",
+                        icon = XIcons.Edit,
+                        enabled = feature.switchEnabled && account.isNotBlank(),
+                        onClick = {
+                            editingId = plugin.id
+                            editingName = plugin.name
+                            editingSource = plugin.source
+                        }
+                )
+            }
+            XArrowRow(
+                    title = "新建脚本",
+                    summary = "最多 ${ScriptPluginRules.MAX_PLUGINS} 个，每段代码不超过 ${ScriptPluginRules.MAX_SOURCE_LENGTH} 字符",
+                    icon = XIcons.AddCircle,
+                    enabled = feature.switchEnabled && account.isNotBlank() && plugins.size < ScriptPluginRules.MAX_PLUGINS,
+                    onClick = {
+                        editingId = ""
+                        editingName = ""
+                        editingSource = """function onMessage(message, api) {
+    api.log(message.talker + ": " + message.content);
+}
+"""
+                    }
+            )
+        }
+        if (editingId != null) {
+            group(title = if (editingId.isNullOrEmpty()) "新建脚本" else "编辑脚本") {
+                XTextFieldRow(
+                        title = "脚本名称",
+                        icon = XIcons.Document,
+                        value = editingName,
+                        placeholder = "例如：记录群消息",
+                        supportingText = { value ->
+                            when {
+                                value.trim().isEmpty() -> "请输入名称"
+                                value.trim().length > ScriptPluginRules.MAX_NAME_LENGTH -> "最多 ${ScriptPluginRules.MAX_NAME_LENGTH} 个字符"
+                                else -> null
+                            }
+                        },
+                        onValueChange = { editingName = it }
+                )
+                XTextFieldRow(
+                        title = "JavaScript",
+                        summary = "只向脚本提供当前消息对象和 api，不开放 Java 类访问",
+                        icon = XIcons.Edit,
+                        value = editingSource,
+                        placeholder = "function onMessage(message, api) { ... }",
+                        singleLine = false,
+                        minLines = 8,
+                        maxHeight = 420.dp,
+                        supportingText = { value -> "${value.length}/${ScriptPluginRules.MAX_SOURCE_LENGTH}" },
+                        onValueChange = { editingSource = it.take(ScriptPluginRules.MAX_SOURCE_LENGTH) }
+                )
+                XArrowRow(
+                        title = "保存脚本",
+                        summary = "名称和代码不能为空",
+                        icon = XIcons.Backup,
+                        enabled = account.isNotBlank() && editingName.trim().isNotEmpty() && editingSource.isNotBlank() &&
+                                editingName.trim().length <= ScriptPluginRules.MAX_NAME_LENGTH &&
+                                editingSource.length <= ScriptPluginRules.MAX_SOURCE_LENGTH,
+                        onClick = {
+                            val currentId = editingId.orEmpty()
+                            val value = ScriptPlugin(
+                                    id = currentId.ifEmpty { java.util.UUID.randomUUID().toString() },
+                                    name = editingName.trim(),
+                                    enabled = plugins.firstOrNull { it.id == currentId }?.enabled ?: false,
+                                    source = editingSource
+                            )
+                            val next = if (currentId.isEmpty()) plugins + value else
+                                plugins.map { if (it.id == currentId) value else it }
+                            if (persist(next)) editingId = null
+                        }
+                )
+                if (!editingId.isNullOrEmpty()) {
+                    XArrowRow(
+                            title = "删除脚本",
+                            summary = "从当前账号移除这个脚本",
+                            icon = XIcons.Delete,
+                            enabled = feature.switchEnabled && account.isNotBlank(),
+                            onClick = {
+                                if (persist(plugins.filterNot { it.id == editingId })) editingId = null
+                            }
+                    )
+                }
+                XArrowRow(
+                        title = "取消编辑",
+                        icon = XIcons.Back,
+                        onClick = { editingId = null }
+                )
+            }
+        }
+        featureFooter(feature)
+    }
 }
 
 private const val QUIET_START = "start"

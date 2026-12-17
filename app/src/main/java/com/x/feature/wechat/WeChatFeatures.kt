@@ -62,15 +62,16 @@ object WeChatFeatures {
             configKey = "feature_profile_id_enabled"
     )
 
-    /** 实名校验。 */
+    /** 群聊实名：群聊昵称后追加支付打码实名。 */
     val REAL_NAME_TAIL = FeatureSpec(
             id = "real_name_tail",
-            label = "实名校验",
-            summary = "显示脱敏实名，点击可重查",
+            label = "群聊实名",
+            summary = "群聊昵称后追加打码实名，查不到时显示尾字",
             defaultEnabled = false,
-            requiredTargets = listOf("profile_contact_init", "profile_contact_click"),
+            requiredTargets = listOf("chat_bind", "message_identity"),
+            optionalTargets = listOf("display_name", "before_transfer_scene"),
             hostId = HOST_ID,
-            group = "OTHER",
+            group = "CHAT",
             configKey = "feature_real_name_tail_enabled"
     )
 
@@ -528,6 +529,104 @@ object WeChatFeatures {
             configKey = "feature_wechat_step_enabled"
     )
 
+    /** 兼容低版本小程序：改写基础库版本并屏蔽升级跳转。 */
+    val FAKE_MINI_PROGRAM_BASE_LIB = FeatureSpec(
+            id = "fake_mini_program_base_lib",
+            label = "兼容低版本小程序",
+            summary = "改写基础库版本声明与已识别的策略跳转",
+            defaultEnabled = false,
+            requiredTargets = listOf("appbrand_launch_request", "appbrand_private_open_url"),
+            hostId = HOST_ID,
+            group = "OTHER",
+            configKey = "feature_fake_mini_program_base_lib_enabled",
+            processes = setOf(FeatureProcess.MAIN, FeatureProcess.WEB)
+    )
+
+    /** 公众号图片去水印：跳过动态水印绘制，保留原图。 */
+    val BIZ_IMAGE_WATERMARK = FeatureSpec(
+            id = "wechat_biz_image_watermark",
+            label = "公众号图片去水印",
+            summary = "跳过已适配的公众号图片动态水印绘制",
+            defaultEnabled = false,
+            requiredTargets = listOf("biz_watermark_draw"),
+            hostId = HOST_ID,
+            group = "OTHER",
+            configKey = "feature_biz_image_watermark_enabled"
+    )
+
+    /** 微信强保活：前台服务、WakeLock、看门狗与 Root 白名单。 */
+    val WECHAT_KEEP_ALIVE = FeatureSpec(
+            id = "wechat_keep_alive",
+            label = "微信强保活",
+            summary = "前台服务、WakeLock 与 Root 白名单提高息屏存活率",
+            defaultEnabled = false,
+            hostId = HOST_ID,
+            group = "OTHER",
+            configKey = "feature_wechat_keep_alive_enabled"
+    )
+
+    /** 群员头衔：在群聊昵称旁显示头衔与配色。 */
+    val MEMBER_TITLE = FeatureSpec(
+            id = "member_title",
+            label = "群员头衔",
+            summary = "在群聊昵称旁显示头衔与配色",
+            defaultEnabled = false,
+            requiredTargets = listOf("chat_bind", "message_identity"),
+            optionalTargets = listOf("display_name"),
+            hostId = HOST_ID,
+            group = "CHAT",
+            configKey = "feature_member_title_enabled"
+    )
+
+    /** 群聊标签：在群聊菜单里加入或移除标签。 */
+    val GROUP_CHAT_LABEL = FeatureSpec(
+            id = "group_chat_label",
+            label = "群聊标签",
+            summary = "在群聊菜单里加入或移除标签",
+            defaultEnabled = false,
+            hostId = HOST_ID,
+            group = "OTHER",
+            configKey = "feature_group_chat_label_enabled"
+    )
+
+    /** 会话分组：将会话归入可筛选的自定义分组。 */
+    val CONVERSATION_GROUPS = FeatureSpec(
+            id = "conversation_groups",
+            label = "会话分组",
+            summary = "将聊天归入分组，并从首页标签栏按分组筛选",
+            defaultEnabled = XConfig.DEFAULT_CONVERSATION_GROUPS,
+            requiredTargets = listOf("conversation_item_long_click", "conversation_list_query"),
+            optionalTargets = listOf("conversation_context_menu_create"),
+            hostId = HOST_ID,
+            group = "OTHER",
+            configKey = XConfig.KEY_CONVERSATION_GROUPS
+    )
+
+    /** 会话标签页：按未读、会话类型和自定义名单筛选首页。 */
+    val CONVERSATION_TABS = FeatureSpec(
+            id = "conversation_tabs",
+            label = "会话标签页",
+            summary = "从首页横向标签栏按未读、会话类型或自定义名单筛选",
+            defaultEnabled = XConfig.DEFAULT_CONVERSATION_TABS,
+            requiredTargets = listOf("conversation_item_long_click", "conversation_list_query"),
+            optionalTargets = listOf("conversation_context_menu_create"),
+            hostId = HOST_ID,
+            group = "OTHER",
+            configKey = XConfig.KEY_CONVERSATION_TABS
+    )
+
+    /** 脚本插件：运行本地脚本并提供新消息回调。 */
+    val SCRIPT_PLUGINS = FeatureSpec(
+            id = "script_plugins",
+            label = "脚本插件",
+            summary = "管理本地脚本，并在新消息到达时运行已启用插件",
+            defaultEnabled = XConfig.DEFAULT_SCRIPT_PLUGINS,
+            requiredTargets = listOf("message_identity", "ai_message_insert", "ai_text_scene", "net_scene_queue"),
+            hostId = HOST_ID,
+            group = "OTHER",
+            configKey = XConfig.KEY_SCRIPT_PLUGINS
+    )
+
     /** 全部功能。 */
     val all: List<FeatureSpec> = listOf(
             HOST_DIAGNOSTICS, ANTI_REVOKE, MESSAGE_TIME,
@@ -545,6 +644,13 @@ object WeChatFeatures {
             FAKE_BALANCE, RED_PACKET_DETAILS, AUTO_RED_PACKET, AUTO_RECEIVE_TRANSFER,
             FAKE_SCAN_CAMERA, DISABLE_HOT_UPDATE,
             AUTO_ORIGINAL_IMAGE,
+            FAKE_MINI_PROGRAM_BASE_LIB, BIZ_IMAGE_WATERMARK,
+            WECHAT_KEEP_ALIVE,
+            MEMBER_TITLE,
+            GROUP_CHAT_LABEL,
+            CONVERSATION_GROUPS,
+            CONVERSATION_TABS,
+            SCRIPT_PLUGINS,
             PLUS_MENU, SETTINGS_ENTRY, AI_SUMMARY, AI_REPLY, API_MESSAGE
     )
 

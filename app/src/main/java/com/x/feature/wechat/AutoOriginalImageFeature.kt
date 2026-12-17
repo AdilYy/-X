@@ -6,6 +6,8 @@ import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
 import com.x.config.ConfigSource
 import com.x.config.XConfig
 import com.x.config.XSettings
@@ -199,7 +201,52 @@ class AutoOriginalImageFeature : Feature {
             button.performClick()
             return true
         }
-        return false
+        return clickOriginalByText(activity)
+    }
+
+    /** 资源名不命中时按按钮文案找「查看原图」，沿父节点点到最近的监听者。 */
+    private fun clickOriginalByText(activity: Activity): Boolean {
+        val decor = activity.window?.decorView ?: return false
+        val matches = ArrayList<TextView>()
+        collectTextViews(decor, matches)
+        val labels = ArrayList<String>()
+        val stringId = activity.resources.getIdentifier(RESOURCE_NAME, "string", activity.packageName)
+        if (stringId != 0) {
+            runCatching { activity.resources.getString(stringId) }.getOrNull()?.let(labels::add)
+        }
+        labels.addAll(ORIGINAL_LABELS)
+        val candidates = matches.filter { view ->
+            val text = view.text?.toString()?.trim().orEmpty()
+            text.isNotEmpty() && labels.any { it.isNotBlank() && text.startsWith(it, ignoreCase = true) }
+        }
+        val targets = java.util.IdentityHashMap<View, Boolean>()
+        for (candidate in candidates) clickableAncestor(candidate)?.let { targets[it] = true }
+        val target = targets.keys.singleOrNull() ?: return false
+        if (!target.isShown || !target.isEnabled || target.alpha <= 0f) return false
+        if (target.width <= 0 || target.height <= 0) return false
+        target.performClick()
+        return true
+    }
+
+    /** 收集可见子树里的文本视图。 */
+    private fun collectTextViews(view: View, out: MutableList<TextView>) {
+        if (!view.isShown) return
+        if (view is TextView) out.add(view)
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) collectTextViews(view.getChildAt(index), out)
+        }
+    }
+
+    /** 自身或三层内祖先里第一个带监听且可点的节点。 */
+    private fun clickableAncestor(view: View): View? {
+        var current: View? = view
+        var depth = 0
+        while (current != null && depth < 4) {
+            if (current.hasOnClickListeners() && current.isShown && current.isEnabled) return current
+            current = current.parent as? View
+            depth++
+        }
+        return null
     }
 
     private fun isChatImageSend(intent: Intent?): Boolean {
@@ -252,7 +299,15 @@ class AutoOriginalImageFeature : Feature {
         private const val EXTRA_SEND_RAW_IMAGE = "send_raw_img"
 
         /** 图片与原视频的原图按钮资源名。 */
-        private val ORIGINAL_ACTION_IDS = listOf("cnb", "p1o")
+        private val ORIGINAL_ACTION_IDS = listOf("cnb", "p1o", "pic_video_read_origin")
+
+        /** 大图页按钮文案的资源名。 */
+        private const val RESOURCE_NAME = "pic_video_read_origin"
+
+        /** 按钮文案兜底：简繁与英文。 */
+        private val ORIGINAL_LABELS = listOf(
+                "查看原图", "查看原圖", "查看原视频", "查看原視頻", "View original"
+        )
 
         private const val PAGE_DELAY_MS = 80L
         private val RETRY_DELAYS = longArrayOf(80L, 160L, 320L, 640L, 1000L)

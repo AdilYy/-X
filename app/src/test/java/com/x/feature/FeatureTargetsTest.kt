@@ -23,7 +23,8 @@ class FeatureTargetsTest {
         assertEquals(
                 setOf("appbrand_splash_ad_gate", "appbrand_splash_ad_request",
                         "mini_ad_request", "brand_ad_transfer", "channels_reward_receiver",
-                        "playable_status_new", "playable_status_old", "appbrand_js_runtime"),
+                        "playable_status_new", "playable_status_old", "appbrand_js_runtime",
+                        "appbrand_launch_request", "appbrand_private_open_url"),
                 FeatureRegistry.scopedTargets(FeatureRegistry.WECHAT, setOf(FeatureProcess.WEB))
         )
     }

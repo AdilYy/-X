@@ -11,7 +11,7 @@ class DexCacheScopeTest {
     @Test
     fun `分区只包含解析器与宿主适配输入`() {
         assertEquals(
-                "dexkit5|3220|host|v63@asset|ppatch|dloaded",
+                "dexkit6|3220|host|v63@asset|ppatch|dloaded",
                 DexCacheScope.build("3220|host", "v63@asset", "patch", "loaded")
         )
     }
@@ -43,7 +43,7 @@ class DexCacheScopeTest {
     @Test
     fun `指纹不再带补丁挂起标记`() {
         val scope = DexCacheScope.build("3220|1|2", "v1@asset", "")
-        assertEquals("dexkit5|3220|1|2|v1@asset|p", scope)
+        assertEquals("dexkit6|3220|1|2|v1@asset|p", scope)
         assertTrue(!scope.contains("#pending"))
     }
 

@@ -1,261 +1,278 @@
 package com.x.feature.wechat
 
-import android.app.Activity
 import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
 import com.x.config.ConfigSource
 import com.x.config.XConfig
+import com.x.core.Reflect
 import com.x.core.XLog
 import com.x.diagnostics.XDiagnostics
 import com.x.feature.Feature
 import com.x.feature.FeatureContext
 import com.x.feature.FeatureRegistry
 import com.x.feature.FeatureSpec
-import com.x.host.XActivity
+import com.x.host.SelfAccount
 import io.github.libxposed.api.XposedInterface
-import java.util.concurrent.atomic.AtomicBoolean
+import java.lang.ref.WeakReference
+import java.lang.reflect.Method
+import java.util.WeakHashMap
 
-private const val TAG = "X/RealNameTail"
+private const val TAG = "X/RealNameBadge"
+private const val RETRY_MS = 60_000L
+
 /** 实名缓存所在的数据分区。 */
 internal const val REAL_NAME_NAMESPACE = "x_real_name_tail"
 
-/** 一次查询最多等这么久，超时按失败提示。 */
-private const val QUERY_TIMEOUT_MS = 15_000L
-
-/** 实名校验：资料页显示脱敏实名，点击重新查询。 */
+/**
+ * 群聊实名：群聊成员昵称后追加支付打码实名，查不到时显示昵称尾字。
+ *
+ * 只在群聊消息上生效；昵称还原仅限本模块写入的完整文本。
+ */
 class RealNameTailFeature : Feature {
 
     /** 功能元数据。 */
     override val spec: FeatureSpec = FeatureRegistry.find("real_name_tail")!!
 
+    private data class Decoration(val base: String, val rendered: String)
+    private class Binding(val base: String)
+
+    private val main = Handler(Looper.getMainLooper())
+    private val originals = WeakHashMap<TextView, Decoration>()
+    private val bindings = WeakHashMap<View, Binding>()
+    private val names = HashMap<String, String>()
+    private val retryAt = HashMap<String, Long>()
+
     private var config: ConfigSource? = null
     private var diagnostics: SharedPreferences? = null
     private var cache: SharedPreferences? = null
+    private var account = ""
     private var query: RealNameQuery? = null
-    private val main = Handler(Looper.getMainLooper())
+    private var displayName: Method? = null
+    private var binding: ChatBinding? = null
 
-    /** 安装资料页钩子与实名查询通道。 */
+    /** 安装群聊绑定钩子。 */
     override fun install(context: FeatureContext) {
         config = context.config
         diagnostics = context.diagnostics
-        cache = context.dataPreferences(REAL_NAME_NAMESPACE)
+        account = SelfAccount.wxid(context.appContext)
+        cache = if (account.isBlank()) null else runCatching {
+            AccountData.preferences(requireNotNull(context.appContext), REAL_NAME_NAMESPACE, account)
+        }.getOrNull()
+        loadNames()
         if (!context.isMainProcess) return
-        val initView = requireNotNull(context.target("profile_contact_init")) {
-            "联系人资料页初始化目标未解析"
-        }
-        val click = requireNotNull(context.target("profile_contact_click")) {
-            "联系人资料页点击目标未解析"
-        }
-        val preferenceClass = click.parameterTypes.getOrNull(1)
-                ?: throw IllegalStateException("资料页点击目标缺少 Preference 参数")
+        val bind = requireNotNull(context.target("chat_bind")) { "聊天绑定目标未解析" }
+        val chat = ChatBinding().apply { resolveMessageClass(context) }
+        binding = chat
+        displayName = context.target("display_name")
         val queueReady = WeChatNetQueue.install(context)
         val realName = RealNameQuery(context, TAG)
         val responseReady = realName.install()
         if (queueReady && responseReady) {
             query = realName
         } else {
-            val reason = when {
-                !queueReady && !responseReady -> "实名查询发送和响应通道都未解析"
-                !queueReady -> "实名查询发送通道未解析"
-                else -> "实名查询响应通道未解析"
-            }
             XDiagnostics.recordFeatureIssue(
                     diagnostics, spec.id,
-                    "$reason，资料页仍可显示缓存，点击查询会失败",
-                    required = false
+                    "实名查询通道未就绪，群聊昵称只显示尾字", required = false
             )
         }
-        context.hooks.hook(
-                initView,
+        val handle = context.hooks.hook(
+                bind,
                 XposedInterface.Hooker { chain ->
                     val result = chain.proceed()
-                    if (enabled()) {
+                    if (enabled(config)) {
                         try {
-                            (chain.getThisObject() as? Activity)?.let { inject(it, preferenceClass) }
+                            decorate(chain.getThisObject(), chain.getArgs(), context)
                         } catch (t: Throwable) {
-                            XLog.w(TAG, "实名校验入口插入失败：${t.message}")
+                            XLog.w(TAG, "群聊实名装饰失败：${XLog.errorType(t)}")
                         }
                     }
                     result
                 },
-                "x.real_name_tail.init"
+                "x.real_name.badge.bind"
         )
-        context.hooks.hook(
-                click,
-                XposedInterface.Hooker { chain ->
-                    val args = chain.getArgs()
-                    if (args.size > 1 &&
-                            ProfileRows.REAL_NAME_TAIL_KEY == ProfileRows.keyOf(args[1])) {
-                        refresh(chain.getThisObject() as? Activity)
-                        true
-                    } else {
-                        chain.proceed()
-                    }
-                },
-                "x.real_name_tail.click"
-        )
-        XLog.i(TAG, "实名校验已接管，队列就绪：${WeChatNetQueue.ready()}")
+        if (handle == null) {
+            XLog.w(TAG, "群聊绑定 Hook 安装失败")
+            return
+        }
+        XLog.i(TAG, "群聊实名已接管：队列就绪=$queueReady 查询就绪=$responseReady")
     }
 
-    private fun enabled(): Boolean {
-        val current = config ?: return false
-        return FeatureSwitch.on(current, XConfig.KEY_REAL_NAME_TAIL, XConfig.DEFAULT_REAL_NAME_TAIL)
+    /** 开关关闭时还原已写入的昵称。 */
+    override fun onConfigChanged(featureId: String, enabled: Boolean) {
+        if (featureId != spec.id || enabled) return
+        val cleanup = Runnable(::restoreAll)
+        if (Looper.myLooper() == Looper.getMainLooper()) cleanup.run() else main.post(cleanup)
     }
 
-    private fun inject(activity: Activity, preferenceClass: Class<*>) {
-        if (wxid(activity).isEmpty()) return
-        ProfileRows.postInsert(activity) { addRow(activity, preferenceClass) }
+    private fun restoreAll() {
+        for ((view, value) in originals.entries.toList()) {
+            if (view.text.toString() == value.rendered) view.text = value.base
+        }
+        originals.clear()
+        bindings.clear()
+        synchronized(retryAt) { retryAt.clear() }
     }
 
-    private fun addRow(activity: Activity, preferenceClass: Class<*>) {
-        val wxid = wxid(activity)
-        if (wxid.isEmpty()) return
-        val screen = ProfileRows.screen(activity)
-        if (screen == null) {
-            ProfileRows.reportIssue(null, diagnostics, spec.id, "取页面")
+    /** 一次条目绑定：读取消息、定位群聊昵称并追加实名。 */
+    private fun decorate(adapter: Any?, args: List<Any?>, context: FeatureContext) {
+        if (!ensureAccount(context)) return
+        val chat = binding ?: return
+        val holder = args.getOrNull(0) ?: return
+        val position = Reflect.intOf(args.getOrNull(1)) ?: return
+        val itemView = Reflect.read(holder, Reflect.field(holder.javaClass, "itemView")) as? View ?: return
+        bindings.remove(itemView)
+        restore(itemView)
+        val message = chat.messageAt(adapter, position) ?: return
+        val info = chat.read(message) ?: return
+        val talker = info.talker.orEmpty()
+        if (info.isSend != 0 || !talker.endsWith("@chatroom")) return
+        val username = senderOf(info.content, info.isSend) ?: return
+        if (username.endsWith("@chatroom")) return
+        val base = WeChatNames.display(displayName, username, talker) { username }
+        if (base.isEmpty()) return
+        val state = Binding(base)
+        bindings[itemView] = state
+        val masked = names[username]
+        if (masked != null) {
+            applyBadge(itemView, base, "「$masked」")
             return
         }
-        val summary = summaryOf(wxid)
-        val existing = ProfileRows.find(screen, ProfileRows.REAL_NAME_TAIL_KEY)
-        if (existing != null) {
-            ProfileRows.clearIssue(diagnostics, spec.id)
-            ProfileRows.order(screen)
-            applySummary(activity, summary)
-            return
-        }
-        val row = ProfileRows.newRow(
-                activity, preferenceClass, ProfileRows.REAL_NAME_TAIL_KEY, RealNameTailLogic.TITLE, summary
-        )
-        if (row == null) {
-            ProfileRows.reportIssue(screen, diagnostics, spec.id, "造行")
-            return
-        }
-        if (!ProfileRows.insertContact(screen, row)) {
-            ProfileRows.reportIssue(screen, diagnostics, spec.id, "插入")
-            return
-        }
-        ProfileRows.clearIssue(diagnostics, spec.id)
-        XLog.i(TAG, "已插入实名校验行，长度=${summary.length}")
-        ProfileRows.bind(activity, RealNameTailLogic.TITLE) { refresh(activity) }
+        val tail = tailOf(base)
+        if (tail != null) applyBadge(itemView, base, "「$tail」")
+        requestQuery(username, talker, itemView, state)
     }
 
-    /** 点击行：每次都真发一次查询，成功或失败都会给出提示。 */
-    private fun refresh(activity: Activity?) {
-        val page = activity ?: return
-        val wxid = wxid(page)
-        if (wxid.isEmpty()) {
-            UiSupport.toast(page, RealNameTailLogic.notice("取不到成员 ID"))
-            return
+    /** 为未知成员发起实名查询，结果回来后再写回对应条目。 */
+    private fun requestQuery(username: String, room: String, itemView: View, state: Binding) {
+        val runtime = query ?: return
+        val requestAccount = account
+        val now = SystemClock.elapsedRealtime()
+        synchronized(retryAt) {
+            if ((retryAt[username] ?: 0L) > now) return
+            retryAt[username] = now + RETRY_MS
         }
-        val realName = query
-        if (realName == null) {
-            applySummary(page, RealNameTailLogic.summary(RealNameTailLogic.State.Failed))
-            UiSupport.toast(page, RealNameTailLogic.notice("当前版本不支持查询"))
-            return
-        }
-        applySummary(page, RealNameTailLogic.summary(RealNameTailLogic.State.Querying))
-        val finished = AtomicBoolean(false)
-
-        fun finish(name: String?, failure: String?) {
-            if (!finished.compareAndSet(false, true)) return
+        val reference = WeakReference(itemView)
+        val started = runtime.query(username, room) { raw ->
+            val masked = RealNameTailLogic.display(raw)
+            if (masked.isEmpty()) return@query
             main.post {
-                // 查询期间用户可能已经离开资料页，能对上同一个成员才写回行右侧的值。
-                val target = livePage(wxid) ?: page
-                val shown = RealNameTailLogic.display(name)
-                if (shown.isNotEmpty()) {
-                    save(wxid, shown)
-                    render(target, shown)
-                    UiSupport.toast(target, RealNameTailLogic.notice(shown))
-                } else if (failure != null) {
-                    // 通道或超时：手里还有可用结果就继续显示，没有才明确报失败。
-                    val known = cachedName(wxid)
-                    applySummary(target, if (known.isEmpty()) {
-                        RealNameTailLogic.summary(RealNameTailLogic.State.Failed)
-                    } else {
-                        RealNameTailLogic.summary(RealNameTailLogic.State.Found(RealNameTailLogic.display(known)))
-                    })
-                    UiSupport.toast(target, RealNameTailLogic.notice(failure))
-                    XLog.w(TAG, "实名查询失败：$wxid")
-                } else {
-                    // 查询走完但没有姓名：对方很可能未实名，顺手清掉可能被污染的旧缓存。
-                    forget(wxid)
-                    applySummary(target, RealNameTailLogic.summary(RealNameTailLogic.State.NotFound))
-                    UiSupport.toast(target, RealNameTailLogic.notice("未查到，对方可能未实名"))
-                    XLog.w(TAG, "实名查询未取到姓名：$wxid")
-                }
+                if (account != requestAccount || !enabled(config)) return@post
+                names[username] = masked
+                save(username, masked)
+                val view = reference.get() ?: return@post
+                if (bindings[view] !== state || !view.isAttachedToWindow) return@post
+                applyBadge(view, state.base, "「$masked」")
             }
         }
-
-        val room = ProfilePageLogic.room(ProfilePageLogic.of(page.intent))
-        val started = realName.query(wxid, room) { name -> finish(name, null) }
         if (!started) {
-            finish(null, "查询通道未就绪，稍后再试")
-            return
-        }
-        main.postDelayed({ finish(null, "查询超时，稍后再试") }, QUERY_TIMEOUT_MS)
-    }
-
-    private fun render(activity: Activity, value: String) {
-        val summary = RealNameTailLogic.summary(value)
-        applySummary(activity, summary)
-        XLog.i(TAG, "实名校验已更新，长度=${summary.length}")
-        XDiagnostics.hit(diagnostics, spec.id)
-    }
-
-    /** 改行右侧的值并同步已渲染的文本，再绑一次点击。 */
-    private fun applySummary(activity: Activity, summary: String) {
-        val screen = ProfileRows.screen(activity) ?: return
-        val row = ProfileRows.find(screen, ProfileRows.REAL_NAME_TAIL_KEY) ?: return
-        val previous = ProfileRows.summaryOf(row)
-        ProfileRows.updateSummary(activity, row, previous, summary)
-        if (!activity.isFinishing && !activity.isDestroyed) {
-            ProfileRows.bind(activity, RealNameTailLogic.TITLE) { refresh(activity) }
+            synchronized(retryAt) { retryAt.remove(username) }
+            XLog.w(TAG, "实名查询提交失败")
         }
     }
 
-    /** 当前前台页面如果还是这个成员，就用它写回，避免写到已经销毁的旧列表上。 */
-    private fun livePage(wxid: String): Activity? {
-        val current = XActivity.current() ?: return null
-        if (current.isFinishing || current.isDestroyed) return null
-        return if (wxid(current) == wxid) current else null
+    /** 在条目视图里找唯一的昵称文本并追加实名；匹配不唯一时不动。 */
+    private fun applyBadge(root: View, base: String, badge: String): Boolean {
+        val matches = ArrayList<TextView>()
+        val stack = ArrayDeque<View>()
+        stack.addLast(root)
+        while (stack.isNotEmpty()) {
+            val view = stack.removeLast()
+            if (view is TextView) {
+                val current = view.text?.toString().orEmpty()
+                val known = originals[view]
+                if (current == base || (known != null && known.base == base && current == known.rendered)) {
+                    matches.add(view)
+                }
+            }
+            if (view is ViewGroup) {
+                for (index in 0 until view.childCount) stack.addLast(view.getChildAt(index))
+            }
+        }
+        val view = matches.singleOrNull() ?: return false
+        val target = base + badge
+        originals[view] = Decoration(base, target)
+        if (view.text.toString() != target) view.text = target
+        return true
     }
 
-    private fun wxid(activity: Activity): String =
-            ProfilePageLogic.member(ProfilePageLogic.of(activity.intent))
-
-    private fun summaryOf(wxid: String): String {
-        val known = cachedName(wxid)
-        return if (known.isEmpty()) {
-            RealNameTailLogic.summary(RealNameTailLogic.State.Pending)
-        } else {
-            RealNameTailLogic.summary(RealNameTailLogic.State.Found(RealNameTailLogic.display(known)))
+    /** 还原本模块写入的昵称文本。 */
+    private fun restore(root: View) {
+        val stack = ArrayDeque<View>()
+        stack.addLast(root)
+        while (stack.isNotEmpty()) {
+            val view = stack.removeLast()
+            if (view is TextView) {
+                originals.remove(view)?.let { value ->
+                    if (view.text.toString() == value.rendered) view.text = value.base
+                }
+            }
+            if (view is ViewGroup) {
+                for (index in 0 until view.childCount) stack.addLast(view.getChildAt(index))
+            }
         }
     }
 
-    /** 读缓存；不合格的值（例如历史误存的英文状态词）直接清掉，避免继续显示 `r`。 */
-    private fun cachedName(wxid: String): String {
-        val raw = try {
-            cache?.getString(wxid, null)
-        } catch (_: Throwable) {
-            null
-        }
-        val accepted = RealNameTailLogic.acceptable(raw)
-        if (raw != null && accepted.isEmpty()) forget(wxid)
-        return accepted
+    /** 群聊正文前的发送者 wxid。 */
+    private fun senderOf(content: String?, isSend: Int): String? {
+        val prefix = MessageXml.groupPrefix(content, isSend) ?: return null
+        val name = prefix.trim().trimEnd(':', '：').trim()
+        return name.ifEmpty { null }
     }
 
-    private fun save(wxid: String, name: String) {
+    /** 昵称尾字：取最后一个码点，emoji 不拆半。 */
+    private fun tailOf(text: String): String? {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return null
+        val end = trimmed.length
+        val start = if (Character.isLowSurrogate(trimmed[end - 1]) && end >= 2 &&
+                Character.isHighSurrogate(trimmed[end - 2])
+        ) end - 2 else end - 1
+        return trimmed.substring(start, end)
+    }
+
+    /** 读取历史缓存里满足展示规则的打码实名。 */
+    private fun loadNames() {
+        val prefs = cache ?: return
         try {
-            cache?.edit()?.putString(wxid, name)?.apply()
+            for ((key, value) in prefs.all) {
+                if (key is String && value is String) {
+                    val masked = RealNameTailLogic.acceptable(value)
+                    if (masked.isNotEmpty()) names[key] = masked
+                }
+            }
         } catch (_: Throwable) {
         }
     }
 
-    private fun forget(wxid: String) {
+    private fun ensureAccount(context: FeatureContext): Boolean {
+        val current = SelfAccount.wxid(context.appContext)
+        if (current != account) {
+            restoreAll()
+            account = current
+            names.clear()
+            synchronized(retryAt) { retryAt.clear() }
+            cache = if (current.isBlank()) null else runCatching {
+                AccountData.preferences(requireNotNull(context.appContext), REAL_NAME_NAMESPACE, current)
+            }.getOrNull()
+            loadNames()
+        }
+        return current.isNotBlank()
+    }
+
+    private fun save(username: String, masked: String) {
         try {
-            cache?.edit()?.remove(wxid)?.apply()
+            cache?.edit()?.putString(username, masked)?.apply()
         } catch (_: Throwable) {
         }
     }
+
+    private fun enabled(current: ConfigSource?): Boolean =
+            current != null && FeatureSwitch.on(
+                    current, XConfig.KEY_REAL_NAME_TAIL, XConfig.DEFAULT_REAL_NAME_TAIL
+            )
 }

@@ -9,7 +9,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-val moduleVersionName = "2.2.0"
+val moduleVersionName = "2.3.0"
 val moduleVersionParts = moduleVersionName.split('.').map(String::toInt)
 require(moduleVersionParts.size == 3 && moduleVersionParts[0] >= 0 &&
         moduleVersionParts.drop(1).all { it in 0..9 }) {
@@ -131,6 +131,7 @@ kotlin {
 
 dependencies {
     compileOnly("io.github.libxposed:api:102.0.0")
+    implementation("org.mozilla:rhino:1.7.15")
 
     implementation("io.github.libxposed:service:102.0.0")
 

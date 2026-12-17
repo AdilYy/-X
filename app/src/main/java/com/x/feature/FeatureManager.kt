@@ -3,6 +3,7 @@ package com.x.feature
 import com.x.config.XConfig
 import com.x.core.XLog
 import com.x.feature.qq.QqAntiRecallFeature
+import com.x.feature.qq.QqDisableHotPatchFeature
 import com.x.feature.qq.QqFeatures
 import com.x.feature.qq.QqMessageTimeFeature
 import com.x.feature.qq.QqRepeatFeature
@@ -11,6 +12,7 @@ import com.x.feature.qq.QqSplashAdFeature
 import com.x.feature.wechat.AntiRevokeFeature
 import com.x.feature.wechat.AutoOriginalImageFeature
 import com.x.feature.wechat.AutoRedPacketFeature
+import com.x.feature.wechat.BizImageWatermarkFeature
 import com.x.feature.wechat.AutoReceiveTransferFeature
 import com.x.feature.wechat.CallMediaLimitFeature
 import com.x.feature.wechat.RemoveForwardLimitFeature
@@ -22,9 +24,15 @@ import com.x.feature.wechat.FakeBalanceFeature
 import com.x.feature.wechat.FakeLocationFeature
 import com.x.feature.wechat.FakeScanCameraFeature
 import com.x.feature.wechat.FakeVoiceDurationFeature
+import com.x.feature.wechat.FakeMiniProgramBaseLibFeature
 import com.x.feature.wechat.GameEmojiFeature
 import com.x.feature.wechat.HostDiagnosticsFeature
 import com.x.feature.wechat.MessageTimeFeature
+import com.x.feature.wechat.GroupChatLabelFeature
+import com.x.feature.wechat.MemberTitleFeature
+import com.x.feature.wechat.ConversationGroupsFeature
+import com.x.feature.wechat.ConversationTabsFeature
+import com.x.feature.wechat.ScriptPluginsFeature
 import com.x.feature.wechat.MiniProgramSplashAdsFeature
 import com.x.feature.wechat.MiniProgramVideoAdsFeature
 import com.x.feature.wechat.MiniProgramEmbeddedAdsFeature
@@ -47,6 +55,7 @@ import com.x.feature.wechat.SnsFakeLikeFeature
 import com.x.feature.wechat.TabletModeFeature
 import com.x.feature.wechat.TypingReportBlockFeature
 import com.x.feature.wechat.VoiceForwardFeature
+import com.x.feature.wechat.WeChatKeepAliveFeature
 import com.x.feature.wechat.WeChatStepFeature
 import com.x.feature.wechat.AiTextFeature
 import com.x.feature.wechat.AiAutoReplyFeature
@@ -280,6 +289,7 @@ class FeatureManager(
                     QqMessageTimeFeature(),
                     QqRepeatFeature(),
                     QqSplashAdFeature(),
+                    QqDisableHotPatchFeature(),
                     QqSettingsEntryFeature()
             )
             FeatureRegistry.WECHAT -> listOf(
@@ -318,6 +328,14 @@ class FeatureManager(
                     FakeBalanceFeature(),
                     DisableHotUpdateFeature(),
                     AutoOriginalImageFeature(),
+                    WeChatKeepAliveFeature(),
+                    MemberTitleFeature(),
+                    GroupChatLabelFeature(),
+                    ConversationGroupsFeature(),
+                    ConversationTabsFeature(),
+                    ScriptPluginsFeature(),
+                    FakeMiniProgramBaseLibFeature(),
+                    BizImageWatermarkFeature(),
                     RemoveForwardLimitFeature(),
                     TabletModeFeature(),
                     WeChatStepFeature(),

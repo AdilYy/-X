@@ -83,6 +83,14 @@ private val openSourceProjects = listOf(
                 "https://github.com/LuckyPray/DexKit/tree/2.3.0"
         ),
         OpenSourceProject(
+                "基础库",
+                "Rhino",
+                "MPL-2.0",
+                "Mozilla",
+                "脚本插件的 JavaScript 执行引擎。",
+                "https://github.com/mozilla/rhino"
+        ),
+        OpenSourceProject(
                 "开发工具",
                 "DexSQL",
                 "DexSQL Binary License 1.0 / MIT",

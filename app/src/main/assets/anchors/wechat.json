@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "hostId": "wechat",
-  "rulesVersion": 95,
+  "rulesVersion": 98,
   "signature": "",
   "rules": [
     {
@@ -193,6 +193,33 @@
       "strings": ["_onBindViewHolder[", "MicroMsg.ChattingDataAdapterV3"],
       "paramCount": 2,
       "returnType": "void"
+    },
+    {
+      "id": "conversation_list_query",
+      "name": "首页会话列表查询",
+      "classStrings": ["com.tencent.mm.storage."],
+      "strings": ["select unReadCount, status, isSend, conversationTime, rconversation.username, content", "parentRef is null", "message_fold"],
+      "paramTypes": ["int", "java.util.List", "java.lang.String", "boolean", "java.lang.String"],
+      "returnType": "android.database.Cursor"
+    },
+    {
+      "id": "conversation_item_long_click",
+      "name": "首页会话长按",
+      "classStrings": ["com.tencent.mm.ui.conversation."],
+      "strings": ["headercount:%d, postion:%d"],
+      "paramTypes": ["android.widget.AdapterView", "android.view.View", "int", "long"],
+      "returnType": "boolean"
+    },
+    {
+      "id": "conversation_context_menu_create",
+      "name": "首页会话菜单创建",
+      "kind": "method",
+      "packagePrefix": "com.tencent.mm.ui.conversation.",
+      "methodName": "onCreateContextMenu",
+      "paramTypes": ["android.view.ContextMenu", "android.view.View", "android.view.ContextMenu$ContextMenuInfo"],
+      "returnType": "void",
+      "all": true,
+      "minVersionCode": 3220
     },
     {
       "id": "forward_limit_check",
@@ -1005,6 +1032,33 @@
       "name": "微信运动步数上传请求",
       "kind": "class",
       "classStrings": ["MicroMsg.Sport.NetSceneUploadDeviceStep"]
+    },
+
+    {
+      "id": "appbrand_launch_request",
+      "name": "小程序启动请求类",
+      "kind": "class",
+      "classStrings": [
+        "<init> cgiHash[%d], username[%s] appId[%s] sync[%b] sessionId[%s] instanceId[%s] libVersion[%d], source:%s, launchMode:%d, migrate:%b, fallback:%b"
+      ]
+    },
+
+    {
+      "id": "appbrand_private_open_url",
+      "name": "小程序内部打开地址",
+      "strings": ["private_openUrl", "rawUrl"],
+      "exactStrings": true,
+      "returnType": "void",
+      "packagePrefix": "Lcom/tencent/mm/plugin/appbrand/jsapi/"
+    },
+
+    {
+      "id": "biz_watermark_draw",
+      "name": "公众号图片水印绘制",
+      "strings": ["MicroMsg.BizPicWaterMarkService", "writeWaterMark not enableWaterMark"],
+      "exactStrings": true,
+      "paramCount": 4,
+      "returnType": "android.graphics.Bitmap"
     }
   ]
 }

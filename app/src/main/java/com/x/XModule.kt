@@ -151,6 +151,15 @@ class XModule : XposedModule() {
             applicationInfo: android.content.pm.ApplicationInfo
     ) {
         ResourceFallback.install(manager)
+        if (profile.id == "qq") {
+            val rfixCount = try {
+                EarlyShield.installRfix(manager, loader, packageName)
+            } catch (t: Throwable) {
+                XLog.w(TAG, "QQ 热补丁屏蔽不可用：${t.message}")
+                0
+            }
+            XLog.i(TAG, "QQ 热补丁屏蔽：$rfixCount 个钩子")
+        }
         if (!profile.earlyHooks) {
             XLog.i(TAG, "${profile.label} 无早期钩子")
             return

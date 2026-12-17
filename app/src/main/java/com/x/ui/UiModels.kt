@@ -90,7 +90,14 @@ internal data class ToolsUi(
         val stepAutoStep: String = "",
         val stepAutoStop: String = "",
         val stepQuietStart: String = "",
-        val stepQuietEnd: String = ""
+        val stepQuietEnd: String = "",
+        val memberTitleShowMember: Boolean = false,
+        val keepAliveForeground: Boolean = true,
+        val keepAliveWakeLock: Boolean = true,
+        val keepAliveWatchdog: Boolean = false,
+        val keepAliveHeartbeat: Boolean = false,
+        val keepAliveRootDoze: Boolean = false,
+        val keepAliveRootAppOps: Boolean = false
 )
 
 internal data class MomentsUi(

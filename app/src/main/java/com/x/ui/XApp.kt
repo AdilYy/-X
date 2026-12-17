@@ -734,6 +734,43 @@ private fun FeatureDetailContent(
         onOpenApiService: (String?) -> Unit,
         onBack: () -> Unit
 ) {
+    if (feature.id == "script_plugins") {
+        ScriptPluginsDetailScreen(
+                feature = feature,
+                onToggleFeature = onToggleFeature,
+                scrollBehavior = scrollBehavior,
+                topInset = topInset,
+                contentBottomPadding = contentBottomPadding,
+                onBack = onBack
+        )
+        return
+    }
+    if (feature.id == "member_title") {
+        MemberTitleDetailScreen(
+                tools = tools,
+                feature = feature,
+                onToggleFeature = onToggleFeature,
+                onUpdateFlag = onUpdateFlag,
+                scrollBehavior = scrollBehavior,
+                topInset = topInset,
+                contentBottomPadding = contentBottomPadding,
+                onBack = onBack
+        )
+        return
+    }
+    if (feature.id == "wechat_keep_alive") {
+        WeChatKeepAliveDetailScreen(
+                tools = tools,
+                feature = feature,
+                onToggleFeature = onToggleFeature,
+                onUpdateFlag = onUpdateFlag,
+                scrollBehavior = scrollBehavior,
+                topInset = topInset,
+                contentBottomPadding = contentBottomPadding,
+                onBack = onBack
+        )
+        return
+    }
     when (feature.kind) {
         FeatureKind.API -> ApiConfigScreen(scrollBehavior, topInset, contentBottomPadding, onOpenApiService)
         FeatureKind.AI -> AiFeatureScreen(

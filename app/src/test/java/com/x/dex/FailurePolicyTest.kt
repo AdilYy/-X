@@ -27,7 +27,7 @@ class FailurePolicyTest {
     @Test
     fun `指纹携带解析器宿主规则版本与补丁指纹`() {
         val scope = DexCacheScope.build("3220|100|200", "v3@asset", "abc123")
-        assertEquals("dexkit5|3220|100|200|v3@asset|pabc123", scope)
+        assertEquals("dexkit6|3220|100|200|v3@asset|pabc123", scope)
     }
 
     @Test
@@ -42,7 +42,7 @@ class FailurePolicyTest {
         val a = DexCacheScope.build("base", "v3", "aaa", loadedDex = "old")
         val b = DexCacheScope.build("base", "v3", "aaa", loadedDex = "new")
         assertTrue(a != b)
-        assertTrue(a.startsWith("dexkit5|base|v3|paaa|d"))
+        assertTrue(a.startsWith("dexkit6|base|v3|paaa|d"))
     }
 
     @Test

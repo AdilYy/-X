@@ -4,7 +4,7 @@ package com.x.dex
 object DexCacheScope {
 
     /** DexKit 查询语义与描述符缓存的兼容版本。 */
-    private const val RESOLVER_VERSION = 5
+    private const val RESOLVER_VERSION = 6
 
     /** 宿主、规则、补丁与解析器对应的缓存分区。 */
     fun build(

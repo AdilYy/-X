@@ -6,7 +6,8 @@ import com.x.config.XConfig
 internal object SettingsRestartPolicy {
     private val defaults = mapOf(
             XConfig.KEY_ENABLED to XConfig.DEFAULT_ENABLED,
-            XConfig.KEY_DISABLE_HOT_UPDATE to XConfig.DEFAULT_DISABLE_HOT_UPDATE
+            XConfig.KEY_DISABLE_HOT_UPDATE to XConfig.DEFAULT_DISABLE_HOT_UPDATE,
+            XConfig.KEY_QQ_DISABLE_HOT_PATCH to XConfig.DEFAULT_QQ_DISABLE_HOT_PATCH
     )
 
     fun requiresRestart(key: String): Boolean = key in defaults

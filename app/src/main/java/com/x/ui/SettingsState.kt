@@ -195,7 +195,14 @@ internal class SettingsState(
     fun updateFlag(key: String, value: Boolean) {
         preferences.edit { putBoolean(key, value) }
         if (SettingsRestartPolicy.requiresRestart(key)) PendingRestartState.updateSettings(preferences.all)
-        if (key == XSettings.KEY_FAKE_LOCATION_APPLET ||
+        if (key == XConfig.KEY_KEEP_ALIVE_FOREGROUND ||
+                key == XConfig.KEY_KEEP_ALIVE_WAKE_LOCK ||
+                key == XConfig.KEY_KEEP_ALIVE_WATCHDOG ||
+                key == XConfig.KEY_KEEP_ALIVE_HEARTBEAT ||
+                key == XConfig.KEY_KEEP_ALIVE_ROOT_DOZE ||
+                key == XConfig.KEY_KEEP_ALIVE_ROOT_APP_OPS ||
+                key == XConfig.KEY_MEMBER_TITLE_SHOW_MEMBER ||
+                key == XSettings.KEY_FAKE_LOCATION_APPLET ||
                 key == XSettings.KEY_EXT_LOGIN_SYNC_RECENT ||
                 key == XSettings.KEY_EXT_LOGIN_AUTO_DEVICE) {
             refreshTools()
@@ -225,6 +232,15 @@ internal class SettingsState(
         key.startsWith("transfer") -> WeChatFeatures.AUTO_RECEIVE_TRANSFER.id
         key.startsWith("wechat_step_auto_") || key.startsWith("wechat_step_quiet_") ->
                 WeChatFeatures.WECHAT_STEP.id
+        key in setOf(
+                XConfig.KEY_KEEP_ALIVE_FOREGROUND,
+                XConfig.KEY_KEEP_ALIVE_WAKE_LOCK,
+                XConfig.KEY_KEEP_ALIVE_WATCHDOG,
+                XConfig.KEY_KEEP_ALIVE_HEARTBEAT,
+                XConfig.KEY_KEEP_ALIVE_ROOT_DOZE,
+                XConfig.KEY_KEEP_ALIVE_ROOT_APP_OPS
+        ) -> WeChatFeatures.WECHAT_KEEP_ALIVE.id
+        key == XConfig.KEY_MEMBER_TITLE_SHOW_MEMBER -> WeChatFeatures.MEMBER_TITLE.id
         else -> null
     }
 
@@ -998,7 +1014,28 @@ internal class SettingsState(
                 stepAutoStep = rawOrBlank(XSettings.KEY_WECHAT_STEP_AUTO_STEP),
                 stepAutoStop = rawOrBlank(XSettings.KEY_WECHAT_STEP_AUTO_STOP),
                 stepQuietStart = rawOrBlank(XSettings.KEY_WECHAT_STEP_QUIET_START),
-                stepQuietEnd = rawOrBlank(XSettings.KEY_WECHAT_STEP_QUIET_END)
+                stepQuietEnd = rawOrBlank(XSettings.KEY_WECHAT_STEP_QUIET_END),
+                memberTitleShowMember = preferences.getBoolean(
+                        XConfig.KEY_MEMBER_TITLE_SHOW_MEMBER, XConfig.DEFAULT_MEMBER_TITLE_SHOW_MEMBER
+                ),
+                keepAliveForeground = preferences.getBoolean(
+                        XConfig.KEY_KEEP_ALIVE_FOREGROUND, XConfig.DEFAULT_KEEP_ALIVE_FOREGROUND
+                ),
+                keepAliveWakeLock = preferences.getBoolean(
+                        XConfig.KEY_KEEP_ALIVE_WAKE_LOCK, XConfig.DEFAULT_KEEP_ALIVE_WAKE_LOCK
+                ),
+                keepAliveWatchdog = preferences.getBoolean(
+                        XConfig.KEY_KEEP_ALIVE_WATCHDOG, XConfig.DEFAULT_KEEP_ALIVE_WATCHDOG
+                ),
+                keepAliveHeartbeat = preferences.getBoolean(
+                        XConfig.KEY_KEEP_ALIVE_HEARTBEAT, XConfig.DEFAULT_KEEP_ALIVE_HEARTBEAT
+                ),
+                keepAliveRootDoze = preferences.getBoolean(
+                        XConfig.KEY_KEEP_ALIVE_ROOT_DOZE, XConfig.DEFAULT_KEEP_ALIVE_ROOT_DOZE
+                ),
+                keepAliveRootAppOps = preferences.getBoolean(
+                        XConfig.KEY_KEEP_ALIVE_ROOT_APP_OPS, XConfig.DEFAULT_KEEP_ALIVE_ROOT_APP_OPS
+                )
         )
     }
 

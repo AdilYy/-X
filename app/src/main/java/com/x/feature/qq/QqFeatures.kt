@@ -69,12 +69,23 @@ object QqFeatures {
     /** 启动闪屏广告。 */
     val SPLASH_AD = FeatureSpec(
             id = "qq_splash_ad",
-            label = "闪屏广告",
-            summary = "隐藏 QQ 启动闪屏广告",
+            label = "去广告与弹窗",
+            summary = "隐藏广告条、闪屏广告与互动弹窗",
             defaultEnabled = false,
             hostId = HOST_ID,
             group = "ADS",
             configKey = "feature_qq_splash_ad_removed"
+    )
+
+    /** 屏蔽热补丁。 */
+    val HOT_PATCH_BLOCK = FeatureSpec(
+            id = "qq_disable_hot_patch",
+            label = "屏蔽热补丁",
+            summary = "阻止 QQ 启动时加载 RFix 热补丁",
+            defaultEnabled = false,
+            hostId = HOST_ID,
+            group = "OTHER",
+            configKey = "feature_qq_disable_hot_patch_enabled"
     )
 
     /** 设置页入口。 */
@@ -91,7 +102,8 @@ object QqFeatures {
 
     /** 全部功能。 */
     val all: List<FeatureSpec> =
-            listOf(HOST_DIAGNOSTICS, ANTI_RECALL, MESSAGE_TIME, REPEAT, SPLASH_AD, SETTINGS_ENTRY)
+            listOf(HOST_DIAGNOSTICS, ANTI_RECALL, MESSAGE_TIME, REPEAT, SPLASH_AD, HOT_PATCH_BLOCK,
+                    SETTINGS_ENTRY)
 
     init {
         check(all.size == all.map { it.id }.toSet().size) { "QQ 功能编号重复" }

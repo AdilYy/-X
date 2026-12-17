@@ -37,7 +37,16 @@ internal fun FeatureUi.listIcon(): ImageVector = when (id) {
     "red_packet_details", "auto_red_packet" -> XIcons.RedPacket
     "auto_receive_transfer" -> XIcons.Wallet
     "fake_scan_camera" -> XIcons.Scan
-    "disable_hot_update" -> XIcons.UpdateOff
+    "disable_hot_update", "qq_disable_hot_patch" -> XIcons.UpdateOff
+    "fake_mini_program_base_lib" -> XIcons.UpdateOff
+    "wechat_biz_image_watermark" -> XIcons.Image
+    "wechat_keep_alive" -> XIcons.Shield
+    "member_title" -> XIcons.Tag
+    "group_chat_label" -> XIcons.Tag
+    "group_activity" -> XIcons.Shield
+    "conversation_groups" -> XIcons.Messages
+    "conversation_tabs" -> XIcons.Home
+    "script_plugins" -> XIcons.Document
     "plus_menu" -> XIcons.AddCircle
     "settings_entry", "qq_settings_entry" -> XIcons.Settings
     "host_diagnostics", "qq_host_diagnostics" -> XIcons.Diagnostics
