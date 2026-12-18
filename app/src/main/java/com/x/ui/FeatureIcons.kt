@@ -50,8 +50,10 @@ internal fun FeatureUi.listIcon(): ImageVector = when (id) {
 
 internal fun FeatureGroup.icon(): ImageVector = when (this) {
     FeatureGroup.CHAT -> XIcons.Messages
+    FeatureGroup.CONTACTS -> XIcons.Members
     FeatureGroup.MOMENTS -> XIcons.Image
     FeatureGroup.ADS -> XIcons.AdsOff
     FeatureGroup.PAYMENT -> XIcons.Wallet
+    FeatureGroup.TOOLS -> XIcons.Settings
     FeatureGroup.OTHER -> XIcons.Settings
 }

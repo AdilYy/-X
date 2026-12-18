@@ -24,11 +24,16 @@ features:
     title: 聊天增强
     details: 防撤回、消息时间、长按复读、修改聊天记录、不显示正在输入和移除转发限制，逐项独立开关。
     link: /guide/features#chat
-    linkText: 8 项
+    linkText: 6 项
   - icon: 🎙️
     title: 语音与图片
     details: 语音转发保存、保存表情、语音时长、通话限制与自动原图。
     link: /guide/features#media
+    linkText: 5 项
+  - icon: 👥
+    title: 好友与群聊
+    details: 原始 ID、群聊实名、邀请人、发言历史与群成员动态。
+    link: /guide/features#contacts
     linkText: 5 项
   - icon: 🖼️
     title: 朋友圈
@@ -40,11 +45,16 @@ features:
     details: 清理朋友圈、小程序开屏/激励视频/插屏/嵌入，以及公众号正文和信息流广告。
     link: /guide/features#mini-program
     linkText: 6 项
+  - icon: 💳
+    title: 红包与转账
+    details: 红包详情、自动抢红包、自动接收转账与零钱显示设置。
+    link: /guide/features#payment
+    linkText: 4 项
   - icon: 🔧
-    title: 其它工具
-    details: 原始 ID、脚本插件、群成员工具、微信步数和平板模式等。
+    title: 工具
+    details: 脚本插件、微信步数、保活、设备登录与其他实用功能。
     link: /guide/features#other
-    linkText: 12 项
+    linkText: 11 项
   - icon: 🧩
     title: 模块入口
     details: 加号菜单与「我 - 设置」两个快捷入口，外加启动诊断，排查时不用再翻宿主设置。
@@ -76,12 +86,13 @@ X 是一个运行在 LSPosed 框架下的宿主增强模块，作用域为微信
 
 | 分组 | 微信 | QQ | 说明 |
 | --- | --- | --- | --- |
-| 聊天消息 | 7 | 3 | 防撤回、消息时间、群聊实名、编辑与复读 |
+| 聊天消息 | 6 | 3 | 防撤回、消息时间、编辑与复读 |
 | 语音与图片 | 5 | — | 语音转发、时长、表情与原图 |
+| 好友与群聊 | 5 | — | 原始 ID、群聊实名与群成员工具 |
 | 朋友圈 | 5 | — | 防删除、底部详情、伪集赞评论、小尾巴 |
 | 广告处理 | 6 | 1 | 朋友圈、小程序、公众号广告；QQ 闪屏广告 |
-| 实用工具 | 12 | 1 | 群成员动态、群成员邀请人、脚本插件、强保活等 |
 | 红包与转账 | 4 | — | 自动抢红包、自动接收转账 |
+| 工具 | 11 | 1 | 脚本插件、强保活、微信步数与设备工具 |
 | 模块入口 | 3 | 2 | 加号菜单、设置入口、诊断 |
 
 逐条开关与判定条件见[功能清单](/guide/features)，能否生效取决于宿主版本是否已适配。

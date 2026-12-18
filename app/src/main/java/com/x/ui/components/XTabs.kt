@@ -24,14 +24,15 @@ import top.yukonga.miuix.kmp.basic.TabRowDefaults
 import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 等宽标签组，支持拖动预览和松手选择。 */
+/** 等宽标签组，可启用拖动预览与松手选择。 */
 @Composable
 internal fun XTabs(
         tabs: List<String>,
         selected: Int,
         onSelected: (Int) -> Unit,
         modifier: Modifier = Modifier,
-        horizontalPadding: Dp = 12.dp
+        horizontalPadding: Dp = 12.dp,
+        dragToSelect: Boolean = true
 ) {
     if (tabs.isEmpty()) return
     val count = tabs.size
@@ -42,48 +43,49 @@ internal fun XTabs(
     val currentOnSelected by rememberUpdatedState(onSelected)
     var dragIndex by remember(count, density, rtl) { mutableIntStateOf(-1) }
     val shown = if (dragIndex in tabs.indices) dragIndex else selected.coerceIn(tabs.indices)
-    TabRowWithContour(tabs = tabs, selectedTabIndex = shown,
-            onTabSelected = onSelected,
-            modifier = modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = horizontalPadding)
-                    .pointerInput(count, contourPx, spacingPx, rtl) {
-                        fun tabAt(x: Float): Int {
-                            val step = (size.width - 2 * contourPx + spacingPx) / count
-                            if (step <= 0f) return 0
-                            val offset = if (rtl) size.width - x else x
-                            return ((offset - contourPx + spacingPx / 2) / step).toInt().coerceIn(0, count - 1)
-                        }
-                        val slop = viewConfiguration.touchSlop
-                        awaitEachGesture {
-                            val down = awaitFirstDown(
-                                    requireUnconsumed = false, pass = PointerEventPass.Initial)
-                            var dragging = false
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) {
-                                    if (dragging && !change.isConsumed) {
-                                        currentOnSelected(tabAt(change.position.x))
-                                        change.consume()
-                                    }
-                                    break
-                                }
-                                if (change.isConsumed) break
-                                val dx = change.position.x - down.position.x
-                                val dy = change.position.y - down.position.y
-                                if (!dragging) {
-                                    if (abs(dy) > slop && abs(dy) > abs(dx)) break
-                                    if (abs(dx) > slop) dragging = true
-                                }
-                                if (dragging) {
-                                    dragIndex = tabAt(change.position.x)
-                                    change.consume()
-                                }
+    val tabModifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = horizontalPadding)
+            .then(if (dragToSelect) Modifier.pointerInput(count, contourPx, spacingPx, rtl) {
+                fun tabAt(x: Float): Int {
+                    val step = (size.width - 2 * contourPx + spacingPx) / count
+                    if (step <= 0f) return 0
+                    val offset = if (rtl) size.width - x else x
+                    return ((offset - contourPx + spacingPx / 2) / step).toInt().coerceIn(0, count - 1)
+                }
+                val slop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val down = awaitFirstDown(
+                            requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    var dragging = false
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            if (dragging && !change.isConsumed) {
+                                currentOnSelected(tabAt(change.position.x))
+                                change.consume()
                             }
-                            dragIndex = -1
+                            break
                         }
-                    },
+                        if (change.isConsumed) break
+                        val dx = change.position.x - down.position.x
+                        val dy = change.position.y - down.position.y
+                        if (!dragging) {
+                            if (abs(dy) > slop && abs(dy) > abs(dx)) break
+                            if (abs(dx) > slop) dragging = true
+                        }
+                        if (dragging) {
+                            dragIndex = tabAt(change.position.x)
+                            change.consume()
+                        }
+                    }
+                    dragIndex = -1
+                }
+            } else Modifier)
+    TabRowWithContour(tabs = tabs, selectedTabIndex = selected.coerceIn(tabs.indices),
+            onTabSelected = onSelected,
+            modifier = tabModifier,
             colors = TabRowDefaults.tabRowColors(
                     backgroundColor = CardDefaults.defaultColors().color,
                     selectedBackgroundColor = MiuixTheme.colorScheme.surfaceContainerHighest),

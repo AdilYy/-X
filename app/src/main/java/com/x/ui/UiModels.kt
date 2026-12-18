@@ -35,10 +35,12 @@ internal data class ChatUi(
 
 internal enum class FeatureGroup(val title: String) {
     CHAT("聊天"),
+    CONTACTS("好友与群聊"),
     MOMENTS("朋友圈"),
     ADS("广告"),
     PAYMENT("支付"),
-    OTHER("其他")
+    TOOLS("工具"),
+    OTHER("模块入口")
 }
 
 internal enum class FeatureKind {
@@ -114,17 +116,33 @@ internal fun FeatureUi.listSummary(): String {
 
 internal fun FeatureUi.sectionTitle(): String = when (id) {
     "emoji_save", "voice_forward", "fake_voice_duration", "call_media_limit", "auto_original_image" -> "语音与图片"
-    "profile_id", "real_name_tail", "group_member_inviter", "group_member_history", "group_activity" -> "好友与群聊"
-    "tablet_mode", "ext_device_login", "disable_hot_update" -> "设备与登录"
+    "profile_id" -> "资料标识"
+    "real_name_tail", "group_member_inviter", "group_member_history", "group_activity" -> "群成员"
+    "tablet_mode", "ext_device_login", "disable_hot_update", "qq_disable_hot_patch" -> "设备与登录"
     "plus_menu", "settings_entry", "qq_settings_entry" -> "模块入口"
     "mini_program_splash_ads", "mini_program_video_ads", "mini_program_embedded_ads" -> "小程序"
     "article_ads", "official_feed_ads" -> "公众号"
     "remove_moments_ads" -> "朋友圈"
+    "fake_location", "game_emoji", "fake_scan_camera" -> "位置与互动"
+    "wechat_step", "wechat_keep_alive", "script_plugins" -> "微信工具"
+    "fake_mini_program_base_lib", "wechat_biz_image_watermark" -> "兼容与媒体"
     else -> when (group) {
         FeatureGroup.CHAT -> "聊天消息"
-        FeatureGroup.OTHER -> "实用工具"
+        FeatureGroup.CONTACTS -> "群成员"
+        FeatureGroup.TOOLS -> "实用工具"
+        FeatureGroup.OTHER -> "模块入口"
         else -> group.title
     }
+}
+
+/** 将清单中的通用类别整理为功能页更易浏览的页面分组。 */
+internal fun featureGroup(id: String, declaredGroup: String): FeatureGroup = when (id) {
+    "profile_id", "real_name_tail", "group_member_inviter", "group_member_history", "group_activity" ->
+        FeatureGroup.CONTACTS
+    "tablet_mode", "ext_device_login", "disable_hot_update", "qq_disable_hot_patch",
+    "fake_location", "game_emoji", "fake_scan_camera", "wechat_step", "fake_mini_program_base_lib",
+    "wechat_biz_image_watermark", "wechat_keep_alive", "script_plugins" -> FeatureGroup.TOOLS
+    else -> runCatching { FeatureGroup.valueOf(declaredGroup) }.getOrDefault(FeatureGroup.OTHER)
 }
 
 internal class FeatureSearch(features: List<FeatureUi>) {

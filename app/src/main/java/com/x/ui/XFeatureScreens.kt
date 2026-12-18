@@ -76,7 +76,8 @@ internal fun FeaturesScreen(
                 }
             } else if (categories.size > 1) {
                 XTabs(tabLabels, categories.indexOf(selected), onSelected = ::selectPage,
-                        modifier = Modifier.background(MiuixTheme.colorScheme.surface).padding(vertical = 6.dp))
+                        modifier = Modifier.background(MiuixTheme.colorScheme.surface).padding(vertical = 6.dp),
+                        dragToSelect = false)
             }
         }
     }) { padding ->

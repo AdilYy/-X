@@ -615,8 +615,7 @@ internal class SettingsState(
                     failures = health?.failures ?: 0L,
                     lastSeen = health?.lastSeenLabel().orEmpty(),
                     lastSeenAt = health?.lastSeenAt ?: 0L,
-                    group = runCatching { FeatureGroup.valueOf(spec.group) }
-                            .getOrDefault(FeatureGroup.OTHER),
+                    group = featureGroup(spec.id, spec.group),
                     kind = kind,
                     locked = spec.locked,
                     blockedReason = blocked.ifEmpty {

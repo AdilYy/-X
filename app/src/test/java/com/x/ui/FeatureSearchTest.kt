@@ -45,9 +45,19 @@ class FeatureSearchTest {
     }
 
     @Test fun visibleSectionTitleMatchesSearch() {
-        val group = feature.copy(id = "group_activity", title = "群成员动态", group = FeatureGroup.OTHER)
+        val group = feature.copy(id = "group_activity", title = "群成员动态", group = FeatureGroup.CONTACTS)
         assertTrue(group.matchesSearch("好友与群聊 群成员"))
         assertFalse(group.matchesSearch("设备与登录"))
+    }
+
+    @Test
+    fun featureCategoriesSeparateContactsAndUtilities() {
+        assertEquals(FeatureGroup.CONTACTS, featureGroup("group_activity", "OTHER"))
+        assertEquals(FeatureGroup.CONTACTS, featureGroup("profile_id", "OTHER"))
+        assertEquals(FeatureGroup.TOOLS, featureGroup("script_plugins", "OTHER"))
+        assertEquals(FeatureGroup.TOOLS, featureGroup("qq_disable_hot_patch", "OTHER"))
+        assertEquals(FeatureGroup.CHAT, featureGroup("qq_repeat", "CHAT"))
+        assertEquals(FeatureGroup.OTHER, featureGroup("unclassified", "UNKNOWN"))
     }
 
     @Test

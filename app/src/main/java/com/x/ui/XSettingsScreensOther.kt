@@ -1,5 +1,12 @@
 package com.x.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -8,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -22,6 +30,7 @@ import com.x.feature.wechat.WeChatStepFeature
 import com.x.feature.wechat.WeChatStepMath
 import com.x.feature.wechat.WeChatStepRuntime
 import com.x.feature.wechat.ScriptPlugin
+import com.x.feature.wechat.ScriptPluginImport
 import com.x.feature.wechat.ScriptPluginRules
 import com.x.feature.wechat.ScriptPluginStore
 import com.x.host.SelfAccount
@@ -38,13 +47,17 @@ import com.x.ui.components.XTextRow
 import com.x.ui.components.XArrowRow
 import com.x.ui.components.XTimePicker
 import com.x.ui.components.group
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.roundToInt
-import android.widget.Toast
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.window.WindowDialog
 
@@ -629,6 +642,7 @@ internal fun ScriptPluginsDetailScreen(
         onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var enabled by rememberSaveable(feature.id) { mutableStateOf(feature.enabled) }
     var account by remember(context) { mutableStateOf(SelfAccount.wxid(context)) }
     DisposableEffect(context) {
@@ -657,6 +671,67 @@ internal fun ScriptPluginsDetailScreen(
     }.getOrElse {
         Toast.makeText(context, it.message ?: "脚本插件保存失败", Toast.LENGTH_SHORT).show()
         false
+    }
+
+    fun importScript(uri: Uri) {
+        val importAccount = account
+        scope.launch {
+            val parsed = runCatching {
+                withContext(Dispatchers.IO) {
+                    val name = context.scriptDisplayName(uri)
+                    val input = context.contentResolver.openInputStream(uri)
+                            ?: error("无法读取所选文件")
+                    val source = input.use(::readBoundedScriptFile)
+                    ScriptPluginImport.parse(name, source)
+                }
+            }.getOrElse {
+                Toast.makeText(context, "脚本导入失败：${it.message ?: "文件格式无效"}", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            if (importAccount.isBlank() || SelfAccount.wxid(context) != importAccount) {
+                Toast.makeText(context, "当前登录账号已变化，请重新选择文件", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val updated = runCatching {
+                ScriptPluginImport.append(ScriptPluginStore.load(context, importAccount), parsed)
+            }.getOrElse {
+                Toast.makeText(context, "脚本导入失败：${it.message ?: "无法加入脚本"}", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            if (persist(updated)) {
+                Toast.makeText(context, "已导入 ${parsed.size} 个脚本，默认停用", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun chooseScriptFile() {
+        if (account.isBlank()) {
+            Toast.makeText(context, "当前账号未就绪", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val activity = context.findScriptImportActivity()
+        if (activity == null) {
+            Toast.makeText(context, "无法打开文件选择器", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        if (!HostResultBridge.prepare(activity, SCRIPT_PLUGIN_IMPORT_REQUEST) { result ->
+                    result?.data?.let(::importScript)
+                }) {
+            Toast.makeText(context, "宿主尚未准备好，请稍后再导入", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            @Suppress("DEPRECATION")
+            activity.startActivityForResult(intent, SCRIPT_PLUGIN_IMPORT_REQUEST)
+        } catch (error: Throwable) {
+            HostResultBridge.cancel(SCRIPT_PLUGIN_IMPORT_REQUEST)
+            Toast.makeText(context, "打开文件选择器失败：${error.message.orEmpty()}", Toast.LENGTH_LONG).show()
+        }
     }
 
     FeatureSettingsPage(scrollBehavior, topInset, contentBottomPadding, onBack, save = {
@@ -704,6 +779,13 @@ internal fun ScriptPluginsDetailScreen(
                         }
                 )
             }
+            XArrowRow(
+                    title = "导入脚本",
+                    summary = "选择 .js 文件或包含 name/source 的 JSON 文件；导入后默认停用",
+                    icon = XIcons.Document,
+                    enabled = feature.switchEnabled && account.isNotBlank() && plugins.size < ScriptPluginRules.MAX_PLUGINS,
+                    onClick = ::chooseScriptFile
+            )
             XArrowRow(
                     title = "新建脚本",
                     summary = "最多 ${ScriptPluginRules.MAX_PLUGINS} 个，每段代码不超过 ${ScriptPluginRules.MAX_SOURCE_LENGTH} 字符",
@@ -791,6 +873,43 @@ internal fun ScriptPluginsDetailScreen(
 
 private const val QUIET_START = "start"
 private const val QUIET_END = "end"
+private const val SCRIPT_PLUGIN_IMPORT_REQUEST = 0x58535049
+
+private fun Context.findScriptImportActivity(): Activity? {
+    var current: Context = this
+    while (current is ContextWrapper) {
+        if (current is Activity) return current
+        val next = current.baseContext
+        if (next === current) return null
+        current = next
+    }
+    return current as? Activity
+}
+
+private fun Context.scriptDisplayName(uri: Uri): String {
+    val displayName = runCatching {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    }.getOrNull()
+    return displayName?.takeIf { it.isNotBlank() }
+            ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf(String::isNotBlank)
+            ?: "导入脚本.js"
+}
+
+private fun readBoundedScriptFile(input: InputStream): String {
+    val output = ByteArrayOutputStream()
+    val buffer = ByteArray(8 * 1024)
+    var total = 0
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        total += count
+        require(total <= ScriptPluginImport.MAX_IMPORT_BYTES) { "脚本文件超过 2 MiB" }
+        output.write(buffer, 0, count)
+    }
+    return String(output.toByteArray(), Charsets.UTF_8)
+}
 
 /** 停止增加滑杆的步进值。 */
 private const val STEP_STOP_STEP = 1000
