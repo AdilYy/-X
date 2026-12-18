@@ -31,6 +31,7 @@ internal fun FeaturesScreen(
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val items = remember(features) { featureTabItems(features) }
+    val sections = remember(items) { items.groupBy { it.sectionTitle() } }
     val listState = rememberLazyListState()
     val searchList = rememberLazyListState()
     val words = query.trim()
@@ -75,9 +76,12 @@ internal fun FeaturesScreen(
                     hits.forEach { feature -> key(feature.id) { FeatureRow(feature, true, onOpen, onToggle) } }
                 }
             } else {
-                group(key = "all_features") {
-                    items.forEach { feature ->
-                        key(feature.id) { FeatureRow(feature, onOpen = onOpen, onToggle = onToggle) }
+                sections.forEach { (section, sectionItems) ->
+                    val enabledCount = sectionItems.count { it.enabled }
+                    group(title = "$section · 已开启 $enabledCount/${sectionItems.size}", key = section) {
+                        sectionItems.forEach { feature ->
+                            key(feature.id) { FeatureRow(feature, onOpen = onOpen, onToggle = onToggle) }
+                        }
                     }
                 }
             }

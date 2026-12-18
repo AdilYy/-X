@@ -22,7 +22,7 @@ import javax.crypto.spec.GCMParameterSpec
 private const val AI_CHAT_TAG = "X/AiChat"
 private const val AI_CHAT_NAMESPACE = "x_ai_chat"
 private const val AI_CHAT_KEY = "ai_chat_settings"
-private const val AI_CHAT_MAX_SKILL_CHARS = 32_000
+private const val AI_CHAT_MAX_SKILL_CHARS = 96_000
 private const val AI_CHAT_MAX_HISTORY = 12
 private const val AI_CHAT_MAX_REPLY_CHARS = 2_000
 
@@ -30,6 +30,7 @@ internal data class AiChatSkill(val name: String, val content: String)
 
 internal data class AiChatSettings(
         val endpoint: String = "https://api.openai.com/v1/chat/completions",
+        val protocol: String = "chat_completions",
         val key: String = "",
         val model: String = "",
         val prompt: String = "你是微信聊天助手。像普通微信用户一样自然、简洁地回答，结合上下文，不确定时明确说明。",
@@ -48,6 +49,7 @@ internal object AiChatSettingsStore {
             val skills = root.optJSONArray("skills") ?: JSONArray()
             AiChatSettings(
                     endpoint = root.optString("endpoint", AiChatSettings().endpoint),
+                    protocol = root.optString("protocol", AiChatSettings().protocol),
                     key = AiChatSecret.decrypt(context, root.optString("key")),
                     model = root.optString("model"),
                     prompt = root.optString("prompt", AiChatSettings().prompt),
@@ -67,9 +69,10 @@ internal object AiChatSettingsStore {
         require(account.isNotBlank() && SelfAccount.wxid(context) == account) { "当前微信账号已变化" }
         require(value.endpoint.length <= 2048 && value.model.length <= 200 && value.key.length <= 8192)
         require(value.prompt.length <= AI_CHAT_MAX_SKILL_CHARS)
-        require(value.skills.size <= 20 && value.skills.sumOf { it.content.length } <= AI_CHAT_MAX_SKILL_CHARS)
+        require(value.skills.size <= 20 && value.skills.sumOf { it.content.length } <= AiChatSkillImport.MAX_TOTAL_CHARS)
         val json = JSONObject()
                 .put("endpoint", value.endpoint.trim())
+                .put("protocol", value.protocol)
                 .put("key", AiChatSecret.encrypt(context, value.key.trim()))
                 .put("model", value.model.trim())
                 .put("prompt", value.prompt.trim())
@@ -125,6 +128,7 @@ private object AiChatSecret {
 
 internal object AiChatSkillImport {
     const val MAX_BYTES = 1024 * 1024
+    const val MAX_TOTAL_CHARS = 96_000
 
     fun parse(fileName: String, bytes: ByteArray): AiChatSkill {
         require(bytes.size <= MAX_BYTES) { "Skill 文件最大 1 MiB" }
@@ -170,7 +174,181 @@ internal object AiChatSkillImport {
     }
 }
 
-/** 指定会话自动对话：调用 OpenAI Chat Completions API，Skill 作为系统提示的可替换能力说明。 */
+internal object AiChatMention {
+    private val atUserList = Regex("(?is)<atuserlist[^>]*>(.*?)</atuserlist>")
+
+    fun mentionsSelf(content: String?, owner: String): Boolean {
+        if (content.isNullOrBlank() || owner.isBlank()) return false
+        return atUserList.findAll(content).any { match ->
+            val ids = match.groupValues[1]
+                    .replace(Regex("(?is)<!\\[CDATA\\[(.*?)]]>"), "$1")
+                    .replace(Regex("<[^>]+>"), "")
+                    .split(',', ';', '|', '\n', '\r', ' ', '\t')
+                    .map(String::trim)
+            owner in ids
+        }
+    }
+
+    fun clean(content: String): String = atUserList.replace(content, "").trim()
+}
+
+internal object AiChatRepositoryImport {
+    private const val MAX_RESPONSE_BYTES = 1024 * 1024
+    private const val API_ROOT = "https://api.github.com/repos/"
+
+    fun install(input: String): AiChatSkill {
+        val uri = java.net.URI(input.trim())
+        require(uri.scheme == "https" && uri.host.equals("github.com", true) &&
+                uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null) {
+            "请输入 GitHub 仓库或仓库目录链接"
+        }
+        val segments = uri.path.trim('/').split('/').filter(String::isNotBlank)
+        require(segments.size >= 2) { "GitHub 链接应包含用户名和仓库名" }
+        val owner = segments[0]
+        val repo = segments[1].removeSuffix(".git")
+        require(owner.matches(Regex("[A-Za-z0-9_.-]{1,100}")) && repo.matches(Regex("[A-Za-z0-9_.-]{1,100}"))) {
+            "GitHub 仓库链接格式无效"
+        }
+        val repository = JSONObject(String(get("$API_ROOT$owner/$repo"), Charsets.UTF_8))
+        val refType = segments.getOrNull(2)?.takeIf { it == "tree" || it == "blob" }
+        val branch = if (refType != null && segments.size >= 4) segments[3]
+                else repository.optString("default_branch").ifBlank { "main" }
+        val requestedPath = if (refType != null && segments.size > 4) {
+            segments.drop(4).joinToString("/")
+        } else ""
+        val apiTreeUrl = "$API_ROOT$owner/$repo/git/trees/${encodePath(branch)}?recursive=1"
+        val tree = JSONObject(String(get(apiTreeUrl), Charsets.UTF_8)).optJSONArray("tree") ?: JSONArray()
+        val repositoryFiles = (0 until tree.length()).mapNotNull { index ->
+            tree.optJSONObject(index)?.takeIf { it.optString("type") == "blob" }?.optString("path")
+        }
+        val skillPaths = repositoryFiles.filter { it.substringAfterLast('/').equals("SKILL.md", true) }
+        val selectedPath = when {
+            requestedPath.endsWith("SKILL.md", true) -> requestedPath
+            requestedPath.isNotBlank() -> skillPaths.firstOrNull { it == "$requestedPath/SKILL.md" }
+                    ?: skillPaths.firstOrNull { it.startsWith("$requestedPath/") }
+            else -> skillPaths.firstOrNull { it == "SKILL.md" } ?: skillPaths.minByOrNull(String::length)
+        } ?: error("仓库中未找到 SKILL.md")
+        require(requestedPath.isBlank() || selectedPath == requestedPath ||
+                selectedPath.startsWith("$requestedPath/")) { "指定目录下未找到 SKILL.md" }
+        val file = get("https://raw.githubusercontent.com/$owner/$repo/${encodePath(branch)}/${encodePath(selectedPath)}")
+        val skill = AiChatSkillImport.parse("SKILL.md", file)
+        val companionPaths = repositoryFiles.filter { path ->
+            path != selectedPath && path.substringAfterLast('/').lowercase() in
+                    setOf("expression_style.md", "readme.md", "01-six-meridian-formulas.md", "clinical-dose-quickref.md")
+        }.sortedBy { path ->
+            when (path.substringAfterLast('/').lowercase()) {
+                "expression_style.md" -> 0
+                "readme.md" -> 1
+                else -> 2
+            }
+        }
+        val combined = StringBuilder(skill.content)
+        companionPaths.forEach { path ->
+            val remaining = AI_CHAT_MAX_SKILL_CHARS - combined.length
+            if (remaining < 256) return@forEach
+            val companion = runCatching {
+                String(get("https://raw.githubusercontent.com/$owner/$repo/${encodePath(branch)}/${encodePath(path)}"), Charsets.UTF_8)
+            }.getOrNull() ?: return@forEach
+            if (companion.length <= remaining) {
+                combined.append("\n\n---\n\n[Repository resource: ").append(path).append("]\n")
+                        .append(companion)
+            }
+        }
+        return AiChatSkillImport.parse("$repo.md", combined.toString().toByteArray(Charsets.UTF_8))
+    }
+
+    private fun encodePath(path: String): String = path.split('/').joinToString("/") {
+        java.net.URLEncoder.encode(it, Charsets.UTF_8.name()).replace("+", "%20")
+    }
+
+    private fun get(address: String): ByteArray {
+        val connection = (URL(address).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 15_000
+            readTimeout = 30_000
+            setRequestProperty("User-Agent", "X-Android-Skill-Importer")
+            setRequestProperty("Accept", "application/vnd.github+json")
+        }
+        try {
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val bytes = stream?.use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    require(output.size() + count <= MAX_RESPONSE_BYTES) { "GitHub 响应超过 1 MiB" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            } ?: ByteArray(0)
+            if (code !in 200..299) throw IllegalStateException("GitHub HTTP $code: ${String(bytes, Charsets.UTF_8).take(300)}")
+            return bytes
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
+
+internal object AiChatApi {
+    fun endpoint(input: String, protocol: String): String {
+        val uri = java.net.URI(input.trim())
+        require(uri.scheme in setOf("https", "http") && !uri.host.isNullOrBlank() &&
+                uri.rawUserInfo == null && uri.rawFragment == null && uri.rawQuery == null) {
+            "请输入有效的 HTTP/HTTPS API 地址"
+        }
+        val suffix = if (protocol == "responses") "/responses" else "/chat/completions"
+        var path = uri.path.orEmpty().trimEnd('/')
+        path = path.removeSuffix("/chat/completions").removeSuffix("/responses").removeSuffix("/models")
+        if (path.isEmpty()) path = "/v1"
+        val route = if (path.endsWith("/v1")) suffix else "/v1$suffix"
+        return java.net.URI(uri.scheme, null, uri.host, uri.port, path + route, null, null).toString()
+    }
+
+    fun modelsEndpoint(input: String): String {
+        val uri = java.net.URI(input.trim())
+        require(uri.scheme in setOf("https", "http") && !uri.host.isNullOrBlank() &&
+                uri.rawUserInfo == null && uri.rawFragment == null && uri.rawQuery == null) {
+            "请输入有效的 HTTP/HTTPS API 地址"
+        }
+        var path = uri.path.orEmpty().trimEnd('/')
+        path = path.removeSuffix("/chat/completions").removeSuffix("/responses").removeSuffix("/models")
+        if (path.isEmpty()) path = "/v1"
+        val route = if (path.endsWith("/v1")) "/models" else "/v1/models"
+        return java.net.URI(uri.scheme, null, uri.host, uri.port, path + route, null, null).toString()
+    }
+
+    fun parseModels(body: String): List<String> {
+        val data = JSONObject(body).optJSONArray("data") ?: JSONArray()
+        return (0 until data.length()).mapNotNull { data.optJSONObject(it)?.optString("id") }
+                .map(String::trim).filter(String::isNotBlank).distinct().sorted()
+    }
+
+    fun fetchModels(input: String, key: String): List<String> {
+        require(key.isNotBlank()) { "请先填写 API Key" }
+        val connection = (URL(modelsEndpoint(input)).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 15_000
+            readTimeout = 30_000
+            setRequestProperty("Authorization", "Bearer $key")
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText().take(1_048_576) }.orEmpty()
+            if (code !in 200..299) throw IllegalStateException("模型列表请求失败（HTTP $code）：${response.take(300)}")
+            val models = parseModels(response)
+            require(models.isNotEmpty()) { "API 未返回可用模型" }
+            return models
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
+
+/** 指定会话自动对话：调用 OpenAI 兼容 API，Skill 作为系统提示的可替换能力说明。 */
 internal class AiChatFeature : Feature {
     override val spec = WeChatFeatures.AI_CHAT
     private val worker = ThreadPoolExecutor(1, 1, 30L, TimeUnit.SECONDS, ArrayBlockingQueue(24),
@@ -186,6 +364,8 @@ internal class AiChatFeature : Feature {
             if (message.isSend != 0 || message.type and 65535 != 1) return@subscribe
             val talker = message.talker?.takeIf(String::isNotBlank) ?: return@subscribe
             val owner = SelfAccount.wxid(application).takeIf(String::isNotBlank) ?: return@subscribe
+            if ((talker.endsWith("@chatroom") || talker.endsWith("@im.chatroom")) &&
+                    !AiChatMention.mentionsSelf(message.content, owner)) return@subscribe
             if (!FeatureSwitch.on(context.config, spec.configKey, false)) return@subscribe
             worker.execute { answer(application, context, owner, talker, message) }
         }
@@ -202,8 +382,7 @@ internal class AiChatFeature : Feature {
             if (!active(context, featureContext, owner, talker)) return
             val settings = AiChatSettingsStore.load(context, owner)
             if (talker !in settings.conversations || settings.key.isBlank() || settings.model.isBlank()) return
-            val text = MessageXml.groupPrefix(message.content, message.isSend).orEmpty()
-                    .substringAfter('\n', MessageXml.groupPrefix(message.content, message.isSend).orEmpty())
+            val text = AiChatMention.clean(MessageXml.bodyOf(message.content, message.isSend))
                     .trim().takeIf(String::isNotBlank) ?: return
             val response = request(settings, owner, talker, text)
             if (response.isBlank() || !active(context, featureContext, owner, talker)) return
@@ -222,12 +401,13 @@ internal class AiChatFeature : Feature {
                             .getOrDefault(false)
 
     private fun request(settings: AiChatSettings, owner: String, talker: String, text: String): String {
-        val endpoint = chatEndpoint(settings.endpoint)
+        val endpoint = AiChatApi.endpoint(settings.endpoint, settings.protocol)
         val prefs = AccountData.preferences(requireNotNull(app), AI_CHAT_NAMESPACE, owner)
         val historyKey = "history_" + java.security.MessageDigest.getInstance("SHA-256")
                 .digest(talker.toByteArray()).joinToString("") { "%02x".format(it) }
         val history = runCatching { JSONArray(prefs.getString(historyKey, "[]").orEmpty()) }.getOrDefault(JSONArray())
-        val messages = JSONArray().put(JSONObject().put("role", "system").put("content", systemPrompt(settings)))
+        val system = systemPrompt(settings)
+        val messages = JSONArray().put(JSONObject().put("role", "system").put("content", system))
         (maxOf(0, history.length() - AI_CHAT_MAX_HISTORY)..history.length() - 1).forEach { index ->
             if (index >= 0) messages.put(history.getJSONObject(index))
         }
@@ -241,20 +421,43 @@ internal class AiChatFeature : Feature {
             setRequestProperty("Authorization", "Bearer ${settings.key}")
         }
         try {
-            val body = JSONObject().put("model", settings.model).put("messages", messages)
-                    .put("temperature", 0.7).put("max_tokens", 1200).toString().toByteArray(Charsets.UTF_8)
+            val requestBody = if (settings.protocol == "responses") {
+                val input = JSONArray()
+                for (index in 1 until messages.length()) input.put(messages.getJSONObject(index))
+                JSONObject().put("model", settings.model).put("instructions", system)
+                        .put("input", input).put("max_output_tokens", 1200)
+            } else {
+                JSONObject().put("model", settings.model).put("messages", messages)
+                        .put("temperature", 0.7).put("max_tokens", 1200)
+            }
+            val body = requestBody.toString().toByteArray(Charsets.UTF_8)
             connection.outputStream.use { it.write(body) }
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val responseBody = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText().take(256_000) }.orEmpty()
             if (code !in 200..299) throw IllegalStateException("API HTTP $code: ${responseBody.take(300)}")
-            val reply = JSONObject(responseBody).optJSONArray("choices")?.optJSONObject(0)
-                    ?.optJSONObject("message")?.opt("content")?.let { value ->
-                        if (value is String) value else (value as? JSONArray)?.let { array ->
-                            (0 until array.length()).mapNotNull { array.optJSONObject(it)?.optString("text") }
-                                    .filter(String::isNotBlank).joinToString("\n")
+            val root = JSONObject(responseBody)
+            val reply = if (settings.protocol == "responses") {
+                root.optString("output_text").takeIf(String::isNotBlank) ?: buildString {
+                    val output = root.optJSONArray("output") ?: JSONArray()
+                    for (i in 0 until output.length()) {
+                        val content = output.optJSONObject(i)?.optJSONArray("content") ?: continue
+                        for (j in 0 until content.length()) {
+                            val item = content.optJSONObject(j) ?: continue
+                            if (item.optString("type") in setOf("output_text", "text")) {
+                                append(item.optString("text"))
+                            }
                         }
-                    }.orEmpty().trim()
+                    }
+                }
+            } else {
+                root.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.opt("content")?.let { value ->
+                    if (value is String) value else (value as? JSONArray)?.let { array ->
+                        (0 until array.length()).mapNotNull { array.optJSONObject(it)?.optString("text") }
+                                .filter(String::isNotBlank).joinToString("\n")
+                    }
+                }.orEmpty()
+            }.trim()
             require(reply.isNotBlank()) { "API 没有返回文本回复" }
             synchronized(AiChatFeature::class.java) {
                 history.put(JSONObject().put("role", "user").put("content", text.take(6000)))
@@ -280,18 +483,4 @@ internal class AiChatFeature : Feature {
         append("\n\n只根据可用信息回答，不得声称执行了未提供的操作或工具。回复使用纯文本。")
     }.take(AI_CHAT_MAX_SKILL_CHARS * 2)
 
-    private fun chatEndpoint(input: String): String {
-        val url = java.net.URI(input.trim())
-        require(url.scheme in setOf("https", "http") && !url.host.isNullOrBlank() &&
-                url.rawUserInfo == null && url.rawFragment == null && url.rawQuery == null) {
-            "请输入有效的 HTTP/HTTPS Chat Completions 地址"
-        }
-        val path = url.path.orEmpty().trimEnd('/')
-        return when {
-            path.endsWith("/chat/completions") -> input.trim()
-            path.endsWith("/v1") -> input.trimEnd('/') + "/chat/completions"
-            path.isEmpty() -> input.trimEnd('/') + "/v1/chat/completions"
-            else -> input.trimEnd('/') + "/chat/completions"
-        }
-    }
 }

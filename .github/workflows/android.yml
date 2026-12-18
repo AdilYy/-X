@@ -43,10 +43,54 @@ jobs:
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1 || true
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platforms;android-37.2" "build-tools;36.0.0" "platform-tools"
       - uses: gradle/actions/setup-gradle@v4
+      - name: Configure release signing
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_JKS_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              case "$name" in
+                KEYSTORE_BASE64) echo "Missing GitHub Actions secret: RELEASE_JKS_B64" >&2 ;;
+                KEYSTORE_PASSWORD) echo "Missing GitHub Actions secret: RELEASE_KEYSTORE_PASSWORD" >&2 ;;
+                KEY_ALIAS) echo "Missing GitHub Actions secret: RELEASE_KEY_ALIAS" >&2 ;;
+                KEY_PASSWORD) echo "Missing GitHub Actions secret: RELEASE_KEY_PASSWORD" >&2 ;;
+              esac
+              exit 1
+            fi
+          done
+          KEYSTORE_PATH="$RUNNER_TEMP/release-signing.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          keytool -list -keystore "$KEYSTORE_PATH" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          {
+            printf 'ANDROID_KEYSTORE_PATH=%s\n' "$KEYSTORE_PATH"
+            printf 'ANDROID_KEYSTORE_PASSWORD=%s\n' "$KEYSTORE_PASSWORD"
+            printf 'ANDROID_KEY_ALIAS=%s\n' "$KEY_ALIAS"
+            printf 'ANDROID_KEY_PASSWORD=%s\n' "$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
       - name: Build and test
-        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest --console=plain
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest --console=plain
+          else
+            ./gradlew --no-daemon :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest --console=plain
+          fi
+      - name: Verify signed release APK
+        if: github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          "$ANDROID_SDK_ROOT/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
         with:
           name: x-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error

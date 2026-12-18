@@ -41,4 +41,10 @@ class AiChatSkillImportTest {
             AiChatSkillImport.parse("large.md", ByteArray(AiChatSkillImport.MAX_BYTES + 1))
         }
     }
+
+    @Test
+    fun acceptsRepositorySizedSkillMarkdown() {
+        val content = "# Large Skill\n" + "x".repeat(75_000)
+        assertEquals(content, AiChatSkillImport.parse("large.md", content.toByteArray()).content)
+    }
 }

@@ -1,0 +1,36 @@
+package com.x.feature.wechat
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AiChatApiTest {
+    @Test
+    fun resolvesChatCompletionsAndResponsesEndpoints() {
+        assertEquals("https://api.example/v1/chat/completions",
+                AiChatApi.endpoint("https://api.example/v1", "chat_completions"))
+        assertEquals("https://api.example/v1/responses",
+                AiChatApi.endpoint("https://api.example/v1/chat/completions", "responses"))
+        assertEquals("https://api.example/proxy/v1/responses",
+                AiChatApi.endpoint("https://api.example/proxy", "responses"))
+        assertEquals("https://api.example/v1/models",
+                AiChatApi.modelsEndpoint("https://api.example/v1/responses"))
+    }
+
+    @Test
+    fun parsesAndSortsModelIds() {
+        assertEquals(listOf("gpt-a", "gpt-b"), AiChatApi.parseModels(
+                """{"data":[{"id":"gpt-b"},{"id":"gpt-a"},{"id":"gpt-b"},{"name":"ignored"}]}"""
+        ))
+    }
+
+    @Test
+    fun onlyMatchesSelfInGroupMentionList() {
+        val message = "sender:\n<atuserlist><![CDATA[wxid_other,wxid_me]]></atuserlist>@Me\u2005hello"
+        assertTrue(AiChatMention.mentionsSelf(message, "wxid_me"))
+        assertFalse(AiChatMention.mentionsSelf(message, "wxid_not_me"))
+        assertFalse(AiChatMention.mentionsSelf("sender:\n@wxid_me hello", "wxid_me"))
+        assertEquals("sender:\n@Me\u2005hello", AiChatMention.clean(message))
+    }
+}

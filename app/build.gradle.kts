@@ -21,6 +21,14 @@ val keystoreFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().apply {
     if (keystoreFile.exists()) keystoreFile.inputStream().use { load(it) }
 }
+val releaseStorePath = keystoreProps.getProperty("storeFile")?.takeIf(String::isNotBlank)
+        ?: System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf(String::isNotBlank)
+val releaseStorePassword = keystoreProps.getProperty("storePassword")
+        ?: System.getenv("ANDROID_KEYSTORE_PASSWORD")
+val releaseKeyAlias = keystoreProps.getProperty("keyAlias")
+        ?: System.getenv("ANDROID_KEY_ALIAS")
+val releaseKeyPassword = keystoreProps.getProperty("keyPassword")
+        ?: System.getenv("ANDROID_KEY_PASSWORD")
 
 android {
     namespace = "com.x"
@@ -45,12 +53,14 @@ android {
 
     signingConfigs {
         create("release") {
-            val storePath = keystoreProps.getProperty("storeFile")
-            if (!storePath.isNullOrBlank()) {
-                storeFile = file(storePath)
-                storePassword = keystoreProps.getProperty("storePassword")
-                keyAlias = keystoreProps.getProperty("keyAlias")
-                keyPassword = keystoreProps.getProperty("keyPassword")
+            if (!releaseStorePath.isNullOrBlank()) {
+                require(!releaseStorePassword.isNullOrBlank()) { "Release signing requires storePassword" }
+                require(!releaseKeyAlias.isNullOrBlank()) { "Release signing requires keyAlias" }
+                require(!releaseKeyPassword.isNullOrBlank()) { "Release signing requires keyPassword" }
+                storeFile = file(releaseStorePath)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
             }
         }
     }
@@ -78,7 +88,7 @@ android {
                     getDefaultProguardFile("proguard-android-optimize.txt"),
                     "proguard-rules.pro"
             )
-            if (!keystoreProps.getProperty("storeFile").isNullOrBlank()) {
+            if (!releaseStorePath.isNullOrBlank()) {
                 signingConfig = signingConfigs.getByName("release")
             }
         }

@@ -25,9 +25,9 @@ internal val changelogEntries = listOf(
                         ChangelogItem("公众号去水印", "跳过已适配的公众号图片动态水印绘制，原图自带水印不受影响。"),
                         ChangelogItem("自动原图", "大图页按资源名与按钮文案查找「查看原图」入口，翻页继续生效。"),
                         ChangelogItem("微信强保活", "可分别设置前台服务、WakeLock、看门狗、网络心跳与 Root 选项，提高息屏存活率。"),
-                        ChangelogItem("智能对话", "配置 OpenAI 兼容 API，为选定微信会话自动生成回复，按账号保留最近 6 轮上下文。"),
-                        ChangelogItem("Skill", "支持导入 SKILL.md 或包含该文件的 ZIP；API Key 使用 Android Keystore 加密保存。"),
-                        ChangelogItem("功能列表", "移除顶部分类栏，所有功能改为平铺列表并保留搜索。"),
+                        ChangelogItem("智能对话", "支持 Chat Completions / Responses 和在线获取模型；群聊仅在 @ 当前账号时回复。"),
+                        ChangelogItem("Skill", "支持导入文件、ZIP 或从 GitHub 仓库安装 SKILL.md。"),
+                        ChangelogItem("功能列表", "移除顶部分类栏，保留功能小标题并平铺展示，搜索继续覆盖全部功能。"),
                         ChangelogItem("群成员动态", "修复群成员数据读取问题。")
                 )
         ),

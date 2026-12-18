@@ -31,6 +31,8 @@ import com.x.feature.wechat.WeChatStepMath
 import com.x.feature.wechat.WeChatStepRuntime
 import com.x.feature.wechat.AiChatSettings
 import com.x.feature.wechat.AiChatSettingsStore
+import com.x.feature.wechat.AiChatApi
+import com.x.feature.wechat.AiChatRepositoryImport
 import com.x.feature.wechat.AiChatSkillImport
 import com.x.feature.wechat.AiChatSkill
 import com.x.feature.wechat.HostConversation
@@ -686,6 +688,47 @@ internal fun AiChatDetailScreen(
         }
     }
 
+    fun fetchModels() {
+        if (busy) return
+        busy = true
+        val endpoint = settings.endpoint
+        val key = settings.key
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { AiChatApi.fetchModels(endpoint, key) } }
+            busy = false
+            if (SelfAccount.wxid(context) != owner) return@launch
+            result.onSuccess { models ->
+                dialogs.choose("选择模型", models.map { XChoiceOverlay.Choice(it, it) }, settings.model) { model ->
+                    settings = settings.copy(model = model)
+                }
+            }.onFailure { Toast.makeText(context, it.message ?: "获取模型列表失败", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    fun addSkill(skill: AiChatSkill, successPrefix: String) {
+        val updated = (settings.skills.filterNot { it.name == skill.name } + skill).take(20)
+        if (updated.sumOf { it.content.length } > AiChatSkillImport.MAX_TOTAL_CHARS) {
+            importError = "已达到 Skill 总容量上限，移除其他 Skill 后再安装"
+            return
+        }
+        settings = settings.copy(skills = updated)
+        importError = ""
+        Toast.makeText(context, "$successPrefix：${skill.name}", Toast.LENGTH_SHORT).show()
+    }
+
+    fun installGithubSkill(url: String) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { AiChatRepositoryImport.install(url) } }
+            busy = false
+            if (SelfAccount.wxid(context) != owner) return@launch
+            result.onSuccess { skill ->
+                addSkill(skill, "已安装 GitHub Skill")
+            }.onFailure { importError = it.message ?: "GitHub Skill 安装失败" }
+        }
+    }
+
     fun importSkill() {
         val activity = context.findScriptImportActivity()
         if (activity == null) {
@@ -720,9 +763,7 @@ internal fun AiChatDetailScreen(
                         }
                         if (SelfAccount.wxid(context) != owner) return@launch
                         skill.onSuccess { value ->
-                            settings = settings.copy(skills = (settings.skills.filterNot { it.name == value.name } + value).take(20))
-                            importError = ""
-                            Toast.makeText(context, "已导入 Skill：${value.name}", Toast.LENGTH_SHORT).show()
+                            addSkill(value, "已导入 Skill")
                         }.onFailure { importError = it.message ?: "Skill 导入失败" }
                     }
                 }) {
@@ -744,17 +785,26 @@ internal fun AiChatDetailScreen(
     }) {
         unavailableNotice(feature, "当前微信版本缺少消息监听或文本发送接口。")
         featureMaster(feature,
-                summary = "接入 OpenAI 兼容 API，按会话保留短期上下文，并用 Skill 定义助手的角色和能力。",
+                summary = "接入 Chat Completions / Responses API，按会话保留短期上下文，并用 Skill 定义助手的角色和能力。",
                 checked = enabled, onChange = { enabled = it })
         group(title = "API") {
-            XTextFieldRow("Chat Completions 地址", icon = XIcons.Link, value = settings.endpoint,
+            XTextFieldRow("API 地址", icon = XIcons.Link, value = settings.endpoint,
                     placeholder = "https://api.openai.com/v1/chat/completions", enabled = feature.switchEnabled,
                     onValueChange = { settings = settings.copy(endpoint = it) })
             XTextFieldRow("API Key", value = settings.key, placeholder = "sk-…", secret = true,
                     enabled = feature.switchEnabled, onValueChange = { settings = settings.copy(key = it) })
             XTextFieldRow("模型 ID", value = settings.model, placeholder = "例如 gpt-4o-mini",
                     enabled = feature.switchEnabled, onValueChange = { settings = settings.copy(model = it) })
-            XTextRow("协议", "OpenAI Chat Completions；地址支持根地址、/v1 或完整 /chat/completions")
+            XArrowRow("获取模型", if (busy) "正在读取模型列表…" else "使用当前 API 地址和密钥获取可选模型",
+                    icon = XIcons.Download, enabled = feature.switchEnabled && !busy, onClick = ::fetchModels)
+            XArrowRow("接口协议", if (settings.protocol == "responses") "OpenAI Responses" else "OpenAI Chat Completions",
+                    icon = XIcons.Settings, enabled = feature.switchEnabled && !busy, onClick = {
+                        dialogs.choose("接口协议", listOf(
+                                XChoiceOverlay.Choice("chat_completions", "Chat Completions", "兼容 /chat/completions"),
+                                XChoiceOverlay.Choice("responses", "Responses", "兼容 /responses")
+                        ), settings.protocol) { protocol -> settings = settings.copy(protocol = protocol) }
+                    })
+            XTextRow("协议支持", "Chat Completions 与 Responses；模型列表通过 /models 获取")
         }
         group(title = "对话行为") {
             XTextFieldRow("系统提示词", icon = XIcons.Messages, value = settings.prompt,
@@ -765,13 +815,19 @@ internal fun AiChatDetailScreen(
                     summary = if (settings.conversations.isEmpty()) "未选择，不会自动回复" else "已选择 ${settings.conversations.size} 个好友或群聊",
                     icon = XIcons.Members, enabled = feature.switchEnabled && !busy,
                     onClick = ::selectConversations)
-            if (busy) XTextRow("正在读取好友与群聊…")
+            if (busy) XTextRow("正在加载…", "读取会话、获取模型或安装 Skill")
         }
         group(title = "Skills · ${settings.skills.size}") {
-            XTextRow("导入格式", "选择 SKILL.md，或选择包含 SKILL.md 的 Skill ZIP。Skill 内容会并入系统指令。")
+            XTextRow("安装来源", "支持本地 SKILL.md / ZIP，以及含 SKILL.md 的 GitHub 仓库；最多保存 20 个 Skill。")
             XArrowRow("导入 Skill", "Markdown / ZIP，单个文件最大 1 MiB", icon = XIcons.AddCircle,
                     enabled = feature.switchEnabled && settings.skills.size < 20, onClick = ::importSkill)
-            if (importError.isNotBlank()) XTextRow("Skill 导入失败", importError, XIcons.Warning)
+            XArrowRow("从 GitHub 安装", "粘贴仓库地址或包含 Skill 的目录地址", icon = XIcons.Link,
+                    enabled = feature.switchEnabled && !busy && settings.skills.size < 20, onClick = {
+                        dialogs.edit("安装 GitHub Skill", "", "https://github.com/owner/repository", limit = 512) {
+                            installGithubSkill(it)
+                        }
+                    })
+            if (importError.isNotBlank()) XTextRow("Skill 安装失败", importError, XIcons.Warning)
             settings.skills.forEach { skill ->
                 XArrowRow(skill.name, "${skill.content.length} 字 · 点按移除", icon = XIcons.Document,
                         enabled = feature.switchEnabled, onClick = {
@@ -781,7 +837,8 @@ internal fun AiChatDetailScreen(
         }
         group {
             XTextRow("会话记忆", "每个会话保留最近 6 轮问答，按当前微信账号隔离。API Key 由 Android Keystore 加密保存。")
-            XTextRow("自动回复范围", "仅处理已选择会话中的新收到文字消息；发送失败或 API 异常时记入日志，不循环回复自己发送的消息。")
+            XTextRow("自动回复范围", "私聊按已选会话触发；群聊仅在新消息 @ 当前账号时触发。")
+            XTextRow("消息处理", "仅处理文字消息；发送失败或 API 异常时记入日志，不循环回复自己发送的消息。")
         }
         featureFooter(feature)
     }
