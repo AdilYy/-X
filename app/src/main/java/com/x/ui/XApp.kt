@@ -687,8 +687,8 @@ private fun FeatureDetailContent(
         onOpenAvailability: () -> Unit,
         onBack: () -> Unit
 ) {
-    if (feature.id == "script_plugins") {
-        ScriptPluginsDetailScreen(
+    if (feature.id == "ai_chat") {
+        AiChatDetailScreen(
                 feature = feature,
                 onToggleFeature = onToggleFeature,
                 scrollBehavior = scrollBehavior,

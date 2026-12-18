@@ -54,7 +54,7 @@ class FeatureSearchTest {
     fun featureCategoriesSeparateContactsAndUtilities() {
         assertEquals(FeatureGroup.CONTACTS, featureGroup("group_activity", "OTHER"))
         assertEquals(FeatureGroup.CONTACTS, featureGroup("profile_id", "OTHER"))
-        assertEquals(FeatureGroup.TOOLS, featureGroup("script_plugins", "OTHER"))
+        assertEquals(FeatureGroup.TOOLS, featureGroup("ai_chat", "OTHER"))
         assertEquals(FeatureGroup.TOOLS, featureGroup("qq_disable_hot_patch", "OTHER"))
         assertEquals(FeatureGroup.CHAT, featureGroup("qq_repeat", "CHAT"))
         assertEquals(FeatureGroup.OTHER, featureGroup("unclassified", "UNKNOWN"))

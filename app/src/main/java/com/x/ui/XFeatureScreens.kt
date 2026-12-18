@@ -30,10 +30,7 @@ internal fun FeaturesScreen(
         onOpen: (FeatureUi) -> Unit, onToggle: (String, Boolean) -> Unit
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    var category by rememberSaveable { mutableStateOf("") }
-    val groups = remember(features) { featureTabItems(features).groupBy { it.group } }
-    val categories = remember(groups) { FeatureGroup.entries.filter { it in groups } }
-    val selected = categories.firstOrNull { it.name == category } ?: categories.firstOrNull()
+    val items = remember(features) { featureTabItems(features) }
     val listState = rememberLazyListState()
     val searchList = rememberLazyListState()
     val words = query.trim()
@@ -42,21 +39,13 @@ internal fun FeaturesScreen(
         if (words.isBlank()) emptyList() else search?.find(words).orEmpty()
     }
     val keyboard = LocalSoftwareKeyboardController.current
-    val tabLabels = remember(categories) { categories.map { it.title } }
     fun expand(active: Boolean) {
         if (!active) keyboard?.hide()
         onSearchChange(active)
     }
-    fun selectPage(index: Int) {
-        val next = categories.getOrNull(index) ?: return
-        if (next == selected) return
-        category = next.name
-        listState.requestScrollToItem(0)
-    }
     LaunchedEffect(searching, words) {
         if (searching) searchList.requestScrollToItem(0) else query = ""
     }
-    val sections = remember(selected, groups) { groups[selected].orEmpty().groupBy { it.sectionTitle() } }
     Scaffold(topBar = {
         Column {
             XTopBar(if (searching) "搜索功能" else title, scrollBehavior, actions = {
@@ -74,10 +63,6 @@ internal fun FeaturesScreen(
                             expanded = true, onExpandedChange = ::expand, onSearch = { keyboard?.hide() })
                     LaunchedEffect(focus) { focus.requestFocus() }
                 }
-            } else if (categories.size > 1) {
-                XTabs(tabLabels, categories.indexOf(selected), onSelected = ::selectPage,
-                        modifier = Modifier.background(MiuixTheme.colorScheme.surface).padding(vertical = 6.dp),
-                        dragToSelect = false)
             }
         }
     }) { padding ->
@@ -89,9 +74,8 @@ internal fun FeaturesScreen(
                     if (hits.isEmpty()) XTextRow("没有相关功能", "换个关键词试试")
                     hits.forEach { feature -> key(feature.id) { FeatureRow(feature, true, onOpen, onToggle) } }
                 }
-            } else sections.forEach { (section, items) ->
-                val count = items.count { it.enabled }
-                group(title = "$section · 已开启 $count/${items.size}", key = section) {
+            } else {
+                group(key = "all_features") {
                     items.forEach { feature ->
                         key(feature.id) { FeatureRow(feature, onOpen = onOpen, onToggle = onToggle) }
                     }

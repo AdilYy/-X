@@ -28,7 +28,7 @@ import com.x.feature.wechat.FakeMiniProgramBaseLibFeature
 import com.x.feature.wechat.GameEmojiFeature
 import com.x.feature.wechat.HostDiagnosticsFeature
 import com.x.feature.wechat.MessageTimeFeature
-import com.x.feature.wechat.ScriptPluginsFeature
+import com.x.feature.wechat.AiChatFeature
 import com.x.feature.wechat.MiniProgramSplashAdsFeature
 import com.x.feature.wechat.MiniProgramVideoAdsFeature
 import com.x.feature.wechat.MiniProgramEmbeddedAdsFeature
@@ -326,7 +326,7 @@ class FeatureManager(
                     DisableHotUpdateFeature(),
                     AutoOriginalImageFeature(),
                     WeChatKeepAliveFeature(),
-                    ScriptPluginsFeature(),
+                    AiChatFeature(),
                     FakeMiniProgramBaseLibFeature(),
                     BizImageWatermarkFeature(),
                     RemoveForwardLimitFeature(),

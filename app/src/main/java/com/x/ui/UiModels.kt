@@ -124,7 +124,7 @@ internal fun FeatureUi.sectionTitle(): String = when (id) {
     "article_ads", "official_feed_ads" -> "公众号"
     "remove_moments_ads" -> "朋友圈"
     "fake_location", "game_emoji", "fake_scan_camera" -> "位置与互动"
-    "wechat_step", "wechat_keep_alive", "script_plugins" -> "微信工具"
+    "wechat_step", "wechat_keep_alive", "ai_chat" -> "微信工具"
     "fake_mini_program_base_lib", "wechat_biz_image_watermark" -> "兼容与媒体"
     else -> when (group) {
         FeatureGroup.CHAT -> "聊天消息"
@@ -141,7 +141,7 @@ internal fun featureGroup(id: String, declaredGroup: String): FeatureGroup = whe
         FeatureGroup.CONTACTS
     "tablet_mode", "ext_device_login", "disable_hot_update", "qq_disable_hot_patch",
     "fake_location", "game_emoji", "fake_scan_camera", "wechat_step", "fake_mini_program_base_lib",
-    "wechat_biz_image_watermark", "wechat_keep_alive", "script_plugins" -> FeatureGroup.TOOLS
+    "wechat_biz_image_watermark", "wechat_keep_alive", "ai_chat" -> FeatureGroup.TOOLS
     else -> runCatching { FeatureGroup.valueOf(declaredGroup) }.getOrDefault(FeatureGroup.OTHER)
 }
 

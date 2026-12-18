@@ -543,16 +543,16 @@ object WeChatFeatures {
             configKey = "feature_wechat_keep_alive_enabled"
     )
 
-    /** ??????????????????? */
-    val SCRIPT_PLUGINS = FeatureSpec(
-            id = "script_plugins",
-            label = "脚本插件",
-            summary = "管理本地脚本，并在新消息到达时运行已启用插件",
-            defaultEnabled = XConfig.DEFAULT_SCRIPT_PLUGINS,
+    /** 智能对话：通过兼容 API 和可导入 Skill 回复指定会话。 */
+    val AI_CHAT = FeatureSpec(
+            id = "ai_chat",
+            label = "智能对话",
+            summary = "接入聊天 API 和 Skill，为选定的微信好友或群聊自动生成回复",
+            defaultEnabled = false,
             requiredTargets = listOf("message_identity", "ai_message_insert", "ai_text_scene", "net_scene_queue"),
             hostId = HOST_ID,
             group = "OTHER",
-            configKey = XConfig.KEY_SCRIPT_PLUGINS
+            configKey = "feature_ai_chat_enabled"
     )
 
     /** 全部功能。 */
@@ -574,7 +574,7 @@ object WeChatFeatures {
             AUTO_ORIGINAL_IMAGE,
             FAKE_MINI_PROGRAM_BASE_LIB, BIZ_IMAGE_WATERMARK,
             WECHAT_KEEP_ALIVE,
-            SCRIPT_PLUGINS,
+            AI_CHAT,
             PLUS_MENU, SETTINGS_ENTRY
     )
 

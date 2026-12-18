@@ -131,8 +131,6 @@ kotlin {
 
 dependencies {
     compileOnly("io.github.libxposed:api:102.0.0")
-    implementation("org.mozilla:rhino:1.7.15")
-
     implementation("io.github.libxposed:service:102.0.0")
 
     // 宿主类、方法与调用关系的运行时锚点查询。

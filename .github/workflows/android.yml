@@ -44,9 +44,9 @@ jobs:
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platforms;android-37.2" "build-tools;36.0.0" "platform-tools"
       - uses: gradle/actions/setup-gradle@v4
       - name: Build and test
-        run: ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest --console=plain
+        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest --console=plain
       - uses: actions/upload-artifact@v4
         with:
-          name: x-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: x-release-apk
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error

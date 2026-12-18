@@ -29,10 +29,12 @@ import com.x.feature.wechat.StepQuietWindow
 import com.x.feature.wechat.WeChatStepFeature
 import com.x.feature.wechat.WeChatStepMath
 import com.x.feature.wechat.WeChatStepRuntime
-import com.x.feature.wechat.ScriptPlugin
-import com.x.feature.wechat.ScriptPluginImport
-import com.x.feature.wechat.ScriptPluginRules
-import com.x.feature.wechat.ScriptPluginStore
+import com.x.feature.wechat.AiChatSettings
+import com.x.feature.wechat.AiChatSettingsStore
+import com.x.feature.wechat.AiChatSkillImport
+import com.x.feature.wechat.AiChatSkill
+import com.x.feature.wechat.HostConversation
+import com.x.feature.wechat.HostWriteRuntime
 import com.x.host.SelfAccount
 import com.x.ui.components.XDialogActions
 import com.x.ui.components.XDialogForm
@@ -47,15 +49,13 @@ import com.x.ui.components.XTextRow
 import com.x.ui.components.XArrowRow
 import com.x.ui.components.XTimePicker
 import com.x.ui.components.group
-import java.io.ByteArrayOutputStream
-import java.io.InputStream
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
@@ -631,9 +631,9 @@ internal fun WeChatStepDetailScreen(
     dialogs.Render()
 }
 
-/** 脚本插件管理。 */
+/** 微信 API + Skill 自主对话配置。 */
 @Composable
-internal fun ScriptPluginsDetailScreen(
+internal fun AiChatDetailScreen(
         feature: FeatureUi,
         onToggleFeature: (String, Boolean) -> Unit,
         scrollBehavior: ScrollBehavior,
@@ -643,75 +643,53 @@ internal fun ScriptPluginsDetailScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var enabled by rememberSaveable(feature.id) { mutableStateOf(feature.enabled) }
-    var account by remember(context) { mutableStateOf(SelfAccount.wxid(context)) }
-    DisposableEffect(context) {
-        val stopObserving = SelfAccount.observe(context) { account = SelfAccount.wxid(context) }
-        onDispose(stopObserving)
-    }
-    var plugins by remember(context, account) {
-        mutableStateOf(runCatching {
-            if (account.isBlank()) emptyList() else ScriptPluginStore.load(context, account)
-        }.getOrDefault(emptyList()))
-    }
-    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
-    var editingName by rememberSaveable { mutableStateOf("") }
-    var editingSource by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(account) {
-        editingId = null
-        editingName = ""
-        editingSource = ""
-    }
+    val owner = SelfAccount.wxid(context)
+    var enabled by remember(owner) { mutableStateOf(feature.enabled) }
+    var settings by remember(owner) { mutableStateOf(AiChatSettingsStore.load(context, owner)) }
+    var conversations by remember(owner) { mutableStateOf(emptyList<HostConversation>()) }
+    var contactsLoaded by remember(owner) { mutableStateOf(false) }
+    var busy by remember(owner) { mutableStateOf(false) }
+    var importError by remember(owner) { mutableStateOf("") }
+    val dialogs = remember(owner) { XUiDialogs() }
 
-    fun persist(next: List<ScriptPlugin>): Boolean = runCatching {
-        check(account.isNotBlank() && SelfAccount.wxid(context) == account) { "当前登录账号已变化" }
-        ScriptPluginStore.save(context, account, next)
-        plugins = ScriptPluginStore.load(context, account)
+    fun save(): Boolean = runCatching {
+        check(owner.isNotBlank() && SelfAccount.wxid(context) == owner) { "当前微信账号已变化" }
+        AiChatSettingsStore.save(context, owner, settings)
         true
     }.getOrElse {
-        Toast.makeText(context, it.message ?: "脚本插件保存失败", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, it.message ?: "智能对话设置保存失败", Toast.LENGTH_LONG).show()
         false
     }
 
-    fun importScript(uri: Uri) {
-        val importAccount = account
+    fun loadContacts() {
+        if (busy) return
+        busy = true
         scope.launch {
-            val parsed = runCatching {
-                withContext(Dispatchers.IO) {
-                    val name = context.scriptDisplayName(uri)
-                    val input = context.contentResolver.openInputStream(uri)
-                            ?: error("无法读取所选文件")
-                    val source = input.use(::readBoundedScriptFile)
-                    ScriptPluginImport.parse(name, source)
-                }
-            }.getOrElse {
-                Toast.makeText(context, "脚本导入失败：${it.message ?: "文件格式无效"}", Toast.LENGTH_LONG).show()
-                return@launch
+            val result = withContext(Dispatchers.IO) {
+                runCatching { requireNotNull(HostWriteRuntime.current())
+                        .conversations(owner, contacts = true) }
             }
-            if (importAccount.isBlank() || SelfAccount.wxid(context) != importAccount) {
-                Toast.makeText(context, "当前登录账号已变化，请重新选择文件", Toast.LENGTH_SHORT).show()
-                return@launch
-            }
-            val updated = runCatching {
-                ScriptPluginImport.append(ScriptPluginStore.load(context, importAccount), parsed)
-            }.getOrElse {
-                Toast.makeText(context, "脚本导入失败：${it.message ?: "无法加入脚本"}", Toast.LENGTH_LONG).show()
-                return@launch
-            }
-            if (persist(updated)) {
-                Toast.makeText(context, "已导入 ${parsed.size} 个脚本，默认停用", Toast.LENGTH_SHORT).show()
-            }
+            busy = false
+            if (SelfAccount.wxid(context) != owner) return@launch
+            result.onSuccess { conversations = it; contactsLoaded = true }
+                    .onFailure { Toast.makeText(context, it.message ?: "好友与群聊读取失败", Toast.LENGTH_LONG).show() }
         }
     }
 
-    fun chooseScriptFile() {
-        if (account.isBlank()) {
-            Toast.makeText(context, "当前账号未就绪", Toast.LENGTH_SHORT).show()
+    fun selectConversations() {
+        if (!contactsLoaded) {
+            loadContacts()
             return
         }
+        dialogs.chooseContacts("自动对话会话", conversations, settings.conversations) {
+            settings = settings.copy(conversations = it)
+        }
+    }
+
+    fun importSkill() {
         val activity = context.findScriptImportActivity()
         if (activity == null) {
-            Toast.makeText(context, "无法打开文件选择器", Toast.LENGTH_SHORT).show()
+            importError = "无法打开文件选择器"
             return
         }
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -719,162 +697,100 @@ internal fun ScriptPluginsDetailScreen(
             type = "*/*"
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        if (!HostResultBridge.prepare(activity, SCRIPT_PLUGIN_IMPORT_REQUEST) { result ->
-                    result?.data?.let(::importScript)
+        if (!HostResultBridge.prepare(activity, AI_SKILL_IMPORT_REQUEST) { result ->
+                    val uri = result?.data ?: return@prepare
+                    val fileName = context.scriptDisplayName(uri)
+                    scope.launch {
+                        val skill = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val input = context.contentResolver.openInputStream(uri) ?: error("无法读取 Skill 文件")
+                                val bytes = input.use { stream ->
+                                    val output = java.io.ByteArrayOutputStream()
+                                    val buffer = ByteArray(8192)
+                                    while (true) {
+                                        val count = stream.read(buffer)
+                                        if (count < 0) break
+                                        require(output.size() + count <= AiChatSkillImport.MAX_BYTES) { "Skill 文件最大 1 MiB" }
+                                        output.write(buffer, 0, count)
+                                    }
+                                    output.toByteArray()
+                                }
+                                AiChatSkillImport.parse(fileName, bytes)
+                            }
+                        }
+                        if (SelfAccount.wxid(context) != owner) return@launch
+                        skill.onSuccess { value ->
+                            settings = settings.copy(skills = (settings.skills.filterNot { it.name == value.name } + value).take(20))
+                            importError = ""
+                            Toast.makeText(context, "已导入 Skill：${value.name}", Toast.LENGTH_SHORT).show()
+                        }.onFailure { importError = it.message ?: "Skill 导入失败" }
+                    }
                 }) {
-            Toast.makeText(context, "宿主尚未准备好，请稍后再导入", Toast.LENGTH_SHORT).show()
+            importError = "宿主文件选择器尚未就绪"
             return
         }
         try {
             @Suppress("DEPRECATION")
-            activity.startActivityForResult(intent, SCRIPT_PLUGIN_IMPORT_REQUEST)
+            activity.startActivityForResult(intent, AI_SKILL_IMPORT_REQUEST)
         } catch (error: Throwable) {
-            HostResultBridge.cancel(SCRIPT_PLUGIN_IMPORT_REQUEST)
-            Toast.makeText(context, "打开文件选择器失败：${error.message.orEmpty()}", Toast.LENGTH_LONG).show()
+            HostResultBridge.cancel(AI_SKILL_IMPORT_REQUEST)
+            importError = error.message ?: "文件选择器打开失败"
         }
     }
 
-    FeatureSettingsPage(scrollBehavior, topInset, contentBottomPadding, onBack, save = {
+    FeatureSettingsPage(scrollBehavior, topInset, contentBottomPadding, onBack, canSave = !busy, save = {
+        if (!save()) return@FeatureSettingsPage
         if (enabled != feature.enabled) onToggleFeature(feature.id, enabled)
     }) {
-        unavailableNotice(feature, "当前宿主版本没有找到消息入库或文本发送接口。")
-        group(title = "运行") {
-            XSwitchRow(
-                    title = "脚本插件",
-                    summary = "新收到的消息触发已启用脚本；脚本可记录日志、提示或回复文本",
-                    icon = XIcons.Document,
-                    checked = enabled,
-                    enabled = feature.switchEnabled,
-                    onCheckedChange = { enabled = it }
-            )
-            XTextRow(
-                    title = "脚本入口",
-                    summary = "每个脚本实现 onMessage(message, api)。api 提供 log(text)、toast(text)、reply(text)。",
-                    icon = XIcons.Info
-            )
+        unavailableNotice(feature, "当前微信版本缺少消息监听或文本发送接口。")
+        featureMaster(feature,
+                summary = "接入 OpenAI 兼容 API，按会话保留短期上下文，并用 Skill 定义助手的角色和能力。",
+                checked = enabled, onChange = { enabled = it })
+        group(title = "API") {
+            XTextFieldRow("Chat Completions 地址", icon = XIcons.Link, value = settings.endpoint,
+                    placeholder = "https://api.openai.com/v1/chat/completions", enabled = feature.switchEnabled,
+                    onValueChange = { settings = settings.copy(endpoint = it) })
+            XTextFieldRow("API Key", value = settings.key, placeholder = "sk-…", secret = true,
+                    enabled = feature.switchEnabled, onValueChange = { settings = settings.copy(key = it) })
+            XTextFieldRow("模型 ID", value = settings.model, placeholder = "例如 gpt-4o-mini",
+                    enabled = feature.switchEnabled, onValueChange = { settings = settings.copy(model = it) })
+            XTextRow("协议", "OpenAI Chat Completions；地址支持根地址、/v1 或完整 /chat/completions")
         }
-        group(title = "当前账号的脚本 · ${plugins.size}/${ScriptPluginRules.MAX_PLUGINS}") {
-            if (account.isBlank()) XTextRow("当前账号未就绪", "登录微信后才能读取或保存脚本", XIcons.Info)
-            if (plugins.isEmpty() && account.isNotBlank()) XTextRow("还没有脚本", "新建后保存并启用即可处理新消息", XIcons.Notes)
-            plugins.forEach { plugin ->
-                XSwitchRow(
-                        title = plugin.name,
-                        summary = if (plugin.enabled) "处理收到的新消息 · 点按下方编辑" else "已停用 · 点按下方编辑",
-                        icon = XIcons.Document,
-                        checked = plugin.enabled,
-                        enabled = feature.switchEnabled && account.isNotBlank(),
-                        onCheckedChange = { checked ->
-                            persist(plugins.map { if (it.id == plugin.id) it.copy(enabled = checked) else it })
-                        }
-                )
-                XArrowRow(
-                        title = "编辑 ${plugin.name}",
-                        summary = "查看或修改脚本代码",
-                        icon = XIcons.Edit,
-                        enabled = feature.switchEnabled && account.isNotBlank(),
-                        onClick = {
-                            editingId = plugin.id
-                            editingName = plugin.name
-                            editingSource = plugin.source
-                        }
-                )
-            }
-            XArrowRow(
-                    title = "导入脚本",
-                    summary = "选择 .js 文件或包含 name/source 的 JSON 文件；导入后默认停用",
-                    icon = XIcons.Document,
-                    enabled = feature.switchEnabled && account.isNotBlank() && plugins.size < ScriptPluginRules.MAX_PLUGINS,
-                    onClick = ::chooseScriptFile
-            )
-            XArrowRow(
-                    title = "新建脚本",
-                    summary = "最多 ${ScriptPluginRules.MAX_PLUGINS} 个，每段代码不超过 ${ScriptPluginRules.MAX_SOURCE_LENGTH} 字符",
-                    icon = XIcons.AddCircle,
-                    enabled = feature.switchEnabled && account.isNotBlank() && plugins.size < ScriptPluginRules.MAX_PLUGINS,
-                    onClick = {
-                        editingId = ""
-                        editingName = ""
-                        editingSource = """function onMessage(message, api) {
-    api.log(message.talker + ": " + message.content);
-}
-"""
-                    }
-            )
+        group(title = "对话行为") {
+            XTextFieldRow("系统提示词", icon = XIcons.Messages, value = settings.prompt,
+                    placeholder = "设定助手语气、身份和回答规则", singleLine = false,
+                    minLines = 5, maxHeight = 300.dp, enabled = feature.switchEnabled,
+                    onValueChange = { settings = settings.copy(prompt = it.take(32_000)) })
+            XArrowRow("自动回复会话",
+                    summary = if (settings.conversations.isEmpty()) "未选择，不会自动回复" else "已选择 ${settings.conversations.size} 个好友或群聊",
+                    icon = XIcons.Members, enabled = feature.switchEnabled && !busy,
+                    onClick = ::selectConversations)
+            if (busy) XTextRow("正在读取好友与群聊…")
         }
-        if (editingId != null) {
-            group(title = if (editingId.isNullOrEmpty()) "新建脚本" else "编辑脚本") {
-                XTextFieldRow(
-                        title = "脚本名称",
-                        icon = XIcons.Document,
-                        value = editingName,
-                        placeholder = "例如：记录群消息",
-                        supportingText = { value ->
-                            when {
-                                value.trim().isEmpty() -> "请输入名称"
-                                value.trim().length > ScriptPluginRules.MAX_NAME_LENGTH -> "最多 ${ScriptPluginRules.MAX_NAME_LENGTH} 个字符"
-                                else -> null
-                            }
-                        },
-                        onValueChange = { editingName = it }
-                )
-                XTextFieldRow(
-                        title = "JavaScript",
-                        summary = "只向脚本提供当前消息对象和 api，不开放 Java 类访问",
-                        icon = XIcons.Edit,
-                        value = editingSource,
-                        placeholder = "function onMessage(message, api) { ... }",
-                        singleLine = false,
-                        minLines = 8,
-                        maxHeight = 420.dp,
-                        supportingText = { value -> "${value.length}/${ScriptPluginRules.MAX_SOURCE_LENGTH}" },
-                        onValueChange = { editingSource = it.take(ScriptPluginRules.MAX_SOURCE_LENGTH) }
-                )
-                XArrowRow(
-                        title = "保存脚本",
-                        summary = "名称和代码不能为空",
-                        icon = XIcons.Backup,
-                        enabled = account.isNotBlank() && editingName.trim().isNotEmpty() && editingSource.isNotBlank() &&
-                                editingName.trim().length <= ScriptPluginRules.MAX_NAME_LENGTH &&
-                                editingSource.length <= ScriptPluginRules.MAX_SOURCE_LENGTH,
-                        onClick = {
-                            val currentId = editingId.orEmpty()
-                            val value = ScriptPlugin(
-                                    id = currentId.ifEmpty { java.util.UUID.randomUUID().toString() },
-                                    name = editingName.trim(),
-                                    enabled = plugins.firstOrNull { it.id == currentId }?.enabled ?: false,
-                                    source = editingSource
-                            )
-                            val next = if (currentId.isEmpty()) plugins + value else
-                                plugins.map { if (it.id == currentId) value else it }
-                            if (persist(next)) editingId = null
-                        }
-                )
-                if (!editingId.isNullOrEmpty()) {
-                    XArrowRow(
-                            title = "删除脚本",
-                            summary = "从当前账号移除这个脚本",
-                            icon = XIcons.Delete,
-                            enabled = feature.switchEnabled && account.isNotBlank(),
-                            onClick = {
-                                if (persist(plugins.filterNot { it.id == editingId })) editingId = null
-                            }
-                    )
-                }
-                XArrowRow(
-                        title = "取消编辑",
-                        icon = XIcons.Back,
-                        onClick = { editingId = null }
-                )
+        group(title = "Skills · ${settings.skills.size}") {
+            XTextRow("导入格式", "选择 SKILL.md，或选择包含 SKILL.md 的 Skill ZIP。Skill 内容会并入系统指令。")
+            XArrowRow("导入 Skill", "Markdown / ZIP，单个文件最大 1 MiB", icon = XIcons.AddCircle,
+                    enabled = feature.switchEnabled && settings.skills.size < 20, onClick = ::importSkill)
+            if (importError.isNotBlank()) XTextRow("Skill 导入失败", importError, XIcons.Warning)
+            settings.skills.forEach { skill ->
+                XArrowRow(skill.name, "${skill.content.length} 字 · 点按移除", icon = XIcons.Document,
+                        enabled = feature.switchEnabled, onClick = {
+                            settings = settings.copy(skills = settings.skills - skill)
+                        })
             }
+        }
+        group {
+            XTextRow("会话记忆", "每个会话保留最近 6 轮问答，按当前微信账号隔离。API Key 由 Android Keystore 加密保存。")
+            XTextRow("自动回复范围", "仅处理已选择会话中的新收到文字消息；发送失败或 API 异常时记入日志，不循环回复自己发送的消息。")
         }
         featureFooter(feature)
     }
+    dialogs.Render()
 }
 
+private const val AI_SKILL_IMPORT_REQUEST = 0x58414953
 private const val QUIET_START = "start"
 private const val QUIET_END = "end"
-private const val SCRIPT_PLUGIN_IMPORT_REQUEST = 0x58535049
-
 private fun Context.findScriptImportActivity(): Activity? {
     var current: Context = this
     while (current is ContextWrapper) {
@@ -894,21 +810,7 @@ private fun Context.scriptDisplayName(uri: Uri): String {
     }.getOrNull()
     return displayName?.takeIf { it.isNotBlank() }
             ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf(String::isNotBlank)
-            ?: "导入脚本.js"
-}
-
-private fun readBoundedScriptFile(input: InputStream): String {
-    val output = ByteArrayOutputStream()
-    val buffer = ByteArray(8 * 1024)
-    var total = 0
-    while (true) {
-        val count = input.read(buffer)
-        if (count < 0) break
-        total += count
-        require(total <= ScriptPluginImport.MAX_IMPORT_BYTES) { "脚本文件超过 2 MiB" }
-        output.write(buffer, 0, count)
-    }
-    return String(output.toByteArray(), Charsets.UTF_8)
+            ?: "SKILL.md"
 }
 
 /** 停止增加滑杆的步进值。 */

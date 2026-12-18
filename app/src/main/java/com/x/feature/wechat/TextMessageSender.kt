@@ -2,7 +2,7 @@ package com.x.feature.wechat
 
 import com.x.feature.FeatureContext
 
-/** 微信文字消息的最小发送通道，供脚本插件和群成员动态提醒共用。 */
+/** 微信文字消息的最小发送通道，供智能对话和群成员动态提醒共用。 */
 internal object TextMessageSender {
     @Volatile
     private var constructor: java.lang.reflect.Constructor<*>? = null

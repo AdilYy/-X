@@ -41,7 +41,7 @@ internal fun FeatureUi.listIcon(): ImageVector = when (id) {
     "wechat_biz_image_watermark" -> XIcons.Image
     "wechat_keep_alive" -> XIcons.Shield
     "group_activity" -> XIcons.Shield
-    "script_plugins" -> XIcons.Document
+    "ai_chat" -> XIcons.Messages
     "plus_menu" -> XIcons.AddCircle
     "settings_entry", "qq_settings_entry" -> XIcons.Settings
     "host_diagnostics", "qq_host_diagnostics" -> XIcons.Diagnostics

@@ -23,7 +23,7 @@ object XConfig {
     const val KEY_FAKE_MINI_PROGRAM_BASE_LIB = "feature_fake_mini_program_base_lib_enabled"
     const val KEY_BIZ_IMAGE_WATERMARK = "feature_biz_image_watermark_enabled"
     const val KEY_WECHAT_KEEP_ALIVE = "feature_wechat_keep_alive_enabled"
-    const val KEY_SCRIPT_PLUGINS = "feature_script_plugins_enabled"
+    const val KEY_AI_CHAT = "feature_ai_chat_enabled"
     const val KEY_KEEP_ALIVE_FOREGROUND = "feature_keep_alive_foreground"
     const val KEY_KEEP_ALIVE_WAKE_LOCK = "feature_keep_alive_wake_lock"
     const val KEY_KEEP_ALIVE_WATCHDOG = "feature_keep_alive_watchdog"
@@ -72,7 +72,7 @@ object XConfig {
     const val DEFAULT_FAKE_MINI_PROGRAM_BASE_LIB = false
     const val DEFAULT_BIZ_IMAGE_WATERMARK = false
     const val DEFAULT_WECHAT_KEEP_ALIVE = false
-    const val DEFAULT_SCRIPT_PLUGINS = false
+    const val DEFAULT_AI_CHAT = false
     const val DEFAULT_KEEP_ALIVE_FOREGROUND = true
     const val DEFAULT_KEEP_ALIVE_WAKE_LOCK = true
     const val DEFAULT_KEEP_ALIVE_WATCHDOG = false

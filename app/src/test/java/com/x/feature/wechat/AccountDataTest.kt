@@ -10,6 +10,6 @@ class AccountDataTest {
         val first = AccountData.namespace("x_conversations", "wxid_first")
         assertEquals(first, AccountData.namespace("x_conversations", "wxid_first"))
         assertNotEquals(first, AccountData.namespace("x_conversations", "wxid_second"))
-        assertNotEquals(first, AccountData.namespace("x_script_plugins", "wxid_first"))
+        assertNotEquals(first, AccountData.namespace("x_ai_chat", "wxid_first"))
     }
 }
