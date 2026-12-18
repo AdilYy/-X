@@ -116,18 +116,11 @@ class FeatureSearchTest {
     }
 
     @Test
-    fun aiFeaturesStayOffTheGeneralFeatureTab() {
-        assertTrue(feature.onFeatureTab())
-        assertFalse(feature.copy(kind = FeatureKind.AI, group = FeatureGroup.AI).onFeatureTab())
-    }
-
-    @Test
     fun diagnosticsStayOffTheGeneralFeatureTab() {
         val diagnostic = feature.copy(id = "host_diagnostics", kind = FeatureKind.DIAGNOSTICS, group = FeatureGroup.OTHER)
         val plus = feature.copy(id = "plus_menu", group = FeatureGroup.OTHER)
-        val ai = feature.copy(id = "ai", kind = FeatureKind.AI)
         assertFalse(diagnostic.onFeatureTab())
-        assertEquals(listOf(feature, plus), featureTabItems(listOf(diagnostic, feature, ai, plus)))
-        assertEquals(listOf(feature), featureTabItems(listOf(diagnostic, feature, ai)))
+        assertEquals(listOf(feature, plus), featureTabItems(listOf(diagnostic, feature, plus)))
+        assertEquals(listOf(feature), featureTabItems(listOf(diagnostic, feature)))
     }
 }

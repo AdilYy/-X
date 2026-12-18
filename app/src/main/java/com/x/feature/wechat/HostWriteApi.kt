@@ -7,11 +7,37 @@ import com.x.core.XLog
 import com.x.feature.FeatureContext
 import com.x.data.EditMessageIdentity
 import com.x.host.SelfAccount
-import com.x.ai.*
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 
 private const val TAG = "X/HostWrite"
+
+internal data class HostConversation(val id: String, val name: String)
+
+internal fun isWeChatGroup(id: String): Boolean =
+        id.endsWith("@chatroom") || id.endsWith("@im.chatroom")
+
+internal fun isWeChatConversation(id: String): Boolean =
+        id.isNotBlank() && id.length <= 256 && (isWeChatGroup(id) ||
+                (!id.contains('@') && !id.startsWith("gh_")))
+
+internal fun isSelectableContact(id: String, contactType: Int, verifyFlag: Int, deleteFlag: Int = 0): Boolean =
+        deleteFlag == 0 && verifyFlag == 0 && contactType and (8 or 32) == 0 &&
+                (isWeChatGroup(id) || contactType and 1 != 0)
+
+internal object HostWriteRuntime {
+    @Volatile private var api: HostWriteApi? = null
+
+    @Synchronized
+    fun bind(context: FeatureContext): HostWriteApi = HostWriteApi(context).also { api = it }
+
+    @Synchronized
+    fun clear(expected: HostWriteApi? = null) {
+        if (expected == null || api === expected) api = null
+    }
+
+    fun current(): HostWriteApi? = api
+}
 
 /** 微信消息读写：查原文、正文改写、状态复位、按编号恢复原文。 */
 class HostWriteApi internal constructor(private val context: FeatureContext,
@@ -420,238 +446,24 @@ class HostWriteApi internal constructor(private val context: FeatureContext,
         return db
     }
 
-    /** 当前账号的最近文字消息。 */
+    /** 当前账号是否仍可向指定好友或群聊发送消息。 */
     @Synchronized
-    internal fun aiMessages(account: String, talker: String, limit: Int): List<com.x.ai.AiMessage> {
-        require(account.isNotBlank() && editAccount() == account) { "当前登录账号已变化" }
-        require(talker.isNotBlank() && talker.length <= 256)
-        val database = messageDb() ?: error("消息数据库尚未就绪")
-        val query = dbQuery ?: error("消息查询接口未就绪")
-        val count = limit.coerceIn(10, 200)
-        val messages = ArrayList<com.x.ai.AiMessage>()
-        for (table in aiMessageTables(database, query)) {
-            val cursor = query.invoke(database, "SELECT msgId,createTime,isSend,content FROM $table WHERE talker=? AND type=1 ORDER BY createTime DESC,msgId DESC LIMIT $count", arrayOf(talker))
-                    as? android.database.Cursor ?: error("当前版本的消息表无法读取")
-            cursor.use {
-                while (it.moveToNext()) {
-                    val time = it.getLong(1).let { value -> if (value < 100_000_000_000L) value * 1000 else value }
-                    messages.add(com.x.ai.AiMessage(it.getLong(0), time, it.getInt(2) == 1, it.getString(3).orEmpty()))
-                }
-            }
-        }
-        check(editAccount() == account) { "当前登录账号已变化" }
-        val unique = messages.distinct()
-        check(unique.map { it.id }.toSet().size == unique.size) { "消息分表存在重复编号，暂无法确定处理范围" }
-        return unique.sortedWith(compareBy<com.x.ai.AiMessage> { it.at }.thenBy { it.id }).takeLast(count)
-    }
-
-    /** 会话最后一条消息是否仍为待回复的来信。 */
-    @Synchronized
-    internal fun aiCanReply(account: String, talker: String, expected: Long): Boolean {
-        require(account.isNotBlank() && editAccount() == account) { "当前登录账号已变化" }
-        require(talker.isNotBlank() && talker.length <= 256 && expected > 0)
-        val database = messageDb() ?: error("消息数据库尚未就绪")
-        val query = dbQuery ?: error("消息查询接口未就绪")
-        var latestId = 0L
-        var latestAt = Long.MIN_VALUE
-        var incomingText = false
-        for (table in aiMessageTables(database, query)) {
-            val cursor = query.invoke(database,
-                    "SELECT msgId,createTime,type,isSend FROM $table WHERE talker=? ORDER BY createTime DESC,msgId DESC LIMIT 1", arrayOf(talker))
-                    as? android.database.Cursor ?: error("当前版本的消息表无法读取")
-            cursor.use {
-                if (it.moveToFirst()) {
-                    val id = it.getLong(0)
-                    val at = it.getLong(1).let { value -> if (value < 100_000_000_000L) value * 1000 else value }
-                    if (at > latestAt || at == latestAt && id > latestId) {
-                        latestAt = at
-                        latestId = id
-                        incomingText = it.getInt(2) == 1 && it.getInt(3) == 0
-                    }
-                }
-            }
-        }
-        return editAccount() == account && latestId == expected && incomingText
-    }
-
-    /** 回复前核对原消息及本人后续操作。 */
-    @Synchronized
-    internal fun aiCanReply(account: String, talker: String, batch: AiReplyBatch, automated: Set<Long> = emptySet()): Boolean {
-        val group = AiText.groupChat(talker)
-        require(account.isNotBlank() && editAccount() == account) { "当前登录账号已变化" }
-        require(AiText.conversation(talker) && batch.targets.size in 1..4 &&
-                batch.targets.all { it.id > 0 && (!group || AiText.singleChat(it.sender)) } && automated.all { it > 0 })
-        val database = messageDb() ?: error("消息数据库尚未就绪")
-        val query = dbQuery ?: error("消息查询接口未就绪")
-        val found = HashSet<Long>()
-        for (table in aiMessageTables(database, query)) {
-            val cursor = query.invoke(database,
-                    "SELECT msgId,createTime,type,isSend,content FROM $table WHERE talker=? AND msgId IN (${batch.targets.joinToString(",") { it.id.toString() }})", arrayOf(talker))
-                    as? android.database.Cursor ?: error("原消息无法核对")
-            cursor.use {
-                while (it.moveToNext()) {
-                    val id = it.getLong(0)
-                    val target = batch.targets.firstOrNull { item -> item.id == id } ?: return false
-                    val at = aiTime(it.getLong(1))
-                    if (!target.matches(at, it.getInt(2), it.getInt(3) != 0, it.getString(4).orEmpty(), group)) return false
-                    found.add(id)
-                }
-            }
-            val first = batch.targets.first()
-            val outgoing = query.invoke(database,
-                    "SELECT msgId,createTime,type,isSend FROM $table WHERE talker=? AND isSend=1 AND (createTime>=? OR (createTime<? AND createTime>=?)) ORDER BY createTime DESC,msgId DESC",
-                    arrayOf(talker, (first.at / 1000 * 1000).toString(), "100000000000", (first.at / 1000).toString()))
-                    as? android.database.Cursor ?: error("本人回复无法核对")
-            outgoing.use {
-                while (it.moveToNext()) {
-                    val at = aiTime(it.getLong(1)) / 1000
-                    val id = it.getLong(0)
-                    if (at < first.at / 1000 || at == first.at / 1000 && id <= first.id) break
-                    if (id !in automated) return false
-                }
-            }
-        }
-        return editAccount() == account && found.containsAll(batch.targets.map { it.id })
-    }
-
-    /** 指定时段全部消息的分表分页与时间合并。 */
-    internal fun aiSummarySequence(account: String, talker: String, range: AiTimeRange,
-                                   onPage: (rows: Int, queryNanos: Long, cursorNanos: Long) -> Unit = { _, _, _ -> },
-                                   cancelled: () -> Unit = {}): Sequence<AiMessage> = sequence {
-        data class Part(val table: String, val upperId: Long, var at: Long = Long.MIN_VALUE, var id: Long = 0,
-                        var page: List<Pair<Long, AiMessage>> = emptyList(), var index: Int = 0)
-        fun verify() {
-            cancelled()
-            check(account.isNotBlank() && editAccount() == account && AiText.conversation(talker)) { "当前账号或会话已变化" }
-        }
-        fun read(table: String, bound: Long?, after: Pair<Long, Long>?): List<Pair<Long, AiMessage>> = synchronized(this@HostWriteApi) {
-            verify()
-            val database = messageDb() ?: error("消息数据库尚未就绪")
-            val query = dbQuery ?: error("消息查询接口未就绪")
-            val args = arrayListOf(talker, range.start.toString(), range.end.toString())
-            var sql = "SELECT msgId,createTime,isSend,content,type FROM $table WHERE talker=? AND createTime>=? AND createTime<=?"
-            if (bound != null) { sql += " AND msgId<=?"; args.add(bound.toString()) }
-            if (after != null) {
-                sql += " AND (createTime>? OR (createTime=? AND msgId>?))"
-                args.add(after.first.toString()); args.add(after.first.toString()); args.add(after.second.toString())
-            }
-            sql += if (bound == null) " ORDER BY msgId DESC LIMIT 1" else " ORDER BY createTime ASC,msgId ASC LIMIT 1024"
-            val queryStarted = System.nanoTime()
-            val cursor = query.invoke(database, sql, args.toTypedArray()) as? android.database.Cursor ?: error("消息时间范围无法读取")
-            val queryNanos = System.nanoTime() - queryStarted
-            val rows = ArrayList<Pair<Long, AiMessage>>()
-            var scanned = 0
-            val cursorStarted = System.nanoTime()
-            cursor.use {
-                while (it.moveToNext()) {
-                    if (++scanned % 64 == 0) cancelled()
-                    val rawTime = it.getLong(1)
-                    rows.add(rawTime to AiMessage(it.getLong(0), aiTime(rawTime), it.getInt(2) == 1, it.getString(3).orEmpty(), it.getInt(4)))
-                }
-            }
-            onPage(if (bound == null) 0 else rows.size, queryNanos, System.nanoTime() - cursorStarted)
-            verify()
-            rows
-        }
-        range.validate()
-        verify()
-        val tables = synchronized(this@HostWriteApi) {
-            aiMessageTables(messageDb() ?: error("消息数据库尚未就绪"), dbQuery ?: error("消息查询接口未就绪"))
-        }
-        val parts = tables.mapNotNull { table -> read(table, null, null).singleOrNull()?.let { Part(table, it.second.id) } }
-        fun advance(part: Part): AiMessage? {
-            verify()
-            if (part.index == part.page.size) {
-                part.page = read(part.table, part.upperId, if (part.at == Long.MIN_VALUE) null else part.at to part.id)
-                part.index = 0
-                if (part.page.isEmpty()) return null
-            }
-            val (rawTime, value) = part.page[part.index++]
-            check(rawTime > part.at || rawTime == part.at && value.id > part.id) { "消息分页顺序异常" }
-            part.at = rawTime; part.id = value.id
-            return value
-        }
-        val queue = java.util.PriorityQueue<Pair<AiMessage, Part>>(compareBy<Pair<AiMessage, Part>> { it.first.at }.thenBy { it.first.id })
-        parts.forEach { part -> advance(part)?.let { queue.add(it to part) } }
-        val seen = HashSet<Long>()
-        var previous: AiMessage? = null
-        while (queue.isNotEmpty()) {
-            verify()
-            val (message, part) = queue.remove()
-            if (seen.add(message.id)) { previous = message; yield(message) }
-            else check(previous == message) { "消息分表存在重复编号，暂无法确定处理范围" }
-            advance(part)?.let { queue.add(it to part) }
-        }
-        verify()
-    }
-
-    internal fun aiSummaryMessages(account: String, talker: String, range: AiTimeRange): List<AiMessage> =
-            aiSummarySequence(account, talker, range).toList()
-
-    /** 回复上下文固定在提问发生时。 */
-    @Synchronized
-    internal fun aiReplyMessages(account: String, talker: String, target: AiReplyTarget, count: Int = 100, since: Long = 0): List<AiMessage> {
-        require(account.isNotBlank() && editAccount() == account && AiText.conversation(talker))
-        require(count > 0)
-        val database = messageDb() ?: error("消息数据库尚未就绪")
-        val query = dbQuery ?: error("消息查询接口未就绪")
-        val rows = ArrayList<AiMessage>()
-        for (table in aiMessageTables(database, query)) {
-            var before: Pair<Long, Long>? = null
-            var accepted = 0
-            while (accepted < count) {
-                check(editAccount() == account) { "当前登录账号已变化" }
-                val args = arrayListOf(talker, target.at.toString(), target.at.toString(), target.id.toString())
-                var sql = "SELECT msgId,createTime,isSend,content,type,imgPath FROM $table WHERE talker=? AND (type & 65535) IN (1,3,49) AND (createTime<? OR (createTime<=? AND msgId<=?))"
-                if (since > 0) { sql += " AND createTime>=?"; args.add(since.toString()) }
-                before?.let { (at, id) ->
-                    sql += " AND (createTime<? OR (createTime=? AND msgId<?))"
-                    args.add(at.toString()); args.add(at.toString()); args.add(id.toString())
-                }
-                sql += " ORDER BY createTime DESC,msgId DESC LIMIT 256"
-                val cursor = query.invoke(database, sql, args.toTypedArray()) as? android.database.Cursor ?: error("回复上下文无法读取")
-                var read = 0
-                cursor.use {
-                    while (accepted < count && it.moveToNext()) {
-                        read++
-                        val rawTime = it.getLong(1)
-                        val message = AiMessage(it.getLong(0), aiTime(rawTime), it.getInt(2) == 1,
-                                it.getString(3).orEmpty(), it.getInt(4), it.getString(5).orEmpty())
-                        before = rawTime to message.id
-                        // 图片没有可读文字，但正文里的 md5 能定位本地文件，照样收进上下文。
-                        val readable = AiMessageContent.readable(message, AiText.groupChat(talker))
-                        if (readable.isNotBlank() || AiMessageContent.kind(message) == AiMessageKind.IMAGE) {
-                            rows.add(message); accepted++
-                        }
-                    }
-                }
-                if (read < 256) break
-            }
-        }
-        check(editAccount() == account)
-        val unique = rows.distinct()
-        check(unique.map { it.id }.toSet().size == unique.size) { "消息分表存在重复编号" }
-        return unique.sortedWith(compareBy<AiMessage> { it.at }.thenBy { it.id }).takeLast(count)
-    }
-
-    private fun aiTime(at: Long): Long = if (at < 100_000_000_000L) at * 1000 else at
-
-    @Synchronized
-    internal fun aiConversationAllowed(account: String, talker: String): Boolean {
+    internal fun conversationAllowed(account: String, talker: String): Boolean {
         require(account.isNotBlank() && editAccount() == account)
-        if (account == talker || !AiText.conversation(talker)) return false
+        if (account == talker || !isWeChatConversation(talker)) return false
         val database = messageDb() ?: error("联系人数据库尚未就绪")
         val query = dbQuery ?: error("联系人查询接口未就绪")
-        if (aiSystemContact(talker)) return false
-        val cursor = query.invoke(database, "SELECT type,verifyFlag,coalesce(deleteFlag,0) FROM rcontact WHERE username=?", arrayOf(talker))
-                as? android.database.Cursor ?: error("联系人无法读取")
-        var found = false
+        val cursor = query.invoke(database,
+                "SELECT type,verifyFlag,coalesce(deleteFlag,0) FROM rcontact WHERE username=?",
+                arrayOf(talker)) as? android.database.Cursor ?: error("联系人无法读取")
+        var found: Boolean
         var allowed = cursor.use {
             found = it.moveToFirst()
-            found && AiText.selectable(talker, it.getInt(0), it.getInt(1), it.getInt(2))
+            found && isSelectableContact(talker, it.getInt(0), it.getInt(1), it.getInt(2))
         }
-        if (!found && AiText.groupChat(talker)) {
-            val conversation = query.invoke(database, "SELECT username FROM rconversation WHERE username=? LIMIT 1", arrayOf(talker))
+        if (!found && isWeChatGroup(talker)) {
+            val conversation = query.invoke(database,
+                    "SELECT username FROM rconversation WHERE username=? LIMIT 1", arrayOf(talker))
                     as? android.database.Cursor ?: error("群会话无法读取")
             allowed = conversation.use { it.moveToFirst() }
         }
@@ -659,7 +471,7 @@ class HostWriteApi internal constructor(private val context: FeatureContext,
     }
 
     @Synchronized
-    internal fun aiName(account: String, username: String, talker: String? = null): String {
+    internal fun conversationName(account: String, username: String, talker: String? = null): String {
         require(account.isNotBlank() && editAccount() == account)
         val name = contactName(username, talker)
         check(editAccount() == account)
@@ -727,72 +539,44 @@ class HostWriteApi internal constructor(private val context: FeatureContext,
         return WeChatNames.display(context.target("display_name"), username, talker) { runCatching {
             val database = messageDb() ?: return@runCatching username
             val query = dbQuery ?: return@runCatching username
-            val cursor = query.invoke(database, "SELECT coalesce(nullif(conRemark,''),nullif(nickname,''),username) FROM rcontact WHERE username=?", arrayOf(username))
-                    as? android.database.Cursor ?: return@runCatching username
+            val cursor = query.invoke(database,
+                    "SELECT coalesce(nullif(conRemark,''),nullif(nickname,''),username) FROM rcontact WHERE username=?",
+                    arrayOf(username)) as? android.database.Cursor ?: return@runCatching username
             cursor.use { if (it.moveToFirst()) it.getString(0).orEmpty() else username }
         }.getOrDefault(username) }
     }
 
-    private fun aiMessageTables(database: Any, query: Method): List<String> {
-        val cursor = query.invoke(database, "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'message%'", emptyArray<String>())
-                as? android.database.Cursor ?: error("消息分表列表无法读取")
-        val tables = ArrayList<String>()
-        cursor.use {
-            while (it.moveToNext()) {
-                val name = it.getString(0).orEmpty()
-                if (Regex("message(?:_[0-9]+)?").matches(name)) tables.add(name)
-            }
-        }
-        check(tables.isNotEmpty()) { "当前版本的消息表无法读取" }
-        return tables.distinct()
-    }
-
-    /** 最近会话的联系人名称。 */
     @Synchronized
-    internal fun aiConversations(account: String, contacts: Boolean = false, groupsOnly: Boolean = false): List<AiConversation> {
-        require(account.isNotBlank() && editAccount() == account) { "当前登录账号已变化" }
-        val database = messageDb() ?: error("消息数据库尚未就绪")
-        val query = dbQuery ?: error("消息查询接口未就绪")
-        val rows = ArrayList<com.x.ai.AiConversation>()
+    internal fun conversations(account: String, contacts: Boolean = false, groupsOnly: Boolean = false): List<HostConversation> {
+        require(account.isNotBlank() && editAccount() == account) { "?????????" }
+        val database = messageDb() ?: error("?????????")
+        val query = dbQuery ?: error("?????????")
         val source = when {
-            groupsOnly -> "(SELECT username FROM rconversation WHERE username LIKE '%@chatroom' " +
-                    "UNION SELECT username FROM rcontact WHERE username LIKE '%@chatroom')"
-            contacts -> "(SELECT username FROM rconversation UNION SELECT username FROM rcontact WHERE (type & 1)!=0 OR username LIKE '%@chatroom')"
+            groupsOnly -> "(SELECT username FROM rconversation WHERE username LIKE '%@chatroom' OR username LIKE '%@im.chatroom' " +
+                    "UNION SELECT username FROM rcontact WHERE username LIKE '%@chatroom' OR username LIKE '%@im.chatroom')"
+            contacts -> "(SELECT username FROM rconversation UNION SELECT username FROM rcontact WHERE (type & 1)!=0 OR username LIKE '%@chatroom' OR username LIKE '%@im.chatroom')"
             else -> "rconversation"
         }
         val cursor = query.invoke(database,
-                "SELECT c.username,coalesce(nullif(r.conRemark,''),nullif(r.nickname,''),c.username),coalesce(r.type,0),coalesce(r.verifyFlag,0),coalesce(r.deleteFlag,0) FROM $source c LEFT JOIN rcontact r ON r.username=c.username ORDER BY c.username",
-                emptyArray<String>()) as? android.database.Cursor ?: error("最近会话无法读取")
+                "SELECT c.username,coalesce(nullif(r.conRemark,''),nullif(r.nickname,''),c.username)," +
+                        "coalesce(r.type,0),coalesce(r.verifyFlag,0),coalesce(r.deleteFlag,0) " +
+                        "FROM $source c LEFT JOIN rcontact r ON r.username=c.username ORDER BY c.username",
+                emptyArray<String>()) as? android.database.Cursor ?: error("????????")
+        val rows = ArrayList<HostConversation>()
         cursor.use {
             while (it.moveToNext()) {
                 val id = it.getString(0).orEmpty()
-                if (groupsOnly && !AiText.groupChat(id)) continue
-                if (id != account && AiText.selectable(id, it.getInt(2), it.getInt(3), it.getInt(4)) && !aiSystemContact(id)) rows.add(AiConversation(id,
-                        it.getString(1).orEmpty().ifBlank { id }, true))
+                if (id == account || (groupsOnly && !isWeChatGroup(id))) continue
+                if (isSelectableContact(id, it.getInt(2), it.getInt(3), it.getInt(4))) {
+                    val fallback = it.getString(1).orEmpty().ifBlank { id }
+                    rows.add(HostConversation(id,
+                            WeChatNames.display(context.target("display_name"), id, null) { fallback }))
+                }
             }
         }
-        check(editAccount() == account) { "当前登录账号已变化" }
-        return rows.distinctBy { it.id }.map { row ->
-            row.copy(name = WeChatNames.display(context.target("display_name"), row.id, null) { row.name })
-        }.also { check(editAccount() == account) { "当前登录账号已变化" } }
-                .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+        check(editAccount() == account) { "?????????" }
+        return rows.distinctBy { it.id }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
     }
-
-    private val aiExcluded by lazy {
-        context.target("ai_contact_exclusions")?.let { method ->
-            check(java.lang.reflect.Modifier.isStatic(method.modifiers) && method.parameterTypes.isEmpty() && Set::class.java.isAssignableFrom(method.returnType))
-            (method.invoke(null) as? Set<*>)?.filterIsInstance<String>()?.toSet() ?: error("系统会话范围无法读取")
-        }.orEmpty()
-    }
-
-    private val aiInvisible by lazy {
-        context.target("ai_contact_invisible")?.apply {
-            check(java.lang.reflect.Modifier.isStatic(modifiers) && parameterTypes.contentEquals(arrayOf(String::class.java)) && returnType == java.lang.Boolean.TYPE)
-            isAccessible = true
-        }
-    }
-
-    private fun aiSystemContact(id: String): Boolean = id in aiExcluded || aiInvisible?.invoke(null, id) == true
 
     @Synchronized
     private fun ensureResolved() {

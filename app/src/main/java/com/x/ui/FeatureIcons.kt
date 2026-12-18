@@ -8,7 +8,6 @@ internal fun FeatureUi.listIcon(): ImageVector = when (id) {
     "message_time", "qq_message_time" -> XIcons.Clock
     "repeat_message", "qq_repeat" -> XIcons.Repeat
     "voice_forward" -> XIcons.Audio
-    "api_message" -> XIcons.Link
     "emoji_save" -> XIcons.Emoji
     "fake_voice_duration" -> XIcons.Stopwatch
     "edit_message" -> XIcons.Edit
@@ -41,17 +40,11 @@ internal fun FeatureUi.listIcon(): ImageVector = when (id) {
     "fake_mini_program_base_lib" -> XIcons.UpdateOff
     "wechat_biz_image_watermark" -> XIcons.Image
     "wechat_keep_alive" -> XIcons.Shield
-    "member_title" -> XIcons.Tag
-    "group_chat_label" -> XIcons.Tag
     "group_activity" -> XIcons.Shield
-    "conversation_groups" -> XIcons.Messages
-    "conversation_tabs" -> XIcons.Home
     "script_plugins" -> XIcons.Document
     "plus_menu" -> XIcons.AddCircle
     "settings_entry", "qq_settings_entry" -> XIcons.Settings
     "host_diagnostics", "qq_host_diagnostics" -> XIcons.Diagnostics
-    "ai_chat_summary" -> XIcons.Notes
-    "ai_auto_reply" -> XIcons.Send
     else -> group.icon()
 }
 
@@ -61,5 +54,4 @@ internal fun FeatureGroup.icon(): ImageVector = when (this) {
     FeatureGroup.ADS -> XIcons.AdsOff
     FeatureGroup.PAYMENT -> XIcons.Wallet
     FeatureGroup.OTHER -> XIcons.Settings
-    FeatureGroup.AI -> XIcons.Ai
 }

@@ -50,7 +50,8 @@ internal object KeepAliveRuntime {
             runCatching { WeChatKeepAliveService.start(context, hostPackage, watchdog, heartbeat) }
                     .onFailure { XLog.w(TAG, "启动前台保活服务失败：${it.message}") }
         } else {
-            runCatching { WeChatKeepAliveService.stop(context) }
+            val stopped = runCatching { WeChatKeepAliveService.stop(context) }
+            if (stopped.isFailure) XLog.w(TAG, "停止前台保活服务失败：${stopped.exceptionOrNull()?.message}")
         }
         if (config.getBoolean(XConfig.KEY_KEEP_ALIVE_ROOT_DOZE, XConfig.DEFAULT_KEEP_ALIVE_ROOT_DOZE)) {
             applyRootDozeWhitelistOnce()
@@ -65,7 +66,8 @@ internal object KeepAliveRuntime {
         releaseWakeLock()
         if (hostContext != null) {
             val context = moduleContext(hostContext) ?: hostContext
-            runCatching { WeChatKeepAliveService.stop(context) }
+            val stopped = runCatching { WeChatKeepAliveService.stop(context) }
+            if (stopped.isFailure) XLog.w(TAG, "???????????${stopped.exceptionOrNull()?.message}")
         }
     }
 
@@ -120,7 +122,10 @@ internal object KeepAliveRuntime {
     }
 
     private fun releaseWakeLock() {
-        runCatching { wakeLock?.takeIf { it.isHeld }?.release() }
+        wakeLock?.takeIf { it.isHeld }?.let {
+            val released = runCatching { it.release() }
+            if (released.isFailure) XLog.w(TAG, "?? WakeLock ???${released.exceptionOrNull()?.message}")
+        }
         wakeLock = null
     }
 

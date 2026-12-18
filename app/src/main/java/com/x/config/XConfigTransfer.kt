@@ -3,7 +3,6 @@ package com.x.config
 import android.content.ContentResolver
 import android.content.SharedPreferences
 import android.net.Uri
-import kotlinx.serialization.json.JsonObject
 import java.io.ByteArrayOutputStream
 
 /** 配置的导出与导入。 */
@@ -14,11 +13,9 @@ object XConfigTransfer {
             resolver: ContentResolver,
             preferences: SharedPreferences,
             uri: Uri,
-            host: String,
-            ai: JsonObject? = null,
-            api: JsonObject? = null
+            host: String
     ): Int {
-        val bytes = ConfigDocument.encode(preferences.all, host, ai, api)
+        val bytes = ConfigDocument.encode(preferences.all, host)
         val count = ConfigDocument.decode(bytes, host).size
         val stream = resolver.openOutputStream(uri, "wt") ?: error("无法打开配置文件")
         stream.use { it.write(bytes) }
@@ -31,7 +28,7 @@ object XConfigTransfer {
             preferences: SharedPreferences,
             uri: Uri,
             host: String,
-            commitSections: (JsonObject?, JsonObject?, () -> Unit) -> Unit
+            commitSettings: (() -> Unit) -> Unit
     ): Int {
         val stream = resolver.openInputStream(uri) ?: error("无法打开配置文件")
         val bytes = stream.use { input ->
@@ -47,7 +44,7 @@ object XConfigTransfer {
         }
         val document = ConfigDocument.read(bytes, host)
         return applySettings(preferences, document.settings) { save ->
-            commitSections(document.ai, document.api, save)
+            commitSettings(save)
         }
     }
 

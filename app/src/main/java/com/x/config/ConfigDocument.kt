@@ -3,11 +3,9 @@ package com.x.config
 import com.x.feature.FeatureRegistry
 import kotlinx.serialization.json.*
 
-/** 配置文档包含模块设置与可选的接口配置。 */
+/** 可交换配置文档的内容。 */
 internal data class ConfigContent(
-        val settings: Map<String, Any>,
-        val ai: JsonObject?,
-        val api: JsonObject?
+        val settings: Map<String, Any>
 )
 
 /** 可交换的用户配置文档。 */
@@ -57,7 +55,7 @@ internal object ConfigDocument {
         }
     }
 
-    fun encode(values: Map<String, *>, host: String, ai: JsonObject? = null, api: JsonObject? = null): ByteArray {
+    fun encode(values: Map<String, *>, host: String): ByteArray {
         val allowed = schema(host)
         val settings = buildJsonObject {
             for ((key, value) in values) {
@@ -71,10 +69,6 @@ internal object ConfigDocument {
         }
         val bytes = buildJsonObject {
             put("version", 3); put("host", host); put("settings", settings)
-            if (host == FeatureRegistry.WECHAT) {
-                ai?.let { put("ai", it) }
-                api?.let { put("api", it) }
-            }
         }.toString().toByteArray(Charsets.UTF_8)
         require(bytes.size <= MAX_BYTES) { "配置文件过大" }
         return bytes
@@ -120,10 +114,8 @@ internal object ConfigDocument {
                 }
             }
         }
-        require(host == FeatureRegistry.WECHAT || ("ai" !in root && "api" !in root)) { "当前宿主不支持接口配置" }
-        val ai = root["ai"]?.let { it as? JsonObject ?: error("AI 接口配置格式错误") }
-        val api = root["api"]?.let { it as? JsonObject ?: error("通用接口配置格式错误") }
-        return ConfigContent(values, ai, api)
+        require("ai" !in root && "api" !in root) { "配置文档包含已移除的接口配置" }
+        return ConfigContent(values)
     }
 
     fun decode(bytes: ByteArray, host: String): Map<String, Any> = read(bytes, host).settings

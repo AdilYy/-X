@@ -28,10 +28,6 @@ import com.x.feature.wechat.FakeMiniProgramBaseLibFeature
 import com.x.feature.wechat.GameEmojiFeature
 import com.x.feature.wechat.HostDiagnosticsFeature
 import com.x.feature.wechat.MessageTimeFeature
-import com.x.feature.wechat.GroupChatLabelFeature
-import com.x.feature.wechat.MemberTitleFeature
-import com.x.feature.wechat.ConversationGroupsFeature
-import com.x.feature.wechat.ConversationTabsFeature
 import com.x.feature.wechat.ScriptPluginsFeature
 import com.x.feature.wechat.MiniProgramSplashAdsFeature
 import com.x.feature.wechat.MiniProgramVideoAdsFeature
@@ -57,8 +53,7 @@ import com.x.feature.wechat.TypingReportBlockFeature
 import com.x.feature.wechat.VoiceForwardFeature
 import com.x.feature.wechat.WeChatKeepAliveFeature
 import com.x.feature.wechat.WeChatStepFeature
-import com.x.feature.wechat.AiTextFeature
-import com.x.feature.wechat.AiAutoReplyFeature
+import com.x.feature.wechat.HostWriteRuntime
 import com.x.diagnostics.AdaptationCheck
 import com.x.host.XActivity
 
@@ -102,6 +97,8 @@ class FeatureManager(
     /** 安装当前宿主和进程的功能，总开关关闭时仅安装常驻入口。 */
     fun install(context: FeatureContext, lockedOnly: Boolean = false): InstallReport {
         trackActivities(context)
+        val hostWrite = if (hostId == FeatureRegistry.WECHAT) HostWriteRuntime.bind(context) else null
+        hostWrite?.let { context.hooks.onRollback { HostWriteRuntime.clear(it) } }
         val degraded = LinkedHashMap<String, String>()
         val failed = LinkedHashMap<String, String>()
         val disabled = LinkedHashSet<String>()
@@ -329,10 +326,6 @@ class FeatureManager(
                     DisableHotUpdateFeature(),
                     AutoOriginalImageFeature(),
                     WeChatKeepAliveFeature(),
-                    MemberTitleFeature(),
-                    GroupChatLabelFeature(),
-                    ConversationGroupsFeature(),
-                    ConversationTabsFeature(),
                     ScriptPluginsFeature(),
                     FakeMiniProgramBaseLibFeature(),
                     BizImageWatermarkFeature(),
@@ -341,10 +334,7 @@ class FeatureManager(
                     WeChatStepFeature(),
                     SettingsEntryFeature(),
                     PlusMenuFeature(),
-                    AiTextFeature(),
-                    AiAutoReplyFeature(),
-                    GroupActivityFeature(),
-                    com.x.feature.wechat.ApiMessageFeature()
+                    GroupActivityFeature()
             )
             else -> emptyList()
         }

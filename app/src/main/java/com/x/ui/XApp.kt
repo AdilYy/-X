@@ -35,7 +35,6 @@ import com.x.compat.HostAdapter
 import com.x.core.XLog
 import com.x.diagnostics.DiagnosticsSnapshot
 import com.x.diagnostics.AdaptationDiagnostic
-import com.x.feature.FeatureRegistry
 import com.x.host.HostVersion
 import com.x.ui.blur.BlurredBar
 import com.x.ui.blur.LocalEnableBlur
@@ -72,7 +71,6 @@ import top.yukonga.miuix.kmp.utils.PagerNavigationSpringSpec
 internal const val TAB_FEATURES = "tab:features"
 internal const val TAB_SETTINGS = "tab:settings"
 internal const val TAB_HOME = "tab:home"
-internal const val TAB_AI = "tab:ai"
 
 /** 底栏项目，按宿主收起没有内容的页面。 */
 private fun navItems(hostId: String): List<XNavItem> {
@@ -80,7 +78,6 @@ private fun navItems(hostId: String): List<XNavItem> {
             XNavItem(TAB_HOME, "主页", XIcons.Home),
             XNavItem(TAB_FEATURES, "功能", XIcons.GridView)
     )
-    if (!FeatureRegistry.isQq(hostId)) items += XNavItem(TAB_AI, "智能", XIcons.Assistant)
     items += XNavItem(TAB_SETTINGS, "设置", XIcons.Settings)
     return items
 }
@@ -99,11 +96,6 @@ internal const val ROUTE_COMPATIBILITY = "compatibility"
 internal const val ROUTE_OPEN_SOURCE = "open_source"
 internal const val ROUTE_CHANGELOG = "changelog"
 internal const val ROUTE_AVAILABILITY = "availability"
-internal const val ROUTE_AI = "ai_config"
-internal const val ROUTE_AI_SERVICE = "ai_service"
-internal const val ROUTE_API = "api_config"
-internal const val ROUTE_API_SERVICE = "api_service"
-private const val AI_SERVICE_NEW = "new"
 
 @Serializable
 private sealed interface XNavRoute : NavKey {
@@ -197,7 +189,6 @@ internal fun XApp(
 
     val homeScrollBehavior = MiuixScrollBehavior()
     val featuresScrollBehavior = MiuixScrollBehavior()
-    val aiScrollBehavior = MiuixScrollBehavior()
     val settingsScrollBehavior = MiuixScrollBehavior()
 
     val pageStates = rememberSaveableStateHolder()
@@ -243,7 +234,6 @@ internal fun XApp(
                             onSelectTab = onSelectTab,
                             homeScrollBehavior = homeScrollBehavior,
                             featuresScrollBehavior = featuresScrollBehavior,
-                            aiScrollBehavior = aiScrollBehavior,
                             settingsScrollBehavior = settingsScrollBehavior,
                             contentBottomPadding = padding.calculateBottomPadding(),
                             navigationBackdrop = bottomBlurBackdrop,
@@ -298,8 +288,6 @@ internal fun XApp(
                                 onOpenAvailability = { openDetail(ROUTE_AVAILABILITY) },
                                 onOpenRestart = onOpenRestart,
                                 onOpenData = { openDetail(ROUTE_DATA) },
-                                onOpenAiService = { id -> openDetail(ROUTE_AI_SERVICE + "/" + (id ?: AI_SERVICE_NEW)) },
-                                onOpenApiService = { id -> openDetail(ROUTE_API_SERVICE + "/" + (id ?: AI_SERVICE_NEW)) },
                                 hostVersion = hostVersion,
                                 hostAdapter = hostAdapter,
                                 diagnostics = diagnostics,
@@ -335,7 +323,6 @@ private fun MainTabs(
         onSelectTab: (Int) -> Unit,
         homeScrollBehavior: ScrollBehavior,
         featuresScrollBehavior: ScrollBehavior,
-        aiScrollBehavior: ScrollBehavior,
         settingsScrollBehavior: ScrollBehavior,
         contentBottomPadding: Dp,
         navigationBackdrop: LayerBackdrop?,
@@ -412,16 +399,6 @@ private fun MainTabs(
                         onOpen = { onOpenDetail(FEATURE_PREFIX + it.id) },
                         onToggle = onToggleFeature
                 )
-            } else if (item.tab == TAB_AI) {
-                Scaffold(
-                        topBar = { XTopBar(item.label, aiScrollBehavior) }
-                ) { pagePadding ->
-                    AiHomeScreen(features, aiScrollBehavior,
-                            pagePadding.calculateTopPadding(), contentBottomPadding,
-                            onOpen = { onOpenDetail(FEATURE_PREFIX + it.id) },
-                            onOpenSettings = { onOpenDetail(ROUTE_AI) }, onOpenApi = { onOpenDetail(ROUTE_API) }, onToggle = onToggleFeature,
-                            active = pagerState.currentPage == page)
-                }
             } else if (item.tab == TAB_SETTINGS) {
                 Scaffold(
                         topBar = {
@@ -587,8 +564,6 @@ private fun XDestinationContent(
         onOpenAvailability: () -> Unit,
         onOpenRestart: () -> Unit,
         onOpenData: () -> Unit,
-        onOpenAiService: (String?) -> Unit,
-        onOpenApiService: (String?) -> Unit,
         hostVersion: HostVersion?,
         hostAdapter: HostAdapter?,
         diagnostics: DiagnosticsSnapshot?,
@@ -628,31 +603,10 @@ private fun XDestinationContent(
                 onUpdateFlag = onUpdateFlag,
                 onPickLocation = onPickLocation,
                 onOpenAvailability = onOpenAvailability,
-                onOpenApiService = onOpenApiService,
-                onBack = onBack
-        )
-
-        settingsRoute != null && settingsRoute.startsWith(ROUTE_API_SERVICE) -> ApiServiceScreen(
-                settingsRoute.removePrefix(ROUTE_API_SERVICE).trimStart('/').takeIf { it.isNotBlank() && it != AI_SERVICE_NEW },
-                scrollBehavior, topInset, contentBottomPadding, onBack)
-
-        settingsRoute != null && settingsRoute.startsWith(ROUTE_AI_SERVICE) -> AiServiceScreen(
-                profileId = settingsRoute.removePrefix(ROUTE_AI_SERVICE).trimStart('/')
-                        .takeIf { it.isNotBlank() && it != AI_SERVICE_NEW },
-                scrollBehavior = scrollBehavior,
-                topInset = topInset,
-                contentBottomPadding = contentBottomPadding,
                 onBack = onBack
         )
 
         settingsRoute != null -> when (settingsRoute) {
-            ROUTE_API -> ApiConfigScreen(
-                    scrollBehavior = scrollBehavior,
-                    topInset = topInset,
-                    contentBottomPadding = contentBottomPadding,
-                    onOpenService = onOpenApiService
-            )
-            ROUTE_AI -> AiConfigScreen(scrollBehavior, topInset, contentBottomPadding, onOpenAiService, onBack)
             ROUTE_THEME -> ThemeConfigScreen(
                     navPrefs = navPrefs,
                     onNavPrefsChange = onNavPrefsChange,
@@ -731,26 +685,12 @@ private fun FeatureDetailContent(
         onUpdateFlag: (String, Boolean) -> Unit,
         onPickLocation: () -> Unit,
         onOpenAvailability: () -> Unit,
-        onOpenApiService: (String?) -> Unit,
         onBack: () -> Unit
 ) {
     if (feature.id == "script_plugins") {
         ScriptPluginsDetailScreen(
                 feature = feature,
                 onToggleFeature = onToggleFeature,
-                scrollBehavior = scrollBehavior,
-                topInset = topInset,
-                contentBottomPadding = contentBottomPadding,
-                onBack = onBack
-        )
-        return
-    }
-    if (feature.id == "member_title") {
-        MemberTitleDetailScreen(
-                tools = tools,
-                feature = feature,
-                onToggleFeature = onToggleFeature,
-                onUpdateFlag = onUpdateFlag,
                 scrollBehavior = scrollBehavior,
                 topInset = topInset,
                 contentBottomPadding = contentBottomPadding,
@@ -772,11 +712,6 @@ private fun FeatureDetailContent(
         return
     }
     when (feature.kind) {
-        FeatureKind.API -> ApiConfigScreen(scrollBehavior, topInset, contentBottomPadding, onOpenApiService)
-        FeatureKind.AI -> AiFeatureScreen(
-                feature, scrollBehavior, topInset, contentBottomPadding,
-                { onToggleFeature(feature.id, it) }, onBack
-        )
         FeatureKind.ANTI_REVOKE -> AntiRevokeDetailScreen(
                 chat = chat,
                 feature = feature,
@@ -957,27 +892,20 @@ private fun FeatureDetailContent(
     }
 }
 
-private fun isSettingsRoute(route: String): Boolean =
-        route.startsWith(ROUTE_AI_SERVICE) || route.startsWith(ROUTE_API_SERVICE) || when (route) {
-            ROUTE_THEME, ROUTE_DATA, ROUTE_COMPATIBILITY, ROUTE_OPEN_SOURCE, ROUTE_CHANGELOG, ROUTE_AI,
-            ROUTE_AVAILABILITY, ROUTE_API -> true
+private fun isSettingsRoute(route: String): Boolean = when (route) {
+            ROUTE_THEME, ROUTE_DATA, ROUTE_COMPATIBILITY, ROUTE_OPEN_SOURCE, ROUTE_CHANGELOG,
+            ROUTE_AVAILABILITY -> true
             else -> false
         }
 
-private fun settingsRouteTitle(route: String): String = when {
-    route.startsWith(ROUTE_API_SERVICE) -> "编辑接口"
-    route.startsWith(ROUTE_AI_SERVICE) -> "AI 服务"
-    else -> when (route) {
-        ROUTE_AI -> "AI 接口配置"
-        ROUTE_API -> "API"
-        ROUTE_THEME -> "个性化"
-        ROUTE_DATA -> "存储与清理"
-        ROUTE_COMPATIBILITY -> "版本适配"
-        ROUTE_OPEN_SOURCE -> "项目与许可"
-        ROUTE_CHANGELOG -> "更新日志"
-        ROUTE_AVAILABILITY -> "功能可用性"
-        else -> "设置"
-    }
+private fun settingsRouteTitle(route: String): String = when (route) {
+    ROUTE_THEME -> "个性化"
+    ROUTE_DATA -> "存储与清理"
+    ROUTE_COMPATIBILITY -> "版本适配"
+    ROUTE_OPEN_SOURCE -> "项目与许可"
+    ROUTE_CHANGELOG -> "更新日志"
+    ROUTE_AVAILABILITY -> "功能可用性"
+    else -> "设置"
 }
 
 @Composable

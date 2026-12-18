@@ -4,12 +4,13 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
-import com.x.ai.AiConversation
-import com.x.ai.AiRuntime
 import com.x.config.XSettings
 import com.x.core.XToast
+import com.x.feature.wechat.HostConversation
+import com.x.feature.wechat.HostWriteRuntime
 import com.x.feature.wechat.GroupActivityPolicy
 import com.x.feature.wechat.GroupNotice
+import com.x.feature.wechat.TextMessageSender
 import com.x.host.SelfAccount
 import com.x.ui.components.*
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
@@ -21,29 +22,30 @@ internal fun GroupActivityScreen(
 ) {
     val context = LocalContext.current
     val owner = SelfAccount.wxid(context)
-    val service = AiRuntime.current
     var enabled by remember(owner) { mutableStateOf(feature.enabled) }
     var policy by remember(owner) { mutableStateOf(GroupActivityPolicy.read(chat.groupActivity, owner)) }
-    var groups by remember(owner) { mutableStateOf<List<AiConversation>?>(null) }
+    var groups by remember(owner) { mutableStateOf<List<HostConversation>?>(null) }
     val dialogs = remember(owner) { XUiDialogs() }
-    val operation = remember(owner) { AiUiOperation() }
+    val operation = remember(owner) { UiOperation() }
     DisposableEffect(operation) { onDispose { operation.cancel() } }
     val controls = feature.switchEnabled && enabled
     fun choose(send: Boolean) {
         val selected = if (send) policy.send else policy.local
-        fun open(items: List<AiConversation>) {
+        fun open(items: List<HostConversation>) {
             dialogs.chooseContacts(if (send) "本人发送的群聊" else "本机提示的群聊", items, selected) {
                 policy = if (send) policy.copy(send = it) else policy.copy(local = it)
             }
         }
         groups?.let { open(it); return }
-        if (service == null) {
+        if (HostWriteRuntime.current() == null) {
             XToast.show(context, "通讯录服务暂不可用")
             if (selected.isNotEmpty()) open(emptyList())
             return
         }
-        operation.start("正在读取群聊", { done -> service.conversations(callback = done, groupsOnly = true) }) { result ->
-            if (SelfAccount.wxid(context) != owner) return@start
+        operation.run("正在读取群聊", block = {
+            requireNotNull(HostWriteRuntime.current()).conversations(owner, groupsOnly = true)
+        }) { result ->
+            if (SelfAccount.wxid(context) != owner) return@run
             result.onSuccess { rooms ->
                 groups = rooms
                 open(rooms)
@@ -94,7 +96,7 @@ internal fun GroupActivityScreen(
         }
         group(title = "本人发送 · 全群可见") {
             XSwitchRow("自动发送", "使用本人微信发送文字。两份名单重合时只发送一次，不再插入本机提示。",
-                    XIcons.Send, policy.autoSend, controls && (policy.autoSend || service?.textConstructor != null)) {
+                    XIcons.Send, policy.autoSend, controls && (policy.autoSend || TextMessageSender.available())) {
                 policy = policy.copy(autoSend = it)
             }
             XArrowRow("选择群聊", summary(policy.send), icon = XIcons.Members,
@@ -102,7 +104,7 @@ internal fun GroupActivityScreen(
             GroupNoticeEditor(policy.sendTemplates, controls) {
                 policy = policy.copy(sendTemplates = it)
             }
-            if (service?.textConstructor == null) XTextRow("文字发送接口暂不可用")
+            if (!TextMessageSender.available()) XTextRow("文字发送接口暂不可用")
         }
         group {
             XTextRow("检查时机", "打开所选群聊或有新消息时检查。首次只记录，重启或修改设置后重新记录，提醒可能延迟。")

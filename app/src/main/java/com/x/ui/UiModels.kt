@@ -38,13 +38,10 @@ internal enum class FeatureGroup(val title: String) {
     MOMENTS("朋友圈"),
     ADS("广告"),
     PAYMENT("支付"),
-    OTHER("其他"),
-    AI("智能")
+    OTHER("其他")
 }
 
 internal enum class FeatureKind {
-    AI,
-    API,
     ANTI_REVOKE,
     MESSAGE_TIME,
     MOMENTS_BOTTOM_DETAIL,
@@ -91,7 +88,6 @@ internal data class ToolsUi(
         val stepAutoStop: String = "",
         val stepQuietStart: String = "",
         val stepQuietEnd: String = "",
-        val memberTitleShowMember: Boolean = false,
         val keepAliveForeground: Boolean = true,
         val keepAliveWakeLock: Boolean = true,
         val keepAliveWatchdog: Boolean = false,
@@ -147,7 +143,7 @@ internal class FeatureSearch(features: List<FeatureUi>) {
 }
 
 internal fun FeatureUi.onFeatureTab(): Boolean =
-        kind != FeatureKind.AI && kind != FeatureKind.API && kind != FeatureKind.DIAGNOSTICS
+        kind != FeatureKind.DIAGNOSTICS
 
 internal fun featureTabItems(features: List<FeatureUi>): List<FeatureUi> =
         features.filter(FeatureUi::onFeatureTab)

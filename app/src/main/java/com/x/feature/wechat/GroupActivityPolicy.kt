@@ -1,6 +1,5 @@
 package com.x.feature.wechat
 
-import com.x.ai.AiText
 import com.x.feature.NoticeRenderer
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -58,7 +57,7 @@ internal data class GroupActivityPolicy(
     }
 
     private fun validateSettings() {
-        require(listOf(local, send).all { rooms -> rooms.size <= 200 && rooms.all(AiText::groupChat) }) {
+        require(listOf(local, send).all { rooms -> rooms.size <= 200 && rooms.all(::isWeChatGroup) }) {
             "群成员动态设置无效"
         }
         if (timeFormat.isNotBlank()) {

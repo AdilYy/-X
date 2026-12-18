@@ -14,9 +14,9 @@ class FeatureRegistryTest {
 
     @Test
     fun `每个宿主的清单数量固定`() {
-        assertEquals(52, WeChatFeatures.all.size)
+        assertEquals(45, WeChatFeatures.all.size)
         assertEquals(7, FeatureRegistry.of(FeatureRegistry.QQ).size)
-        assertEquals(59, FeatureRegistry.all.size)
+        assertEquals(52, FeatureRegistry.all.size)
     }
 
     @Test
@@ -30,7 +30,7 @@ class FeatureRegistryTest {
     @Test
     fun `微信清单覆盖全部设置页分组`() {
         assertEquals(
-                setOf("CHAT", "MOMENTS", "ADS", "PAYMENT", "OTHER", "AI"),
+                setOf("CHAT", "MOMENTS", "ADS", "PAYMENT", "OTHER"),
                 WeChatFeatures.all.map { it.group }.toSet()
         )
     }

@@ -50,56 +50,6 @@ import top.yukonga.miuix.kmp.window.WindowDialog
 
 /** 群员头衔显示选项。 */
 @Composable
-internal fun MemberTitleDetailScreen(
-        tools: ToolsUi,
-        feature: FeatureUi,
-        onToggleFeature: (String, Boolean) -> Unit,
-        onUpdateFlag: (String, Boolean) -> Unit,
-        scrollBehavior: ScrollBehavior,
-        topInset: Dp,
-        contentBottomPadding: Dp,
-        onBack: () -> Unit
-) {
-    var enabled by rememberSaveable(feature.id) { mutableStateOf(feature.enabled) }
-    var showMember by rememberSaveable(feature.id, tools.memberTitleShowMember) {
-        mutableStateOf(tools.memberTitleShowMember)
-    }
-    FeatureSettingsPage(scrollBehavior, topInset, contentBottomPadding, onBack, save = {
-        if (enabled != feature.enabled) onToggleFeature(feature.id, enabled)
-        if (showMember != tools.memberTitleShowMember) {
-            onUpdateFlag(XConfig.KEY_MEMBER_TITLE_SHOW_MEMBER, showMember)
-        }
-    }) {
-        unavailableNotice(feature, "当前宿主版本没有找到群聊消息昵称的显示入口。")
-        group(title = "显示") {
-            XSwitchRow(
-                    title = feature.title,
-                    summary = "在群聊消息的成员昵称后显示自定义头衔",
-                    icon = feature.listIcon(),
-                    checked = enabled,
-                    enabled = feature.switchEnabled,
-                    onCheckedChange = { enabled = it }
-            )
-            XSwitchRow(
-                    title = "显示默认群员头衔",
-                    summary = "没有自定义头衔的成员显示“群员”",
-                    icon = XIcons.Members,
-                    checked = showMember,
-                    enabled = feature.switchEnabled && enabled,
-                    onCheckedChange = { showMember = it }
-            )
-            XTextRow(
-                    title = "编辑自定义头衔",
-                    summary = "在群聊中长按成员消息，选择“设置群员头衔”",
-                    icon = XIcons.Edit
-            )
-        }
-        featureFooter(feature)
-    }
-}
-
-/** 微信强保活细项。 */
-@Composable
 internal fun WeChatKeepAliveDetailScreen(
         tools: ToolsUi,
         feature: FeatureUi,

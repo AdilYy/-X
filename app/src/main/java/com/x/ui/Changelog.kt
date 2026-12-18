@@ -16,8 +16,8 @@ internal data class ChangelogItem(
 internal val changelogEntries = listOf(
         ChangelogEntry(
                 version = "2.3.0",
-                title = "会话筛选与脚本插件",
-                summary = "新增会话筛选和本地脚本插件。",
+                title = "脚本插件与群成员动态",
+                summary = "新增脚本插件，整理群成员功能。",
                 changes = listOf(
                         ChangelogItem("群聊实名", "群聊消息昵称后追加支付打码实名，查不到时显示昵称尾字，按账号缓存。"),
                         ChangelogItem("QQ 去广告与热补丁", "去广告覆盖会话列表广告条、半屏浮层与互动弹窗；新增启动时屏蔽 RFix 热补丁开关，需重启宿主生效。"),
@@ -25,11 +25,8 @@ internal val changelogEntries = listOf(
                         ChangelogItem("公众号去水印", "跳过已适配的公众号图片动态水印绘制，原图自带水印不受影响。"),
                         ChangelogItem("自动原图", "大图页按资源名与按钮文案查找「查看原图」入口，翻页继续生效。"),
                         ChangelogItem("微信强保活", "可分别设置前台服务、WakeLock、看门狗、网络心跳与 Root 选项，提高息屏存活率。"),
-                        ChangelogItem("群员头衔", "群聊昵称旁显示自定义头衔，可开关默认群员头衔并按群和成员保存配色。"),
-                        ChangelogItem("群聊标签", "在群聊菜单里加入、设置或移出标签，标签数据随群保存。"),
-                        ChangelogItem("会话分组与标签页", "按当前账号保存会话归属和自定义标签页，通过首页横向标签栏筛选分组、未读或会话类型。"),
                         ChangelogItem("脚本插件", "按账号管理 JavaScript 插件，收到消息时运行 onMessage(message, api)，提供日志、提示和文本回复接口。"),
-                        ChangelogItem("群聊标签与头衔", "修复新标签创建保存、头衔编辑保留配色及群成员数据读取问题。")
+                        ChangelogItem("群成员动态", "修复群成员数据读取问题。")
                 )
         ),
         ChangelogEntry(

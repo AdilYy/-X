@@ -1,7 +1,6 @@
 package com.x.feature.wechat
 
 import android.os.SystemClock
-import com.x.ai.AiRuntime
 import com.x.config.XSettings
 import com.x.core.XLog
 import com.x.diagnostics.XDiagnostics
@@ -113,9 +112,8 @@ internal class GroupActivityFeature : Feature {
             if (info.isSend == 0 && info.type and 65535 in 1..9998) monitor?.offer(info.talker, false)
         }
         context.appContext?.let { app ->
-            AiRuntime.bind(context)
             if (context.has("ai_text_scene") && context.has("net_scene_queue")) {
-                runCatching { AiTextSender.install(context) }
+                runCatching { TextMessageSender.install(context) }
                         .onFailure { XLog.w("X/GroupActivity", "群聊文字发送接口不可用") }
             }
             context.hooks.onRollback(SelfAccount.observe(app) { onAppearanceChanged(spec.id) })
@@ -209,11 +207,11 @@ internal class GroupActivityFeature : Feature {
                 policy.deliver(room, result.changes, result.memberCount, ::active, api::publicNickname,
                         insert = { record(api.insertSystemMessage(room, it, System.currentTimeMillis() / 1000L) > 0) },
                         submit = { text ->
-                            val service = AiRuntime.current
-                            if (service == null) record(false)
-                            else service.sendText(owner, room, text, null, callback = { response ->
-                                if (active()) record(response.getOrDefault(false))
-                            }, allowed = ::active)
+                            val sent = runCatching {
+                                active() && api.conversationAllowed(owner, room) &&
+                                        TextMessageSender.send(room, text, ::active)
+                            }.getOrDefault(false)
+                            record(sent)
                         })
             } catch (error: Exception) {
                 if (active()) {

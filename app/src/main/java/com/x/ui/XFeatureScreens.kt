@@ -32,7 +32,7 @@ internal fun FeaturesScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf("") }
     val groups = remember(features) { featureTabItems(features).groupBy { it.group } }
-    val categories = remember(groups) { FeatureGroup.entries.filter { it in groups && it != FeatureGroup.AI } }
+    val categories = remember(groups) { FeatureGroup.entries.filter { it in groups } }
     val selected = categories.firstOrNull { it.name == category } ?: categories.firstOrNull()
     val listState = rememberLazyListState()
     val searchList = rememberLazyListState()

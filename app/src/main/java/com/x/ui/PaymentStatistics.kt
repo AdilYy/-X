@@ -25,7 +25,7 @@ internal fun rememberPaymentTotals(owner: String, kind: PaymentKind): PaymentSta
     var state by remember(owner, kind) { mutableStateOf(PaymentStatisticsState()) }
     DisposableEffect(context, lifecycle, owner, kind) {
         val main = Handler(Looper.getMainLooper())
-        val operation = AiUiOperation()
+        val operation = UiOperation()
         var active = true
         fun refresh() {
             if (active) operation.run("正在读取统计", block = { PaymentLedger(context).totals(owner, kind) }) {

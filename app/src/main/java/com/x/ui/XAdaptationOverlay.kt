@@ -320,7 +320,7 @@ object XAdaptationOverlay {
     fun isShowing(): Boolean = current != null
 
     internal fun hasForegroundUi(): Boolean = SettingsOverlay.isShowing() ||
-            MessageEditOverlay.isShowing() || SnsFakeOverlay.isShowing() || XChoiceOverlay.isShowing() || AiResultOverlay.isShowing()
+            MessageEditOverlay.isShowing() || SnsFakeOverlay.isShowing() || XChoiceOverlay.isShowing()
 
     /** 弹窗是否是用户自己关掉的（点按钮 / 返回键）。 */
     fun wasDismissedByUser(): Boolean = dismissedByUser

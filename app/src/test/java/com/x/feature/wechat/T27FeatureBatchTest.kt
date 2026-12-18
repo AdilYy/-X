@@ -147,18 +147,6 @@ class T27FeatureBatchTest {
     }
 
     @Test
-    fun repeatAcceptsMusicCard() {
-        assertTrue(RepeatLogic.accepts(info(type = 49,
-                content = "<msg><appmsg><type>76</type></appmsg></msg>")))
-        assertTrue(RepeatLogic.accepts(info(type = 49,
-                content = "<msg><appmsg><type>2003</type></appmsg></msg>")))
-        assertTrue(RepeatLogic.accepts(info(type = 49,
-                content = "<msg><appmsg><type>3</type></appmsg></msg>")))
-        assertEquals(2, RepeatLogic.appMsgRetransmitType(
-                "<msg><appmsg><type>76</type><refermsg><type>57</type></refermsg></appmsg></msg>"))
-    }
-
-    @Test
     fun repeatReadsVideoLength() {
         assertEquals(12, RepeatLogic.videoLength("<videomsg><length>12</length></videomsg>"))
         assertEquals(0, RepeatLogic.videoLength("<videomsg/>"))

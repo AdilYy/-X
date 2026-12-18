@@ -35,9 +35,8 @@ internal data class DataUi(
         val fakeLikeCount: Int? = null,
         val fakeCommentCount: Int? = null,
         val realNameCount: Int? = null,
-        val operation: String = "",
-        val operationInDialog: Boolean = false,
-        val aiCacheBytes: Long? = null
+         val operation: String = "",
+         val operationInDialog: Boolean = false
 ) {
     val showInlineProgress: Boolean get() = operation.isNotEmpty() && !operationInDialog
 
@@ -62,15 +61,14 @@ internal class DataActions(
         val clearFakeLikes: () -> Unit,
         val clearFakeComments: () -> Unit,
         val clearRealNameCache: () -> Unit,
-        val resetDiagnostics: () -> Unit,
-        val clearAiCache: () -> Unit = {},
-        val clearAllData: () -> Unit = {}
+         val resetDiagnostics: () -> Unit,
+         val clearAllData: () -> Unit = {}
 )
 
 internal enum class ClearTarget(val title: String, val message: String, val confirm: String) {
     IMPORT(
             "导入配置",
-            "仅覆盖备份中包含的设置和接口列表。导入 AI 接口会清空原有模型和能力路由，需要重新配置。备份可能包含明文密钥，请选择可信文件。启动级设置变化时会提示重启宿主。",
+            "仅覆盖备份中包含的模块设置。启动级设置变化时会提示重启宿主。",
             "选择备份"
     ),
     DELETED(
@@ -92,11 +90,6 @@ internal enum class ClearTarget(val title: String, val message: String, val conf
             "删除全部适配缓存",
             "删除当前宿主所有版本的适配缓存，重启宿主后重新解析。不删除配置或运行记录。",
             "删除"
-    ),
-    AI_CACHE(
-            "清除 AI 缓存",
-            "清除临时总结图片、待发送副本、接口下载与转码的媒体文件、收藏语音转存，并重置 AI 用量统计，正在查看的缓存图片可能需要重新生成。不会删除聊天、相册或接口配置。",
-            "清除"
     ),
     FAKE_LIKES(
             "清空全部伪点赞",
@@ -120,7 +113,7 @@ internal enum class ClearTarget(val title: String, val message: String, val conf
     ),
     ALL_DATA(
             "删除模块全部数据",
-            "删除本宿主里的模块配置与开关、AI 与通用接口、用量统计、朋友圈记录、消息编辑备份、诊断记录、适配缓存与媒体缓存。保存的导出文件、宿主聊天与本机相册不受影响；删除后重启宿主回到刚安装的状态。",
+            "删除本宿主里的模块配置与开关、朋友圈记录、消息编辑备份、诊断记录与适配缓存。保存的导出文件、宿主聊天与本机相册不受影响；删除后重启宿主回到刚安装的状态。",
             "全部删除"
     )
 }
@@ -150,7 +143,6 @@ internal fun DataDetailScreen(
         group(title = "存储占用") {
             XInfoRow("模块数据库", data.databaseBytes?.let(::formatSize) ?: UNKNOWN_DATA, icon = XIcons.Database)
             XInfoRow("适配缓存", data.dexCacheBytes?.let(::formatSize) ?: UNKNOWN_DATA, icon = XIcons.Cache)
-            if (!qq) XInfoRow("AI 缓存", data.aiCacheBytes?.let(::formatSize) ?: UNKNOWN_DATA, icon = XIcons.Ai)
         }
         if (!qq) {
             group(title = "数据") {
@@ -164,9 +156,6 @@ internal fun DataDetailScreen(
         }
         group(title = "清理与恢复") {
             if (!qq) {
-                XArrowRow(ClearTarget.AI_CACHE.title, data.aiCacheBytes?.let(::formatSize) ?: UNKNOWN_DATA,
-                        icon = XIcons.Delete, enabled = idle,
-                        onClick = { confirmation.open(ClearTarget.AI_CACHE) })
                 RecordActionRow(ClearTarget.DELETED, data.deletedCount, "没有保留的动态", "同时删除动态和记录", idle) {
                     confirmation.open(ClearTarget.DELETED)
                 }
@@ -267,7 +256,6 @@ internal fun DataActionConfirmation(
                     ClearTarget.BACKUPS -> actions.clearBackups()
                     ClearTarget.FAILED -> actions.clearFailedBackups()
                     ClearTarget.DEX_CACHE -> actions.clearDexCache()
-                    ClearTarget.AI_CACHE -> actions.clearAiCache()
                     ClearTarget.FAKE_LIKES -> actions.clearFakeLikes()
                     ClearTarget.FAKE_COMMENTS -> actions.clearFakeComments()
                     ClearTarget.REAL_NAME -> actions.clearRealNameCache()

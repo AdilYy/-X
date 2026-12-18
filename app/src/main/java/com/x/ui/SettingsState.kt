@@ -16,8 +16,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import com.x.BuildConfig
-import com.x.ai.AiStore
-import com.x.api.ApiStore
 import com.x.compat.CompatibilityResolver
 import com.x.compat.HostAdapter
 import com.x.config.XConfig
@@ -39,7 +37,6 @@ import com.x.feature.wechat.REAL_NAME_NAMESPACE
 import com.x.feature.wechat.SnsFakeCommentFeature
 import com.x.feature.wechat.SnsFakeLikeFeature
 import com.x.host.HostVersion
-import kotlinx.serialization.json.JsonArray
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -201,7 +198,6 @@ internal class SettingsState(
                 key == XConfig.KEY_KEEP_ALIVE_HEARTBEAT ||
                 key == XConfig.KEY_KEEP_ALIVE_ROOT_DOZE ||
                 key == XConfig.KEY_KEEP_ALIVE_ROOT_APP_OPS ||
-                key == XConfig.KEY_MEMBER_TITLE_SHOW_MEMBER ||
                 key == XSettings.KEY_FAKE_LOCATION_APPLET ||
                 key == XSettings.KEY_EXT_LOGIN_SYNC_RECENT ||
                 key == XSettings.KEY_EXT_LOGIN_AUTO_DEVICE) {
@@ -240,7 +236,6 @@ internal class SettingsState(
                 XConfig.KEY_KEEP_ALIVE_ROOT_DOZE,
                 XConfig.KEY_KEEP_ALIVE_ROOT_APP_OPS
         ) -> WeChatFeatures.WECHAT_KEEP_ALIVE.id
-        key == XConfig.KEY_MEMBER_TITLE_SHOW_MEMBER -> WeChatFeatures.MEMBER_TITLE.id
         else -> null
     }
 
@@ -317,7 +312,6 @@ internal class SettingsState(
                     hostId = hostId,
                     databaseBytes = readDataMetric { XDataStore.fileBytesOrNull() },
                     dexCacheBytes = cacheBytes,
-                    aiCacheBytes = if (qq) null else readDataMetric { com.x.ai.AiStore(context).cacheBytes() },
                     deletedCount = if (qq) null else XDataStore.deletedCountOrNull(),
                     backupCount = if (qq) null else XDataStore.backupCountOrNull(),
                     failedBackupCount = if (qq) null else XDataStore.failedBackupCountOrNull(),
@@ -354,12 +348,6 @@ internal class SettingsState(
             clearBackups = { clearBackups() },
             clearFailedBackups = { clearFailedBackups() },
             clearDexCache = { clearDexCache() },
-            clearAiCache = { runClean("清除 AI 缓存") {
-                val context = activity.applicationContext
-                val removed = com.x.ai.AiStore(context).clearCache()
-                com.x.ai.AiUsageStore(context).clear()
-                "已清除 ${formatSize(removed)} AI 缓存"
-            } },
             clearAllData = { clearAllData() },
             recheckAdaptation = { force -> recheckAdaptation(force) },
             restart = ::showRestartNotice,
@@ -511,14 +499,6 @@ internal class SettingsState(
         }) {
             val context = activity.applicationContext
             check(DexCacheAdmin.clear(context, hostId)) { "适配缓存清除失败，请重试" }
-            if (!FeatureRegistry.isQq(hostId)) {
-                com.x.ai.AiRuntime.cancelAll()
-                com.x.ai.AiRuntime.current?.clearSummaryCache()
-                com.x.feature.wechat.ApiMediaRuntime.current?.cancel()
-                AiStore(context).clearCache()
-                val files = java.io.File(context.filesDir, "x-ai-files")
-                check(!files.exists() || files.deleteRecursively()) { "接口文件清除失败，请重试" }
-            }
             XDiagnostics.reset(diagnosticsPreferences)
             val rows = XDataStore.clearAll()
             com.x.diagnostics.AdaptationCheck.forgetRestartNotice(preferences)
@@ -593,8 +573,6 @@ internal class SettingsState(
             val health = healthById[spec.id]
             val switchable = !spec.locked && (!spec.requiresHostApis || hostInternalsAllowed)
             val kind = when {
-                spec.id == WeChatFeatures.API_MESSAGE.id -> FeatureKind.API
-                spec.group == "AI" -> FeatureKind.AI
                 spec.configKey == XConfig.KEY_ANTI_REVOKE -> FeatureKind.ANTI_REVOKE
                 spec.configKey == XConfig.KEY_MESSAGE_TIME -> FeatureKind.MESSAGE_TIME
                 spec.id == WeChatFeatures.HOST_DIAGNOSTICS.id ||
@@ -722,19 +700,10 @@ internal class SettingsState(
 
     private fun exportTo(uri: Uri) {
         runClean("导出配置") {
-            val ai = if (data.qq) null else AiStore(activity).exportConfig()
-            val api = if (data.qq) null else ApiStore(activity).exportConfig()
-            val aiCount = (ai?.get("providers") as? JsonArray)?.size ?: 0
-            val apiCount = (api?.get("profiles") as? JsonArray)?.size ?: 0
             val count = XConfigTransfer.export(
-                    activity.contentResolver, preferences, uri, hostId,
-                    ai.takeIf { aiCount > 0 }, api.takeIf { apiCount > 0 }
+                    activity.contentResolver, preferences, uri, hostId
             )
-            buildString {
-                append("已导出${count}项模块设置")
-                if (aiCount > 0) append("、${aiCount}个 AI 接口")
-                if (apiCount > 0) append("、${apiCount}个通用接口")
-            }
+            "已导出${count}项模块设置"
         }
     }
 
@@ -761,12 +730,7 @@ internal class SettingsState(
 
     private fun importFrom(uri: Uri) {
         var before: Map<String, *> = emptyMap<String, Any>()
-        var servicesChanged = false
         runClean("导入配置", onSuccess = { message ->
-            if (servicesChanged) {
-                com.x.ai.AiRuntime.cancelAll()
-                AiUiConfigChanges.changed()
-            }
             val after = preferences.all
             val toggles = FeatureRegistry.of(hostId).filter { it.toggleable && !it.locked }
             val changedKeys = after.keys.filter { before[it] != after[it] }.toMutableSet()
@@ -787,28 +751,10 @@ internal class SettingsState(
             }
         }) {
             before = preferences.all
-            var aiCount = 0
-            var apiCount = 0
-            val count = XConfigTransfer.importFrom(activity.contentResolver, preferences, uri, hostId) { ai, api, save ->
-                if (ai == null && api == null) save() else {
-                    servicesChanged = true
-                    val database = XDataStore.databasePreferences(activity, XConfig.AI_DATA_NAMESPACE)
-                    val editor = database.edit()
-                    ai?.let { aiCount = AiStore(activity).stageImport(it, editor) }
-                    api?.let { apiCount = ApiStore(activity).stageImport(it, editor) }
-                    database.transaction {
-                        check(editor.commit()) { "接口配置导入失败" }
-                        save()
-                    }
-                }
+            val count = XConfigTransfer.importFrom(activity.contentResolver, preferences, uri, hostId) { save ->
+                save()
             }
-            if (count == 0 && aiCount == 0 && apiCount == 0) "未导入任何配置"
-            else buildString {
-                append("已导入${count}项模块设置")
-                if (aiCount > 0) append("、${aiCount}个 AI 接口")
-                if (apiCount > 0) append("、${apiCount}个通用接口")
-                if (aiCount > 0) append("。请重新选择模型并配置能力路由")
-            }
+            "已导入${count}项模块设置"
         }
     }
 
@@ -1015,9 +961,6 @@ internal class SettingsState(
                 stepAutoStop = rawOrBlank(XSettings.KEY_WECHAT_STEP_AUTO_STOP),
                 stepQuietStart = rawOrBlank(XSettings.KEY_WECHAT_STEP_QUIET_START),
                 stepQuietEnd = rawOrBlank(XSettings.KEY_WECHAT_STEP_QUIET_END),
-                memberTitleShowMember = preferences.getBoolean(
-                        XConfig.KEY_MEMBER_TITLE_SHOW_MEMBER, XConfig.DEFAULT_MEMBER_TITLE_SHOW_MEMBER
-                ),
                 keepAliveForeground = preferences.getBoolean(
                         XConfig.KEY_KEEP_ALIVE_FOREGROUND, XConfig.DEFAULT_KEEP_ALIVE_FOREGROUND
                 ),

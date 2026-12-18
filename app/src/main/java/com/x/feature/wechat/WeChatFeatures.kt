@@ -106,7 +106,7 @@ object WeChatFeatures {
             id = "group_activity", label = "群成员动态", summary = "提醒指定群的昵称变化和退群",
             defaultEnabled = false, group = "OTHER", configKey = "feature_group_activity_enabled",
             requiredTargets = listOf("message_identity", "message_insert", "ai_message_insert", "ai_chat_talker"),
-            optionalTargets = listOf("display_name", "ai_text_scene", "net_scene_queue", "ai_contact_exclusions", "ai_contact_invisible")
+            optionalTargets = listOf("display_name", "ai_text_scene", "net_scene_queue")
     )
 
     val MOMENTS_SOURCE = FeatureSpec(
@@ -422,7 +422,7 @@ object WeChatFeatures {
             requiredTargets = listOf("message_identity", "ai_message_insert", "net_scene_queue",
                     "red_packet_receive_scene", "red_packet_receive_callback", "red_packet_open"),
             optionalTargets = listOf("red_packet_receive_union_scene", "red_packet_receive_union_callback",
-                    "red_packet_open_union_callback", "ai_contact_exclusions", "ai_contact_invisible", "display_name")
+                    "red_packet_open_union_callback", "display_name")
     )
 
     /** 自动接收待领取转账。 */
@@ -432,7 +432,7 @@ object WeChatFeatures {
             configKey = "feature_auto_receive_transfer_enabled",
             requiredTargets = listOf("message_identity", "ai_message_insert", "net_scene_queue",
                     "transfer_operation_scene", "transfer_operation_callback"),
-            optionalTargets = listOf("ai_contact_exclusions", "ai_contact_invisible", "display_name")
+            optionalTargets = listOf("display_name")
     )
 
     /** 相册扫码伪装。 */
@@ -494,28 +494,6 @@ object WeChatFeatures {
             locked = true
     )
 
-    /** 聊天总结。 */
-    val AI_SUMMARY = FeatureSpec(
-            id = "ai_chat_summary", label = "聊天总结", summary = "按时间整理聊天要点",
-            defaultEnabled = false, hostId = HOST_ID, group = "AI", configKey = "feature_ai_chat_summary_enabled",
-            requiredTargets = listOf("message_identity", "ai_text_scene", "net_scene_queue", "ai_chat_plus_bind", "ai_chat_talker"),
-            optionalTargets = listOf("ai_contact_exclusions", "ai_contact_invisible", "display_name")
-    )
-
-    val AI_REPLY = FeatureSpec(
-            id = "ai_auto_reply", label = "自动回复", summary = "好友私聊与群内 @我",
-            defaultEnabled = false, hostId = HOST_ID, group = "AI", configKey = "feature_ai_auto_reply_enabled",
-            requiredTargets = listOf("message_identity", "ai_message_insert", "net_scene_queue", "ai_text_scene", "ai_message_mentions", "ai_contact_exclusions", "ai_contact_invisible", "ai_account_ready", "ai_account_release"),
-            optionalTargets = listOf("ai_chat_plus_bind", "ai_chat_talker", "display_name", "voice_info_remove", "voice_send_fail",
-                    "ai_image_thumbnail_path", "ai_image_original_path")
-    )
-
-    val API_MESSAGE = FeatureSpec(
-            id = "api_message", label = "接口调用", summary = "在聊天加号里调用自定义接口",
-            defaultEnabled = false, hostId = HOST_ID, group = "CHAT", configKey = "feature_api_message_enabled",
-            optionalTargets = listOf("voice_info_remove", "voice_send_fail")
-    )
-
     /** 微信运动步数。 */
     val WECHAT_STEP = FeatureSpec(
             id = "wechat_step",
@@ -565,57 +543,7 @@ object WeChatFeatures {
             configKey = "feature_wechat_keep_alive_enabled"
     )
 
-    /** 群员头衔：在群聊昵称旁显示头衔与配色。 */
-    val MEMBER_TITLE = FeatureSpec(
-            id = "member_title",
-            label = "群员头衔",
-            summary = "在群聊昵称旁显示头衔与配色",
-            defaultEnabled = false,
-            requiredTargets = listOf("chat_bind", "message_identity"),
-            optionalTargets = listOf("display_name"),
-            hostId = HOST_ID,
-            group = "CHAT",
-            configKey = "feature_member_title_enabled"
-    )
-
-    /** 群聊标签：在群聊菜单里加入或移除标签。 */
-    val GROUP_CHAT_LABEL = FeatureSpec(
-            id = "group_chat_label",
-            label = "群聊标签",
-            summary = "在群聊菜单里加入或移除标签",
-            defaultEnabled = false,
-            hostId = HOST_ID,
-            group = "OTHER",
-            configKey = "feature_group_chat_label_enabled"
-    )
-
-    /** 会话分组：将会话归入可筛选的自定义分组。 */
-    val CONVERSATION_GROUPS = FeatureSpec(
-            id = "conversation_groups",
-            label = "会话分组",
-            summary = "将聊天归入分组，并从首页标签栏按分组筛选",
-            defaultEnabled = XConfig.DEFAULT_CONVERSATION_GROUPS,
-            requiredTargets = listOf("conversation_item_long_click", "conversation_list_query"),
-            optionalTargets = listOf("conversation_context_menu_create"),
-            hostId = HOST_ID,
-            group = "OTHER",
-            configKey = XConfig.KEY_CONVERSATION_GROUPS
-    )
-
-    /** 会话标签页：按未读、会话类型和自定义名单筛选首页。 */
-    val CONVERSATION_TABS = FeatureSpec(
-            id = "conversation_tabs",
-            label = "会话标签页",
-            summary = "从首页横向标签栏按未读、会话类型或自定义名单筛选",
-            defaultEnabled = XConfig.DEFAULT_CONVERSATION_TABS,
-            requiredTargets = listOf("conversation_item_long_click", "conversation_list_query"),
-            optionalTargets = listOf("conversation_context_menu_create"),
-            hostId = HOST_ID,
-            group = "OTHER",
-            configKey = XConfig.KEY_CONVERSATION_TABS
-    )
-
-    /** 脚本插件：运行本地脚本并提供新消息回调。 */
+    /** ??????????????????? */
     val SCRIPT_PLUGINS = FeatureSpec(
             id = "script_plugins",
             label = "脚本插件",
@@ -646,12 +574,8 @@ object WeChatFeatures {
             AUTO_ORIGINAL_IMAGE,
             FAKE_MINI_PROGRAM_BASE_LIB, BIZ_IMAGE_WATERMARK,
             WECHAT_KEEP_ALIVE,
-            MEMBER_TITLE,
-            GROUP_CHAT_LABEL,
-            CONVERSATION_GROUPS,
-            CONVERSATION_TABS,
             SCRIPT_PLUGINS,
-            PLUS_MENU, SETTINGS_ENTRY, AI_SUMMARY, AI_REPLY, API_MESSAGE
+            PLUS_MENU, SETTINGS_ENTRY
     )
 
     init {

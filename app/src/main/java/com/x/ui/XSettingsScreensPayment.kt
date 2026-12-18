@@ -4,10 +4,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
-import com.x.ai.AiConversation
 import com.x.config.XSettings
-import com.x.ai.AiRuntime
 import com.x.core.XToast
+import com.x.feature.wechat.HostConversation
+import com.x.feature.wechat.HostWriteRuntime
 import com.x.feature.wechat.PaymentKind
 import com.x.feature.wechat.PaymentPolicy
 import com.x.feature.wechat.WeChatFeatures
@@ -31,22 +31,23 @@ internal fun PaymentFeatureDetailScreen(tools: ToolsUi, feature: FeatureUi,
     var blacklist by remember(owner, feature.id) { mutableStateOf(PaymentPolicy.tokens(if (red) tools.redPacketBlacklist else tools.transferBlacklist)) }
     var delay by remember(owner, feature.id) { mutableStateOf(if (red) tools.redPacketDelayMs else tools.transferDelayMs) }
     val delayValid = delay.isBlank() || delay.toIntOrNull()?.let { it in 0..XSettings.MAX_PAYMENT_DELAY_MS } == true
-    var conversations by remember(owner) { mutableStateOf(emptyList<AiConversation>()) }
+    var conversations by remember(owner) { mutableStateOf(emptyList<HostConversation>()) }
     var loaded by remember(owner) { mutableStateOf(false) }
     var loadError by remember(owner) { mutableStateOf("") }
     val totals = rememberPaymentTotals(owner, kind)
     val controlsEnabled = feature.switchEnabled && enabled
 
     val dialogs = remember(owner, feature.id) { XUiDialogs() }
-    val operation = remember(owner, feature.id) { AiUiOperation() }
+    val operation = remember(owner, feature.id) { UiOperation() }
     fun loadContacts() {
         loadError = ""
-        val service = AiRuntime.current
-        if (service == null) {
+        if (HostWriteRuntime.current() == null) {
             loadError = "通讯录服务暂不可用"
             return
         }
-        operation.start("正在读取好友与群聊", { done -> service.conversations(true, done) }) { result ->
+        operation.run("正在读取好友与群聊", block = {
+            requireNotNull(HostWriteRuntime.current()).conversations(owner, contacts = true)
+        }) { result ->
             result.onSuccess { conversations = it; loaded = true }
                     .onFailure { loadError = it.message ?: "通讯录读取失败" }
         }
@@ -117,7 +118,10 @@ internal fun PaymentFeatureDetailScreen(tools: ToolsUi, feature: FeatureUi,
 }
 
 /** 好友和群聊多选，保留已失效的选项供取消。 */
-internal fun XUiDialogs.chooseContacts(title: String, conversations: List<AiConversation>, selected: Set<String>,
+private fun HostConversation.choice(): XChoiceOverlay.Choice =
+        XChoiceOverlay.Choice(id, name, "", if (id.endsWith("@chatroom") || id.endsWith("@im.chatroom")) "群聊" else "好友")
+
+internal fun XUiDialogs.chooseContacts(title: String, conversations: List<HostConversation>, selected: Set<String>,
                                       done: (Set<String>) -> Unit) {
     val choices = conversations.map { it.choice() } + (selected - conversations.map { it.id }.toSet()).map {
         XChoiceOverlay.Choice(it, it, "当前通讯录不可用，可取消选择", if (it.endsWith("@chatroom")) "群聊" else "好友")

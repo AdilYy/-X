@@ -20,7 +20,6 @@ import com.x.host.SelfAccount
 import io.github.libxposed.api.XposedInterface
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
-import java.util.WeakHashMap
 
 private const val TAG = "X/RealNameBadge"
 private const val RETRY_MS = 60_000L
@@ -42,10 +41,12 @@ class RealNameTailFeature : Feature {
     private class Binding(val base: String)
 
     private val main = Handler(Looper.getMainLooper())
-    private val originals = WeakHashMap<TextView, Decoration>()
-    private val bindings = WeakHashMap<View, Binding>()
+    private val originals = java.util.concurrent.ConcurrentHashMap<TextView, Decoration>()
+    private val bindings = java.util.concurrent.ConcurrentHashMap<View, Binding>()
     private val names = HashMap<String, String>()
     private val retryAt = HashMap<String, Long>()
+    private val tailCache = HashMap<String, String?>()
+    private val decorated = HashMap<String, String>()
 
     private var config: ConfigSource? = null
     private var diagnostics: SharedPreferences? = null
@@ -144,6 +145,7 @@ class RealNameTailFeature : Feature {
         }
         val tail = tailOf(base)
         if (tail != null) applyBadge(itemView, base, "「$tail」")
+        if (tail != null) decorated[username] = tail
         requestQuery(username, talker, itemView, state)
     }
 
@@ -255,6 +257,7 @@ class RealNameTailFeature : Feature {
             restoreAll()
             account = current
             names.clear()
+            decorated.clear()
             synchronized(retryAt) { retryAt.clear() }
             cache = if (current.isBlank()) null else runCatching {
                 AccountData.preferences(requireNotNull(context.appContext), REAL_NAME_NAMESPACE, current)

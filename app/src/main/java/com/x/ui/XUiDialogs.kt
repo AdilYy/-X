@@ -5,12 +5,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
-import com.x.ai.AiCall
-import com.x.ai.AiCancellation
 import com.x.ui.components.*
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
+import android.os.Handler
+import android.os.Looper
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** 设置页面共用的编辑、名单选择与说明对话框。 */
 internal class XUiDialogs {
@@ -64,7 +67,7 @@ internal class XUiDialogs {
                         } else {
                             XDialogSingleAction("知道了", onClick = close)
                         }
-                    }) { AiSupportingText(current.text) }
+                    }) { SupportingText(current.text) }
                 }
                 is Request.Editor -> XEditorDialog(show = visible, title = current.title, initialValue = current.value,
                         placeholder = current.hint, limit = current.limit, multiline = current.multiline, secret = current.secret,
@@ -76,26 +79,58 @@ internal class XUiDialogs {
     }
 }
 
-/** AI界面的完整辅助说明。 */
+/** 设置页的辅助说明。 */
 @Composable
-internal fun AiSupportingText(value: String, modifier: Modifier = Modifier) {
+internal fun SupportingText(value: String, modifier: Modifier = Modifier) {
     if (value.isNotBlank()) Text(value, modifier = modifier.fillMaxWidth(), style = MiuixTheme.textStyles.footnote1,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
 }
 
+internal class UiCancellation(private val action: () -> Unit = {}) {
+    private val cancelled = AtomicBoolean(false)
+
+    fun cancel() {
+        if (cancelled.compareAndSet(false, true)) action()
+    }
+
+    fun isCancelled(): Boolean = cancelled.get()
+}
+
+private object UiWork {
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = Executors.newCachedThreadPool { task ->
+        Thread(task, "X-Settings").apply { isDaemon = true }
+    }
+
+    fun <T> run(block: () -> T, callback: (Result<T>) -> Unit): UiCancellation {
+        val active = AtomicBoolean(true)
+        var future: Future<*>? = null
+        future = worker.submit {
+            val result = runCatching(block)
+            main.post {
+                if (active.get()) callback(result)
+            }
+        }
+        return UiCancellation {
+            active.set(false)
+            future?.cancel(true)
+        }
+    }
+}
+
 /** 页面异步操作的取消与迟到回调隔离。 */
-internal class AiUiOperation {
+internal class UiOperation {
     var label by mutableStateOf("")
         private set
     val busy: Boolean get() = label.isNotEmpty()
     private var revision = 0
-    private var job: AiCancellation? = null
+    private var job: UiCancellation? = null
     fun cancel() { revision++; job?.cancel(); job = null; label = "" }
 
-    fun <T> run(label: String, call: AiCall? = null, block: () -> T, done: (Result<T>) -> Unit) =
-            start(label, { callback -> AiUiWork.run(call, block, callback) }, done)
+    fun <T> run(label: String, block: () -> T, done: (Result<T>) -> Unit) =
+            start(label, { callback -> UiWork.run(block, callback) }, done)
 
-    fun <T> start(label: String, submit: ((Result<T>) -> Unit) -> AiCancellation, done: (Result<T>) -> Unit) {
+    fun <T> start(label: String, submit: ((Result<T>) -> Unit) -> UiCancellation, done: (Result<T>) -> Unit) {
         cancel()
         val token = revision
         this.label = label

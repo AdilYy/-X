@@ -21,7 +21,7 @@ object FeatureRuntime {
     /** 清空登记，重新初始化前调用。 */
     @Synchronized
     fun clear() {
-        com.x.ai.AiRuntime.reset()
+        com.x.feature.wechat.HostWriteRuntime.clear()
         installed.clear()
     }
 

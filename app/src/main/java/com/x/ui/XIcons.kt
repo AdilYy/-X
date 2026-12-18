@@ -9,7 +9,6 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.AddCircle
-import top.yukonga.miuix.kmp.icon.symbol.Ai
 import top.yukonga.miuix.kmp.icon.symbol.Audio
 import top.yukonga.miuix.kmp.icon.symbol.AuthenticityCheck
 import top.yukonga.miuix.kmp.icon.symbol.Back
@@ -67,7 +66,6 @@ import top.yukonga.miuix.kmp.symbol.toImageVector
 internal object XIcons {
     val Search by lazy { MiuixIcons.Symbol.Search.toImageVector() }
     val AddCircle by lazy { MiuixIcons.Symbol.AddCircle.toImageVector() }
-    val Ai by lazy { MiuixIcons.Symbol.Ai.toImageVector() }
     val Assistant by lazy { MiuixIcons.Symbol.SuperXiaoai.toImageVector() }
     val Xposed by lazy { xposedIcon() }
     val ArrowRight by lazy { MiuixIcons.Symbol.Next.toImageVector(weight = SymbolWeights.Light) }

@@ -3,8 +3,6 @@ package com.x.config
 /** 配置键与默认值。 */
 object XConfig {
     const val PREFS_NAME = "x_module_config"
-    const val AI_DATA_NAMESPACE = "ai"
-    const val AI_USAGE_NAMESPACE = "ai_usage"
     const val KEY_ENABLED = "module_enabled"
     const val KEY_VERBOSE_LOG = "verbose_log"
     const val KEY_ANTI_REVOKE = "anti_revoke"
@@ -25,11 +23,6 @@ object XConfig {
     const val KEY_FAKE_MINI_PROGRAM_BASE_LIB = "feature_fake_mini_program_base_lib_enabled"
     const val KEY_BIZ_IMAGE_WATERMARK = "feature_biz_image_watermark_enabled"
     const val KEY_WECHAT_KEEP_ALIVE = "feature_wechat_keep_alive_enabled"
-    const val KEY_MEMBER_TITLE = "feature_member_title_enabled"
-    const val KEY_MEMBER_TITLE_SHOW_MEMBER = "feature_member_title_show_member"
-    const val KEY_GROUP_CHAT_LABEL = "feature_group_chat_label_enabled"
-    const val KEY_CONVERSATION_GROUPS = "feature_conversation_groups_enabled"
-    const val KEY_CONVERSATION_TABS = "feature_conversation_tabs_enabled"
     const val KEY_SCRIPT_PLUGINS = "feature_script_plugins_enabled"
     const val KEY_KEEP_ALIVE_FOREGROUND = "feature_keep_alive_foreground"
     const val KEY_KEEP_ALIVE_WAKE_LOCK = "feature_keep_alive_wake_lock"
@@ -79,11 +72,6 @@ object XConfig {
     const val DEFAULT_FAKE_MINI_PROGRAM_BASE_LIB = false
     const val DEFAULT_BIZ_IMAGE_WATERMARK = false
     const val DEFAULT_WECHAT_KEEP_ALIVE = false
-    const val DEFAULT_MEMBER_TITLE = false
-    const val DEFAULT_MEMBER_TITLE_SHOW_MEMBER = false
-    const val DEFAULT_GROUP_CHAT_LABEL = false
-    const val DEFAULT_CONVERSATION_GROUPS = false
-    const val DEFAULT_CONVERSATION_TABS = false
     const val DEFAULT_SCRIPT_PLUGINS = false
     const val DEFAULT_KEEP_ALIVE_FOREGROUND = true
     const val DEFAULT_KEEP_ALIVE_WAKE_LOCK = true
