@@ -39,7 +39,7 @@ internal data class AiChatSettings(
         val prompt: String = "你是微信聊天助手。像普通微信用户一样自然、简洁地回答，结合上下文，不确定时明确说明。",
         val conversations: Set<String> = emptySet(),
         val skills: List<AiChatSkill> = emptyList(),
-        val sixtySeconds: Boolean = true,
+        val externalApis: List<AiChatExternalApi> = emptyList(),
         val skillRetrieval: Boolean = true
 )
 
@@ -63,7 +63,7 @@ internal object AiChatSettingsStore {
                         val item = skills.optJSONObject(index) ?: return@mapNotNull null
                         AiChatSkill(item.optString("name"), item.optString("content"), item.optString("source"))
                     }.filter { it.name.isNotBlank() && it.content.isNotBlank() }.take(20),
-                    sixtySeconds = root.optBoolean("sixtySeconds", true),
+                    externalApis = parseExternalApis(root.optJSONArray("externalApis")),
                     skillRetrieval = root.optBoolean("skillRetrieval", true)
             )
         }.getOrElse { error ->
@@ -84,7 +84,7 @@ internal object AiChatSettingsStore {
                 .put("model", value.model.trim())
                 .put("prompt", value.prompt.trim())
                 .put("conversations", JSONArray(value.conversations.toList()))
-                .put("sixtySeconds", value.sixtySeconds)
+                .put("externalApis", jsonArray(value.externalApis))
                 .put("skillRetrieval", value.skillRetrieval)
                 .put("skills", JSONArray().apply {
                     value.skills.forEach { put(JSONObject().put("name", it.name).put("content", it.content)
@@ -97,7 +97,17 @@ internal object AiChatSettingsStore {
 
     private fun JSONArray.toStringSet(): Set<String> =
             (0 until length()).mapNotNull { optString(it).takeIf(String::isNotBlank) }.toSet()
+
+    fun bind(context: Context, account: String) {
+        AiChatRuntime.bind(load(context, account).key)
+    }
 }
+
+private fun parseExternalApis(raw: JSONArray?): List<AiChatExternalApi> =
+        raw?.let { AiChatExternalApiSupport.parse(it) } ?: emptyList()
+
+private fun jsonArray(apis: List<AiChatExternalApi>): JSONArray =
+        AiChatExternalApiSupport.jsonArray(apis)
 
 internal object AiChatRuntimeStatus {
     fun set(context: Context, account: String, message: String) {
@@ -132,9 +142,8 @@ internal object AiChatPrompt {
                 append("\n\n对话要求：像自然的微信聊天，先直接回应用户，通常用一到三句简洁表达；需要解释时再展开。")
                 append("不要机械复述指令，不要为了展示技能而生硬套用无关内容。只在当前问题相关时使用技能片段或外部查询结果。")
                 append("\n只根据可用信息回答，不得声称执行了未提供的操作。回复使用纯文本。")
-                if (settings.sixtySeconds && SixtySecondsService.hasQuery(userText)) {
-                    append("\n\n内置 60s 查询已启用；涉及天气、新闻、热搜、汇率、金价、油价、农历、历史、")
-                    append("百科、翻译、票房、歌词、IP、段子、运势或密码等实时查询时，以提供的查询结果为准。")
+                if (settings.externalApis.isNotEmpty()) {
+                    append("\n\n已配置外部接口；命中触发关键词时，先调用接口并以接口返回结果为准，不要脱离结果回答。")
                 }
                 if (settings.skillRetrieval && repositoryIndex.isNotBlank()) {
                     append("\n\n[远程 Skill 资料]\n").append(repositoryIndex)
@@ -477,6 +486,7 @@ internal class AiChatFeature : Feature {
     override fun install(context: com.x.feature.FeatureContext) {
         val application = requireNotNull(context.appContext).applicationContext
         app = application
+        AiChatSettingsStore.bind(application, SelfAccount.wxid(application))
         TextMessageSender.install(context)
         MessageInsertObserver.subscribe(context, spec.id) { message ->
             if (message.isSend != 0 || message.type and 65535 != 1) return@subscribe
@@ -589,11 +599,11 @@ internal class AiChatFeature : Feature {
             }
             val text = AiChatMention.clean(MessageXml.bodyOf(message.content, message.isSend))
                     .trim().takeIf(String::isNotBlank) ?: return
-            val response = if (settings.sixtySeconds && SixtySecondsService.hasQuery(text)) {
-                val live = SixtySecondsService.query(text)
-                        ?: throw IllegalStateException("60s 查询没有返回结果")
+            val response = if (settings.externalApis.any { AiChatExternalApiSupport.matches(it, text) }) {
+                val api = settings.externalApis.first { AiChatExternalApiSupport.matches(it, text) }
+                val live = AiChatExternalApiSupport.request(api, text)
                 recordHistory(owner, talker, text, live)
-                AiChatRuntimeStatus.set(context, owner, "60s API 已返回实时数据")
+                AiChatRuntimeStatus.set(context, owner, "外部接口「${api.name}」已返回结果")
                 live
             } else {
                 if (settings.key.isBlank() || settings.model.isBlank()) {

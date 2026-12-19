@@ -36,7 +36,8 @@ import com.x.feature.wechat.AiChatApi
 import com.x.feature.wechat.AiChatRepositoryImport
 import com.x.feature.wechat.KeepAliveRootAccess
 import com.x.feature.wechat.KeepAliveRuntime
-import com.x.feature.wechat.SixtySecondsService
+import com.x.feature.wechat.AiChatExternalApi
+import com.x.feature.wechat.AiChatExternalApiSupport
 import com.x.feature.wechat.AiChatSkillImport
 import com.x.feature.wechat.AiChatSkill
 import com.x.feature.wechat.AiChatRepository
@@ -67,6 +68,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.window.WindowDialog
+import org.json.JSONArray
 
 /** 群员头衔显示选项。 */
 @Composable
@@ -687,8 +689,10 @@ internal fun AiChatDetailScreen(
     var busy by remember(owner) { mutableStateOf(false) }
     var importError by remember(owner) { mutableStateOf("") }
     var runtimeStatus by remember(owner) { mutableStateOf(AiChatRuntimeStatus.get(context, owner)) }
-    var sixtySeconds by rememberSaveable(owner) { mutableStateOf(settings.sixtySeconds) }
     var skillRetrieval by rememberSaveable(owner) { mutableStateOf(settings.skillRetrieval) }
+    var externalApis by remember(owner) { mutableStateOf(settings.externalApis) }
+    var editingApi by remember(owner) { mutableStateOf<AiChatExternalApi?>(null) }
+    var apiError by remember(owner) { mutableStateOf("") }
     val dialogs = remember(owner) { XUiDialogs() }
 
     LaunchedEffect(owner) {
@@ -700,12 +704,28 @@ internal fun AiChatDetailScreen(
 
     fun save(): Boolean = runCatching {
         check(owner.isNotBlank() && SelfAccount.wxid(context) == owner) { "当前微信账号已变化" }
-        AiChatSettingsStore.save(context, owner, settings.copy(sixtySeconds = sixtySeconds,
-                skillRetrieval = skillRetrieval))
+        AiChatSettingsStore.save(context, owner, settings.copy(skillRetrieval = skillRetrieval,
+                externalApis = externalApis))
         true
     }.getOrElse {
         Toast.makeText(context, it.message ?: "智能对话设置保存失败", Toast.LENGTH_LONG).show()
         false
+    }
+
+    fun startEditApi(api: AiChatExternalApi?) {
+        editingApi = api ?: AiChatExternalApi("", true, "", "https://api.example.com/v2", "GET")
+        apiError = ""
+    }
+
+    fun saveApi(api: AiChatExternalApi) {
+        runCatching { AiChatExternalApiSupport.parse(JSONArray().put(
+                AiChatExternalApiSupport.objectJson(api))) }
+                .onSuccess { parsed ->
+                    externalApis = if (api.name.isNotBlank())
+                        (externalApis.filterNot { it.name == api.name } + parsed.first()).take(20)
+                    else externalApis.filterNot { it.name == api.name }
+                    apiError = ""
+                }.onFailure { apiError = it.message ?: "接口保存失败" }
     }
 
     fun loadContacts() {
@@ -758,7 +778,6 @@ internal fun AiChatDetailScreen(
         }
         settings = settings.copy(skills = updated)
         importError = ""
-        SixtySecondsService.clearCache()
         Toast.makeText(context, "$successPrefix：${skill.name}", Toast.LENGTH_SHORT).show()
     }
 
@@ -831,7 +850,7 @@ internal fun AiChatDetailScreen(
     }) {
         unavailableNotice(feature, "当前微信版本缺少消息监听或文本发送接口。")
         featureMaster(feature,
-                summary = "接入 Chat Completions / Responses API；内置 60s 实时查询，Skill 按问题注入相关内容并可检索 nihaixia 仓库资料。",
+                summary = "接入 Chat Completions / Responses API；支持自定义外部 API 接口，Skill 按问题注入相关内容并可检索 nihaixia 仓库资料。",
                 checked = enabled, onChange = { enabled = it })
         group(title = "API") {
             XTextFieldRow("API 地址", icon = XIcons.Link, value = settings.endpoint,
@@ -879,13 +898,21 @@ internal fun AiChatDetailScreen(
                 XArrowRow(skill.name, "${skill.content.length} 字 · 点按移除", icon = XIcons.Document,
                         enabled = feature.switchEnabled, onClick = {
                             settings = settings.copy(skills = settings.skills - skill)
-                            SixtySecondsService.clearCache()
                         })
             }
         }
+        group(title = "外部接口 · ${externalApis.size}") {
+            XTextRow("接口说明", "命中关键词时直接请求接口并返回结果；支持 GET/POST、{{query}}、Header、API Key、JSON 路径、字段和分隔符。")
+            XArrowRow("添加接口", if (externalApis.size >= 20) "已达到 20 个接口上限" else "新增一个外部 API 接口",
+                    icon = XIcons.AddCircle, enabled = feature.switchEnabled && externalApis.size < 20,
+                    onClick = { startEditApi(null) })
+            if (apiError.isNotBlank()) XTextRow("接口保存失败", apiError, XIcons.Warning)
+            externalApis.forEach { api ->
+                XArrowRow(api.name, "${api.keywords} · ${api.method} · ${api.url}", icon = XIcons.Link,
+                        enabled = feature.switchEnabled, onClick = { startEditApi(api) })
+            }
+        }
         group(title = "外部能力") {
-            XSwitchRow("60s 实时查询", "天气、新闻、热搜、汇率、金价、油价、历史与实用数据直接取接口结果",
-                    XIcons.Refresh, sixtySeconds, feature.switchEnabled) { sixtySeconds = it }
             XSwitchRow("远程 Skill 检索", "命中 GitHub Skill 后按需读取仓库索引与相关资料，不整包塞入提示词",
                     XIcons.Database, skillRetrieval, feature.switchEnabled) { skillRetrieval = it }
         }
@@ -896,7 +923,58 @@ internal fun AiChatDetailScreen(
         }
         featureFooter(feature)
     }
+    AiChatExternalApiDialog(editingApi, feature.switchEnabled) { api -> saveApi(api) }
     dialogs.Render()
+}
+
+@Composable
+private fun AiChatExternalApiDialog(
+        api: AiChatExternalApi?, enabled: Boolean,
+        onSave: (AiChatExternalApi) -> Unit
+) {
+    if (api == null) return
+    val state = remember(api.name, api.url, api.keywords, api.method) {
+        mutableStateOf(api)
+    }
+    WindowDialog(show = true, title = "外部 API 接口", onDismissRequest = { }, onDismissFinished = { }) {
+        XDialogForm(actions = {
+            XDialogActions("保存", onPrimary = { onSave(state.value) }, onClose = { })
+        }) {
+            XSwitchRow("启用", null, XIcons.Settings, state.value.enabled, enabled) {
+                state.value = state.value.copy(enabled = it)
+            }
+            XTextFieldRow("接口名称", icon = XIcons.Settings, value = state.value.name,
+                    enabled = enabled, onValueChange = { state.value = state.value.copy(name = it) })
+            XTextFieldRow("触发关键词", icon = XIcons.Search,
+                    value = state.value.keywords, placeholder = "多个关键词用空格分开",
+                    enabled = enabled, onValueChange = { state.value = state.value.copy(keywords = it) })
+            XTextFieldRow("接口地址", icon = XIcons.Link, value = state.value.url,
+                    enabled = enabled, onValueChange = { state.value = state.value.copy(url = it) })
+            XTextFieldRow("请求方式", icon = XIcons.Tasks, value = state.value.method.uppercase(),
+                    enabled = enabled && state.value.method.isNotBlank(),
+                    onValueChange = { state.value = state.value.copy(method = if (it.uppercase() == "POST") "POST" else "GET") })
+            XTextFieldRow("请求头", icon = XIcons.Settings, value = state.value.headers, singleLine = false,
+                    minLines = 3, enabled = enabled,
+                    onValueChange = { state.value = state.value.copy(headers = it) })
+            XTextFieldRow("API Key", value = state.value.apiKey, secret = true,
+                    enabled = enabled, onValueChange = { state.value = state.value.copy(apiKey = it) })
+            XTextFieldRow("请求体", icon = XIcons.Notes, value = state.value.body, singleLine = false,
+                    minLines = 3, enabled = enabled, onValueChange = { state.value = state.value.copy(body = it) })
+            XTextFieldRow("JSON 路径", icon = XIcons.Database, value = state.value.path,
+                    placeholder = "data.list", enabled = enabled,
+                    onValueChange = { state.value = state.value.copy(path = it) })
+            XTextFieldRow("字段名", icon = XIcons.Settings, value = state.value.key,
+                    enabled = enabled, onValueChange = { state.value = state.value.copy(key = it) })
+            XTextFieldRow("数组路径", icon = XIcons.Database, value = state.value.arrayPath,
+                    enabled = enabled, onValueChange = { state.value = state.value.copy(arrayPath = it) })
+            XTextFieldRow("分隔符", icon = XIcons.TextSize, value = state.value.separator,
+                    enabled = enabled, onValueChange = { state.value = state.value.copy(separator = it) })
+            XTextFieldRow("返回条数", icon = XIcons.Statistics, value = state.value.limit.toString(),
+                    enabled = enabled, onValueChange = {
+                        state.value = state.value.copy(limit = it.trim().toIntOrNull()?.coerceIn(1, 50) ?: 8)
+                    })
+        }
+    }
 }
 
 private const val AI_SKILL_IMPORT_REQUEST = 0x58414953

@@ -18,8 +18,8 @@ internal enum class GroupNotice(val title: String, val defaultText: String) {
 
     fun validate(text: String) {
         require(text.length <= 500) { "${title}模板最多 500 个字符" }
-        val unknown = token.findAll(text).firstOrNull { it.value !in variables }
-        require(unknown == null) { "${title}模板不支持 ${unknown?.value}" }
+        val unknown = token.find(text)?.value
+        require(unknown == null || unknown in variables) { "${title}模板不支持 $unknown" }
     }
 
     fun render(template: String?, change: GroupActivity.Change, memberCount: Int, time: () -> String,
@@ -30,20 +30,20 @@ internal enum class GroupNotice(val title: String, val defaultText: String) {
             this == RENAME && change.after.isNullOrBlank() -> "{oldName} 清除了群昵称"
             else -> defaultText
         }
-        return token.replace(text) {
-            when (it.value) {
+        return runCatching { token.replace(text) { match ->
+            when (match.value) {
                 "{nickname}" -> publicName
                 "{oldName}" -> oldName
                 "{newName}" -> change.after.orEmpty().ifBlank { "未设置" }
                 "{group}" -> group()
                 "{memberCount}" -> memberCount.toString()
                 "{time}" -> time()
-                else -> it.value
+                else -> match.value
             }
-        }.trim()
+        } }.getOrDefault(text).trim()
     }
 
     private companion object {
-        val token = Regex("""\{[^{}\s]+}""")
+        val token = Regex("\\{[^{}\\s]+}")
     }
 }

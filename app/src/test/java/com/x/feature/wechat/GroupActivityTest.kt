@@ -136,6 +136,15 @@ class GroupActivityTest {
         assertEquals(GroupNotice.LEAVE, GroupActivity.Change("a", "甲", null).event)
     }
 
+    @Test fun templatePatternCanBeCompiledAndRendersSafely() {
+        assertEquals("甲 将群昵称改为 乙",
+                GroupNotice.RENAME.render(null, GroupActivity.Change("a", "甲", "乙"), 0,
+                        { "08:00" }, { "群" }, { "甲" }))
+        assertEquals("未设置 退群了",
+                GroupNotice.LEAVE.render("{newName} 退群了", GroupActivity.Change("a", "甲", null), 0,
+                        { "08:00" }, { "群" }, { "甲" }))
+    }
+
     @Test fun templatesRoundTripWithSharedClockAndOnePassSubstitution() {
         val policy = both.copy(timeFormat = "yyyy-MM-dd HH:mm:ss",
                 localTemplates = mapOf(GroupNotice.LEAVE to "本机 {time} {oldName}"),
