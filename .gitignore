@@ -7,6 +7,9 @@ local.properties
 .cxx/
 tools/keys/
 keystore.properties
+release-signing.jks
+release-signing.jks.b64
+make-release-keystore.cmd
 .kotlin/
 tmp/
 .tmp/
