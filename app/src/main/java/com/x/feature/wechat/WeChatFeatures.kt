@@ -550,6 +550,7 @@ object WeChatFeatures {
             summary = "接入聊天 API 和 Skill，为选定的微信好友或群聊自动生成回复",
             defaultEnabled = false,
             requiredTargets = listOf("message_identity", "ai_message_insert", "ai_text_scene", "net_scene_queue"),
+            optionalTargets = listOf("voice_info_remove", "voice_send_fail"),
             hostId = HOST_ID,
             group = "OTHER",
             configKey = "feature_ai_chat_enabled"

@@ -6,8 +6,10 @@ import com.x.core.XLog
 import com.x.feature.Feature
 import com.x.feature.FeatureContext
 import com.x.host.SelfAccount
+import com.x.host.XActivity
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.KeyStore
@@ -28,6 +30,9 @@ private const val AI_CHAT_MAX_SKILL_CHARS = 256_000
 private const val AI_CHAT_MAX_HISTORY = 12
 private const val AI_CHAT_MAX_REPLY_CHARS = 2_000
 private const val AI_CHAT_STATUS_KEY = "ai_chat_runtime_status"
+private const val AI_CHAT_MEDIA_DIR = "x-ai-chat-media"
+private const val AI_CHAT_MEDIA_MAX_AGE_MS = 6L * 60 * 60 * 1000
+private const val AI_CHAT_MEDIA_MAX_BYTES = 64L * 1024 * 1024
 
 internal data class AiChatSkill(
         val name: String,
@@ -559,10 +564,12 @@ internal class AiChatFeature : Feature {
     private val scheduledConversations = HashSet<String>()
     private val pendingCount = AtomicInteger()
     @Volatile private var app: Context? = null
+    @Volatile private var voiceHost: VoiceHostSend? = null
 
     override fun install(context: com.x.feature.FeatureContext) {
         val application = requireNotNull(context.appContext).applicationContext
         app = application
+        voiceHost = VoiceHostSend(context)
         AiChatSettingsStore.bind(application, SelfAccount.wxid(application))
         TextMessageSender.install(context)
         MessageInsertObserver.subscribe(context, spec.id) { message ->
@@ -577,6 +584,7 @@ internal class AiChatFeature : Feature {
         context.hooks.onRollback {
             worker.purge()
             synchronized(queueLock) { conversationQueues.clear(); scheduledConversations.clear(); pendingCount.set(0) }
+            voiceHost = null
             app = null
         }
     }
@@ -676,19 +684,33 @@ internal class AiChatFeature : Feature {
             }
             val text = AiChatMention.clean(MessageXml.bodyOf(message.content, message.isSend))
                     .trim().takeIf(String::isNotBlank) ?: return
-            val response = if (settings.externalApis.any { AiChatExternalApiSupport.matches(it, text) }) {
-                val api = settings.externalApis.first { AiChatExternalApiSupport.matches(it, text) }
-                val live = AiChatExternalApiSupport.request(api, text)
-                recordHistory(owner, talker, text, live)
-                AiChatRuntimeStatus.set(context, owner, "外部接口「${api.name}」已返回结果")
-                live
-            } else {
-                if (settings.key.isBlank() || settings.model.isBlank()) {
-                    AiChatRuntimeStatus.set(context, owner, "未回复：请先配置 API Key 和模型")
+            val api = AiChatExternalApiSupport.bestMatch(settings.externalApis, text)
+            if (api != null) {
+                val live = AiChatExternalApiSupport.request(api, text, mediaDirectory(context))
+                if (live is AiChatExternalResult.Media) {
+                    sendExternalMedia(job, api, live)
                     return
                 }
-                request(settings, owner, talker, text)
+                val response = (live as AiChatExternalResult.Text).value
+                if (response.isBlank()) {
+                    AiChatRuntimeStatus.set(context, owner, "外部接口「${api.name}」没有返回内容")
+                    return
+                }
+                if (!active(context, featureContext, owner, talker)) return
+                recordHistory(owner, talker, text, response)
+                val sent = TextMessageSender.send(talker, response.take(AI_CHAT_MAX_REPLY_CHARS)) {
+                    active(context, featureContext, owner, talker)
+                }
+                AiChatRuntimeStatus.set(context, owner,
+                        if (sent) "外部接口「${api.name}」已提交回复到微信发送队列"
+                        else "外部接口「${api.name}」已返回结果，但微信发送队列未接受")
+                return
             }
+            if (settings.key.isBlank() || settings.model.isBlank()) {
+                AiChatRuntimeStatus.set(context, owner, "未回复：请先配置 API Key 和模型")
+                return
+            }
+            val response = request(settings, owner, talker, text)
             if (response.isBlank() || !active(context, featureContext, owner, talker)) return
             val sent = TextMessageSender.send(talker, response.take(AI_CHAT_MAX_REPLY_CHARS)) {
                 active(context, featureContext, owner, talker)
@@ -699,6 +721,73 @@ internal class AiChatFeature : Feature {
                     ?: XLog.errorType(error)
             AiChatRuntimeStatus.set(context, owner, "生成失败：$detail")
             XLog.w(AI_CHAT_TAG, "生成回复失败：${XLog.errorType(error)}，$detail")
+        }
+    }
+
+    private fun mediaDirectory(context: Context): File {
+        val directory = File(context.cacheDir, AI_CHAT_MEDIA_DIR)
+        if (!directory.isDirectory) directory.mkdirs()
+        val now = System.currentTimeMillis()
+        try {
+            val files = directory.listFiles()?.filter { it.isFile }?.sortedBy { it.lastModified() }.orEmpty()
+            var total = files.sumOf { it.length() }
+            files.forEach { file ->
+                if (now - file.lastModified() > AI_CHAT_MEDIA_MAX_AGE_MS || total > AI_CHAT_MEDIA_MAX_BYTES) {
+                    total -= file.length()
+                    file.delete()
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        return directory
+    }
+
+    /** 外部接口返回图片、视频或音频时，按对应通道直接发送到当前会话。 */
+    private fun sendExternalMedia(job: PendingReply, api: AiChatExternalApi, media: AiChatExternalResult.Media) {
+        val context = job.context
+        val owner = job.owner
+        val talker = job.talker
+        val featureContext = job.featureContext
+        when (media.kind) {
+            AiChatMediaKind.IMAGE, AiChatMediaKind.VIDEO -> {
+                val label = if (media.kind == AiChatMediaKind.IMAGE) "图片" else "视频"
+                val sent = VoiceHostSend.onHost {
+                    if (!active(context, featureContext, owner, talker)) return@onHost false
+                    val activity = XActivity.current() ?: XActivity.anyAlive() ?: return@onHost false
+                    if (media.kind == AiChatMediaKind.IMAGE) {
+                        RepeatLogic.sendImage(activity, talker, media.file)
+                    } else {
+                        RepeatLogic.sendVideo(activity, talker, media.file)
+                    }
+                }
+                if (!sent) throw IllegalStateException("当前没有可用聊天页面，${label}未发送")
+                AiChatRuntimeStatus.set(context, owner, "外部接口「${api.name}」已提交${label}到微信")
+            }
+            AiChatMediaKind.AUDIO -> {
+                val directory = File(media.file.parentFile, "voice_" + System.currentTimeMillis())
+                try {
+                    val converted = ApiAudioCodec.convert(media.file, directory, featureContext.loader,
+                            check = {
+                                if (!active(context, featureContext, owner, talker)) error("回复已取消")
+                            },
+                            progress = { _, _ -> })
+                    val host = requireNotNull(voiceHost) { "语音发送宿主未就绪" }
+                    val account = VoiceHostSend.onHost { host.account() }
+                    check(account.isNotBlank()) { "当前微信账号不可用" }
+                    val work = VoiceHostSend.onHost {
+                        if (!active(context, featureContext, owner, talker)) error("回复已取消")
+                        host.prepare(account, talker, converted.silk.absolutePath, "silk_", converted.duration, true) {
+                            active(context, featureContext, owner, talker)
+                        }
+                    }
+                    val outcome = VoiceSendOperation.run(work)
+                    if (!outcome.queued) throw IllegalStateException(outcome.error?.message ?: "语音提交失败")
+                    AiChatRuntimeStatus.set(context, owner, "外部接口「${api.name}」已提交语音到微信")
+                } finally {
+                    try { directory.deleteRecursively() } catch (_: Throwable) { }
+                    try { media.file.delete() } catch (_: Throwable) { }
+                }
+            }
         }
     }
 

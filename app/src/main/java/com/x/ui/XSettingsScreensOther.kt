@@ -38,6 +38,7 @@ import com.x.feature.wechat.KeepAliveRootAccess
 import com.x.feature.wechat.KeepAliveRuntime
 import com.x.feature.wechat.AiChatExternalApi
 import com.x.feature.wechat.AiChatExternalApiSupport
+import com.x.feature.wechat.AiChatSixtySeconds
 import com.x.feature.wechat.AiChatSkillImport
 import com.x.feature.wechat.AiChatSkill
 import com.x.feature.wechat.AiChatRepository
@@ -696,6 +697,8 @@ internal fun AiChatDetailScreen(
     var externalApis by remember(owner) { mutableStateOf(settings.externalApis) }
     var editingApi by remember(owner) { mutableStateOf<AiChatExternalApi?>(null) }
     var apiIsNew by remember(owner) { mutableStateOf(false) }
+    var sixtyPresetsOpen by remember(owner) { mutableStateOf(false) }
+    var sixtyBase by rememberSaveable(owner) { mutableStateOf(AiChatSixtySeconds.DEFAULT_BASE) }
     val apiScrollBehavior = MiuixScrollBehavior()
     val dialogs = remember(owner) { XUiDialogs() }
 
@@ -837,6 +840,40 @@ internal fun AiChatDetailScreen(
         }
     }
 
+    fun addSixtyPreset(preset: com.x.feature.wechat.AiChatSixtyPreset) {
+        val api = runCatching { preset.toApi(sixtyBase) }.getOrElse {
+            Toast.makeText(context, it.message ?: "60s API 地址无效", Toast.LENGTH_LONG).show()
+            return
+        }
+        val exists = externalApis.any { it.name == api.name }
+        if (!exists && externalApis.size >= AiChatExternalApiSupport.MAX_COUNT) {
+            Toast.makeText(context, "最多保存 ${AiChatExternalApiSupport.MAX_COUNT} 个接口，请先删除不用的接口", Toast.LENGTH_LONG).show()
+            return
+        }
+        externalApis = (externalApis.filterNot { it.name == api.name } + api)
+                .take(AiChatExternalApiSupport.MAX_COUNT)
+        if (save()) {
+            Toast.makeText(context,
+                    if (exists) "已更新预设：${api.name}" else "已添加预设：${api.name}",
+                    Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    if (sixtyPresetsOpen) {
+        AiChatSixtyPresetsScreen(
+                baseUrl = sixtyBase,
+                onBaseUrlChange = { sixtyBase = it },
+                addedNames = externalApis.map { it.name }.toSet(),
+                enabled = feature.switchEnabled,
+                scrollBehavior = apiScrollBehavior,
+                topInset = topInset,
+                contentBottomPadding = contentBottomPadding,
+                onPick = ::addSixtyPreset,
+                onBack = { sixtyPresetsOpen = false }
+        )
+        return
+    }
+
     val currentApi = editingApi
     if (currentApi != null) {
         AiChatExternalApiDetailScreen(
@@ -926,9 +963,13 @@ internal fun AiChatDetailScreen(
             }
         }
         group(title = "外部接口 · ${externalApis.size}") {
-            XTextRow("接口说明", "命中关键词时直接请求 HTTP 接口；地址支持 `{{query}}`，可填 `data`、`data.list` 等 JSON 字段，留空返回整个 data。")
-            XArrowRow("添加接口", if (externalApis.size >= 20) "已达到 20 个接口上限" else "填写地址与参数，命中关键词时自动调用",
-                    icon = XIcons.AddCircle, enabled = feature.switchEnabled && externalApis.size < 20,
+            XTextRow("接口说明", "命中关键词时直接请求 HTTP 接口，可返回文本、图片、音频或视频；地址支持 `{{query}}`，会先去掉关键词和「帮我 / 怎么样」等口语词。")
+            XArrowRow("60s API 预设", "天气、60秒新闻图片/文字、热搜、翻译、百科、唱歌语音等一键添加",
+                    icon = XIcons.Download, enabled = feature.switchEnabled,
+                    onClick = { sixtyPresetsOpen = true })
+            XArrowRow("添加接口", if (externalApis.size >= AiChatExternalApiSupport.MAX_COUNT) "已达到 ${AiChatExternalApiSupport.MAX_COUNT} 个接口上限" else "填写地址与参数，命中关键词时自动调用",
+                    icon = XIcons.AddCircle,
+                    enabled = feature.switchEnabled && externalApis.size < AiChatExternalApiSupport.MAX_COUNT,
                     onClick = { startEditApi(null) })
             externalApis.forEach { api ->
                 XArrowRow(api.name, "${api.keywords} · ${api.url}", icon = XIcons.Link,
@@ -947,6 +988,60 @@ internal fun AiChatDetailScreen(
         featureFooter(feature)
     }
     dialogs.Render()
+}
+
+/** 60s API 预设列表页：修改实例地址后点按条目即可添加或更新接口。 */
+@Composable
+private fun AiChatSixtyPresetsScreen(
+        baseUrl: String,
+        onBaseUrlChange: (String) -> Unit,
+        addedNames: Set<String>,
+        enabled: Boolean,
+        scrollBehavior: ScrollBehavior,
+        topInset: Dp,
+        contentBottomPadding: Dp,
+        onPick: (com.x.feature.wechat.AiChatSixtyPreset) -> Unit,
+        onBack: () -> Unit
+) {
+    XPage(scrollBehavior, topInset = topInset, contentBottomPadding = contentBottomPadding) {
+        group(key = "sixty_back") {
+            XArrowRow("返回外部接口", "点按下方预设即可添加或更新，并立即保存", icon = XIcons.Back, onClick = onBack)
+        }
+        group(title = "实例地址") {
+            XTextFieldRow("60s API 地址", summary = "只填域名会自动补全 /v2；支持自建或公共实例",
+                    value = baseUrl, placeholder = AiChatSixtySeconds.DEFAULT_BASE, icon = XIcons.Link,
+                    keyboardType = KeyboardType.Uri, enabled = enabled, onValueChange = onBaseUrlChange)
+            XTextRow("格式说明", "预设会拼接为「实例地址 + 端点路径」，最多保存 ${AiChatExternalApiSupport.MAX_COUNT} 个接口")
+        }
+        group(key = "sixty_help") {
+            XHelpContent(
+                    "60s API 把很多常用功能放在同一个实例下，每个功能是一个独立端点：/60s 是每日 60 秒新闻，/weather 是实时天气，/changya 是随机唱歌音频，/bing 是必应每日壁纸。\n\n" +
+                            "使用步骤：\n1. 确认上方实例地址（默认 ${AiChatSixtySeconds.DEFAULT_BASE}）。\n" +
+                            "2. 在下面点按需要的功能，应用会自动生成接口配置并保存；再次点按同一预设会按当前实例地址更新地址。\n" +
+                            "3. 在微信会话里发送包含触发关键词的消息即可直接调用，例如「北京天气怎么样」「60秒」「歌词 晴天」「生成二维码 https://example.com」。\n\n" +
+                            "命中多个预设时优先调用触发关键词更具体的那个；图片和视频直接发送，音频会转换为微信语音（最长 60 秒）。接口返回业务错误时会显示在「最近运行」里。官方文档：docs.60s-api.viki.moe",
+                    summary = "60s API 是什么、怎么添加与怎么触发", title = "60s API 使用说明")
+        }
+        AiChatSixtySeconds.categories.forEach { category ->
+            group(title = "$category · ${AiChatSixtySeconds.byCategory(category).size}") {
+                AiChatSixtySeconds.byCategory(category).forEach { preset ->
+                    val added = preset.title in addedNames
+                    XArrowRow(
+                            title = preset.title,
+                            summary = preset.summary,
+                            value = if (added) "已添加" else null,
+                            icon = when (preset.id) {
+                                "60s-image", "bing-image", "qrcode" -> XIcons.Image
+                                "changya" -> XIcons.Audio
+                                else -> XIcons.Link
+                            },
+                            enabled = enabled,
+                            onClick = { onPick(preset) }
+                    )
+                }
+            }
+        }
+    }
 }
 
 /** 外部接口编辑页，布局参考上游 Wliky/X 的 ApiServiceScreen：分组表单 + 底部保存 + 管理删除。 */
@@ -1012,8 +1107,8 @@ private fun AiChatExternalApiDetailScreen(
             XTextRow("无法保存", error, XIcons.Warning)
         }
         group(key = "api_help") {
-            XHelpContent("命中触发关键词时直接 GET 请求该地址，地址里的 {{query}} 会替换为当前消息文本。\n\nJSON 响应优先读取 data 字段；填写数据字段后按路径取出内容，字符串数组逐条输出，对象数组优先读取 title、name、text、content 等字段，最多返回设置的条数。\n\n返回纯文本时直接使用原始内容。",
-                    summary = "地址、字段与触发方式说明")
+            XHelpContent("命中触发关键词时直接 GET 请求该地址。地址里的 {{query}} 会替换为去掉触发关键词和「帮我 / 查一下 / 怎么样 / 今天」等口语词后的文本；例如关键词填「天气」，消息「北京天气怎么样」会请求 query=北京。\n\nJSON 响应优先读取 data 字段；填写数据字段后按路径取出内容。若要返回图片、音频或视频地址，可填 data.audio.url、data.image 等媒体链接字段，应用会自动下载并发送：图片和视频走微信原会话快速发送，音频会解码并转换为微信 SILK 语音（最长 60 秒）。接口返回图片/音频/视频二进制、纯媒体链接或 data URL 时也会直接识别。\n\n返回纯文本时直接使用原始内容。60s API 的业务错误（如城市不存在）会显示为「生成失败：接口返回错误：…」。",
+                    summary = "地址、字段、媒体返回与触发方式说明")
         }
         if (!isNew && onDelete != null) group(title = "管理") {
             XArrowRow("删除接口", "删除后同时清除该接口的配置", icon = XIcons.Delete,
