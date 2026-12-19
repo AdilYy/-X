@@ -66,6 +66,7 @@ class GroupActivityTest {
         assertNull(GroupActivityPolicy.read(saved, "second").route(shared))
         assertNull(GroupActivityPolicy.read(saved, "third").route(local))
         assertNull(GroupActivityPolicy.read("broken", "self").route(shared))
+        assertNull(GroupActivityPolicy.read("{\"self\":\"not-a-policy\"}", "self").route(shared))
         assertThrows(IllegalArgumentException::class.java) {
             GroupActivityPolicy.validate(raw.replace(shared, "friend"))
         }

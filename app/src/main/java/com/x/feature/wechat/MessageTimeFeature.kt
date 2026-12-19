@@ -117,15 +117,9 @@ object MessageTimeLogic {
         return OFFICIAL_TALKERS.none { it == talker }
     }
 
-    /** 按配置格式化时间。 */
-    fun format(seconds: Long, config: ConfigSource): String {
-        val raw = config.getString(
-                XSettings.KEY_MESSAGE_TIME_PATTERN,
-                XSettings.DEFAULT_MESSAGE_TIME_PATTERN
-        )
-        val pattern = raw.trim().ifEmpty { XSettings.DEFAULT_MESSAGE_TIME_PATTERN }
-        return format(seconds, pattern, Locale.getDefault(), TimeZone.getDefault())
-    }
+    /** 固定使用模块默认格式，旧版本保存的自定义值不再参与渲染。 */
+    fun format(seconds: Long, config: ConfigSource): String =
+            format(seconds, XSettings.DEFAULT_MESSAGE_TIME_PATTERN, Locale.getDefault(), TimeZone.getDefault())
 
     internal fun format(seconds: Long, pattern: String, locale: Locale, timeZone: TimeZone): String =
             formatter(pattern, locale, timeZone).format(Date(seconds * 1000L))
@@ -162,14 +156,7 @@ object MessageTimeLogic {
         var formatter: SimpleDateFormat? = null
     }
 
-    /** 按深浅色取文字颜色。 */
-    fun color(config: ConfigSource, night: Boolean): Int {
-        val key = if (night) {
-            XSettings.KEY_MESSAGE_TIME_TEXT_COLOR_DARK
-        } else {
-            XSettings.KEY_MESSAGE_TIME_TEXT_COLOR
-        }
-        val raw = config.getString(key, XSettings.DEFAULT_MESSAGE_TIME_TEXT_COLOR)
-        return XSettings.parseColor(raw, 0xFF888888.toInt())
-    }
+    /** 固定使用模块默认颜色，旧版本保存的自定义值不再参与渲染。 */
+    fun color(config: ConfigSource, night: Boolean): Int =
+            XSettings.parseColor(XSettings.DEFAULT_MESSAGE_TIME_TEXT_COLOR, 0xFF888888.toInt())
 }

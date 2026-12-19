@@ -17,19 +17,21 @@ internal val changelogEntries = listOf(
         ChangelogEntry(
                 version = "2.3.0",
                 title = "智能对话与群成员动态",
-                summary = "优化智能对话与功能浏览。",
+                summary = "优化对话、保活检测与功能浏览。",
                 changes = listOf(
-                        ChangelogItem("群聊实名", "群聊消息昵称后追加支付打码实名，查不到时显示昵称尾字，按账号缓存。"),
+                        ChangelogItem("群聊实名", "群聊消息昵称前追加支付打码实名，查不到时显示昵称尾字，按账号缓存。"),
+                        ChangelogItem("消息时间", "消息时间固定使用默认 HH:mm:ss 格式、默认样式和头像下方位置，不再提供自定义项。"),
                         ChangelogItem("QQ 去广告与热补丁", "去广告覆盖会话列表广告条、半屏浮层与互动弹窗；新增启动时屏蔽 RFix 热补丁开关，需重启宿主生效。"),
                         ChangelogItem("小程序兼容", "可伪装小程序基础库版本并清空已识别的升级跳转地址，只改匹配的地址。"),
                         ChangelogItem("公众号去水印", "跳过已适配的公众号图片动态水印绘制，原图自带水印不受影响。"),
                         ChangelogItem("自动原图", "大图页按资源名与按钮文案查找「查看原图」入口，翻页继续生效。"),
-                        ChangelogItem("微信强保活", "可分别设置前台服务、WakeLock、看门狗、网络心跳与 Root 选项，提高息屏存活率。"),
+                        ChangelogItem("微信强保活", "新增 SU Root 授权检测；Root 白名单与 AppOps 命令核对执行结果。"),
                         ChangelogItem("智能对话", "支持 Chat Completions / Responses 和在线获取模型；群聊仅在 @ 当前账号时回复。"),
-                        ChangelogItem("Skill", "支持导入文件、ZIP 或从 GitHub 仓库安装 SKILL.md。"),
+                        ChangelogItem("Skill", "支持导入文件、ZIP 或从 GitHub 仓库安装 SKILL.md，并按问题检索仓库资料。"),
+                        ChangelogItem("60s 查询", "内置天气、新闻、热搜、汇率、金价、油价、历史、翻译与实用数据查询，可直接返回接口结果。"),
                         ChangelogItem("对话体验", "缩短技能上下文，只注入与当前问题相关的技能片段；并行处理不同会话、保序处理同一会话，并显示最近运行结果。"),
                         ChangelogItem("群聊实名", "昵称组件只在绑定到群消息时查找一次，复用视图引用，减少列表滚动时的重复遍历。"),
-                        ChangelogItem("功能小标题", "按消息、媒体、群成员、广告、支付、设备和工具重新归类功能列表。"),
+                        ChangelogItem("功能小标题", "合并细碎类别，按聊天成员、媒体朋友圈、广告小程序、支付红包和工具设备归类。"),
                         ChangelogItem("功能列表", "移除顶部分类栏，保留功能小标题并平铺展示，搜索继续覆盖全部功能。"),
                         ChangelogItem("群成员动态", "修复群成员数据读取问题。")
                 )

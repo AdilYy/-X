@@ -4,7 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-
 class AiChatApiTest {
     @Test
     fun resolvesChatCompletionsAndResponsesEndpoints() {
@@ -14,8 +13,27 @@ class AiChatApiTest {
                 AiChatApi.endpoint("https://api.example/v1/chat/completions", "responses"))
         assertEquals("https://api.example/proxy/v1/responses",
                 AiChatApi.endpoint("https://api.example/proxy", "responses"))
-        assertEquals("https://api.example/v1/models",
-                AiChatApi.modelsEndpoint("https://api.example/v1/responses"))
+        assertEquals(
+                "https://api.example/v1/models",
+                AiChatApi.modelsEndpoint("https://api.example/v1/responses")
+        )
+    }
+
+    @Test
+    fun buildsSystemPromptWithSkillRetrievalAndSixtySecondsContext() {
+        val settings = AiChatSettings(sixtySeconds = true, skillRetrieval = true)
+        val prompt = AiChatPrompt.system(settings, "北京天气怎么样", "资料索引", "检索内容")
+        assertTrue(prompt.contains("内置 60s 查询"))
+        assertTrue(prompt.contains("[远程 Skill 资料]"))
+        assertTrue(prompt.contains("[远程 Skill 检索内容]"))
+    }
+
+    @Test
+    fun omitsDisabledExternalContext() {
+        val settings = AiChatSettings(sixtySeconds = false, skillRetrieval = false)
+        val prompt = AiChatPrompt.system(settings, "北京天气怎么样", "资料索引", "检索内容")
+        assertFalse(prompt.contains("内置 60s 查询"))
+        assertFalse(prompt.contains("[远程 Skill 资料]"))
     }
 
     @Test

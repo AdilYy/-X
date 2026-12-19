@@ -78,7 +78,11 @@ internal data class GroupActivityPolicy(
 
     companion object {
         private fun decode(raw: String): Map<String, GroupActivityPolicy> =
-                if (raw.isBlank()) emptyMap() else Json.decodeFromString<Map<String, GroupActivityPolicy>>(raw).also { map ->
+                if (raw.isBlank()) emptyMap()
+                else {
+                    require(raw.length <= 64_000) { "群成员动态设置过大" }
+                    Json.decodeFromString<Map<String, GroupActivityPolicy>>(raw)
+                }.also { map ->
                     map.forEach { (id, policy) ->
                         require(id.isNotBlank()) { "群成员动态账号无效" }
                         policy.validateSettings()
@@ -86,7 +90,8 @@ internal data class GroupActivityPolicy(
                 }
 
         fun read(raw: String, owner: String): GroupActivityPolicy =
-                runCatching { decode(raw)[owner] }.getOrNull() ?: GroupActivityPolicy()
+                if (owner.isBlank()) GroupActivityPolicy()
+                else runCatching { decode(raw)[owner] }.getOrNull() ?: GroupActivityPolicy()
 
         fun validate(raw: String) { decode(raw) }
     }

@@ -34,8 +34,12 @@ import com.x.feature.wechat.AiChatSettingsStore
 import com.x.feature.wechat.AiChatRuntimeStatus
 import com.x.feature.wechat.AiChatApi
 import com.x.feature.wechat.AiChatRepositoryImport
+import com.x.feature.wechat.KeepAliveRootAccess
+import com.x.feature.wechat.KeepAliveRuntime
+import com.x.feature.wechat.SixtySecondsService
 import com.x.feature.wechat.AiChatSkillImport
 import com.x.feature.wechat.AiChatSkill
+import com.x.feature.wechat.AiChatRepository
 import com.x.feature.wechat.HostConversation
 import com.x.feature.wechat.HostWriteRuntime
 import com.x.host.SelfAccount
@@ -76,6 +80,8 @@ internal fun WeChatKeepAliveDetailScreen(
         contentBottomPadding: Dp,
         onBack: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var enabled by rememberSaveable(feature.id) { mutableStateOf(feature.enabled) }
     var foreground by rememberSaveable(feature.id, tools.keepAliveForeground) { mutableStateOf(tools.keepAliveForeground) }
     var wakeLock by rememberSaveable(feature.id, tools.keepAliveWakeLock) { mutableStateOf(tools.keepAliveWakeLock) }
@@ -83,7 +89,31 @@ internal fun WeChatKeepAliveDetailScreen(
     var heartbeat by rememberSaveable(feature.id, tools.keepAliveHeartbeat) { mutableStateOf(tools.keepAliveHeartbeat) }
     var rootDoze by rememberSaveable(feature.id, tools.keepAliveRootDoze) { mutableStateOf(tools.keepAliveRootDoze) }
     var rootAppOps by rememberSaveable(feature.id, tools.keepAliveRootAppOps) { mutableStateOf(tools.keepAliveRootAppOps) }
+    var rootGranted by remember { mutableStateOf(false) }
+    var rootChecking by remember { mutableStateOf(false) }
+    var rootStatus by remember { mutableStateOf("尚未检测 SU 授权") }
+    var rootCommandStatus by remember { mutableStateOf(KeepAliveRuntime.rootStatus()) }
     val controlsEnabled = feature.switchEnabled && enabled
+
+    fun detectRoot() {
+        if (rootChecking) return
+        rootChecking = true
+        rootStatus = "正在检测 SU 授权…"
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { KeepAliveRootAccess.check() }
+            rootChecking = false
+            rootGranted = result.granted
+            rootStatus = result.detail
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        detectRoot()
+        while (true) {
+            rootCommandStatus = KeepAliveRuntime.rootStatus()
+            delay(1_000L)
+        }
+    }
 
     FeatureSettingsPage(scrollBehavior, topInset, contentBottomPadding, onBack, save = {
         if (enabled != feature.enabled) onToggleFeature(feature.id, enabled)
@@ -122,6 +152,9 @@ internal fun WeChatKeepAliveDetailScreen(
             )
         }
         group(title = "附加选项") {
+            XArrowRow("Root / SU 授权", if (rootChecking) "正在检测…" else rootStatus,
+                    icon = XIcons.Shield, enabled = !rootChecking, onClick = ::detectRoot)
+            XTextRow("Root 命令状态", rootCommandStatus, XIcons.Tasks)
             XSwitchRow(
                     title = "微信进程看门狗",
                     summary = "检测微信进程退出后尝试重新启动",
@@ -140,18 +173,18 @@ internal fun WeChatKeepAliveDetailScreen(
             )
             XSwitchRow(
                     title = "Root Doze 白名单",
-                    summary = "通过 su 将微信加入设备空闲白名单",
+                    summary = if (rootGranted) "检测到 Root；通过 su 将微信加入设备空闲白名单" else "检测到 UID 0 授权后可启用",
                     icon = XIcons.Shield,
                     checked = rootDoze,
-                    enabled = controlsEnabled,
+                    enabled = controlsEnabled && rootGranted,
                     onCheckedChange = { rootDoze = it }
             )
             XSwitchRow(
                     title = "Root AppOps 放行",
-                    summary = "通过 su 放行后台运行、唤醒与前台服务操作",
+                    summary = if (rootGranted) "检测到 Root；通过 su 放行后台运行、唤醒与前台服务操作" else "检测到 UID 0 授权后可启用",
                     icon = XIcons.Settings,
                     checked = rootAppOps,
-                    enabled = controlsEnabled,
+                    enabled = controlsEnabled && rootGranted,
                     onCheckedChange = { rootAppOps = it }
             )
         }
@@ -654,6 +687,8 @@ internal fun AiChatDetailScreen(
     var busy by remember(owner) { mutableStateOf(false) }
     var importError by remember(owner) { mutableStateOf("") }
     var runtimeStatus by remember(owner) { mutableStateOf(AiChatRuntimeStatus.get(context, owner)) }
+    var sixtySeconds by rememberSaveable(owner) { mutableStateOf(settings.sixtySeconds) }
+    var skillRetrieval by rememberSaveable(owner) { mutableStateOf(settings.skillRetrieval) }
     val dialogs = remember(owner) { XUiDialogs() }
 
     LaunchedEffect(owner) {
@@ -665,7 +700,8 @@ internal fun AiChatDetailScreen(
 
     fun save(): Boolean = runCatching {
         check(owner.isNotBlank() && SelfAccount.wxid(context) == owner) { "当前微信账号已变化" }
-        AiChatSettingsStore.save(context, owner, settings)
+        AiChatSettingsStore.save(context, owner, settings.copy(sixtySeconds = sixtySeconds,
+                skillRetrieval = skillRetrieval))
         true
     }.getOrElse {
         Toast.makeText(context, it.message ?: "智能对话设置保存失败", Toast.LENGTH_LONG).show()
@@ -722,6 +758,7 @@ internal fun AiChatDetailScreen(
         }
         settings = settings.copy(skills = updated)
         importError = ""
+        SixtySecondsService.clearCache()
         Toast.makeText(context, "$successPrefix：${skill.name}", Toast.LENGTH_SHORT).show()
     }
 
@@ -794,7 +831,7 @@ internal fun AiChatDetailScreen(
     }) {
         unavailableNotice(feature, "当前微信版本缺少消息监听或文本发送接口。")
         featureMaster(feature,
-                summary = "接入 Chat Completions / Responses API，按会话保留短期上下文，并用 Skill 定义助手的角色和能力。",
+                summary = "接入 Chat Completions / Responses API；内置 60s 实时查询，Skill 按问题注入相关内容并可检索 nihaixia 仓库资料。",
                 checked = enabled, onChange = { enabled = it })
         group(title = "API") {
             XTextFieldRow("API 地址", icon = XIcons.Link, value = settings.endpoint,
@@ -828,7 +865,7 @@ internal fun AiChatDetailScreen(
             if (busy) XTextRow("正在加载…", "读取会话、获取模型或安装 Skill")
         }
         group(title = "Skills · ${settings.skills.size}") {
-            XTextRow("安装来源", "支持本地 SKILL.md / ZIP，以及含 SKILL.md 的 GitHub 仓库；最多保存 20 个 Skill。")
+            XTextRow("安装来源", "支持本地 SKILL.md / ZIP，以及含 SKILL.md 的 GitHub 仓库；nihaixia 会按问题读取相关 modules/data；最多保存 20 个 Skill。")
             XArrowRow("导入 Skill", "Markdown / ZIP，单个文件最大 1 MiB", icon = XIcons.AddCircle,
                     enabled = feature.switchEnabled && settings.skills.size < 20, onClick = ::importSkill)
             XArrowRow("从 GitHub 安装", "粘贴仓库地址或包含 Skill 的目录地址", icon = XIcons.Link,
@@ -842,8 +879,15 @@ internal fun AiChatDetailScreen(
                 XArrowRow(skill.name, "${skill.content.length} 字 · 点按移除", icon = XIcons.Document,
                         enabled = feature.switchEnabled, onClick = {
                             settings = settings.copy(skills = settings.skills - skill)
+                            SixtySecondsService.clearCache()
                         })
             }
+        }
+        group(title = "外部能力") {
+            XSwitchRow("60s 实时查询", "天气、新闻、热搜、汇率、金价、油价、历史与实用数据直接取接口结果",
+                    XIcons.Refresh, sixtySeconds, feature.switchEnabled) { sixtySeconds = it }
+            XSwitchRow("远程 Skill 检索", "命中 GitHub Skill 后按需读取仓库索引与相关资料，不整包塞入提示词",
+                    XIcons.Database, skillRetrieval, feature.switchEnabled) { skillRetrieval = it }
         }
         group {
             XTextRow("会话记忆", "每个会话保留最近 6 轮问答，按当前微信账号隔离。API Key 由 Android Keystore 加密保存。")

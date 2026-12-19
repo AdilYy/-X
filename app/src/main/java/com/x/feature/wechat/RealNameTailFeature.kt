@@ -29,7 +29,7 @@ private const val RETRY_MS = 60_000L
 internal const val REAL_NAME_NAMESPACE = "x_real_name_tail"
 
 /**
- * 群聊实名：群聊成员昵称后追加支付打码实名，查不到时显示昵称尾字。
+ * 群聊实名：群聊成员昵称前追加支付打码实名，查不到时显示昵称尾字。
  *
  * 只在群聊消息上生效；昵称还原仅限本模块写入的完整文本。
  */
@@ -199,14 +199,14 @@ class RealNameTailFeature : Feature {
         return matches.singleOrNull()
     }
 
-    /** 向已绑定的昵称文本追加实名标记。 */
+    /** 在已绑定的群昵称左侧放置实名标记。 */
     private fun applyBadge(state: Binding, badge: String): Boolean {
         val view = state.nameView.get() ?: return false
         val base = state.base
         val current = view.text?.toString().orEmpty()
         val known = originals[view]
         if (current != base && !(known?.base == base && current == known.rendered)) return false
-        val target = base + badge
+        val target = badge + base
         originals[view] = Decoration(base, target)
         if (current != target) view.text = target
         return true

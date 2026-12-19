@@ -1,6 +1,5 @@
 package com.x.feature
 
-import android.content.res.Configuration
 import android.graphics.Rect
 import android.graphics.Canvas
 import android.graphics.ColorFilter
@@ -122,18 +121,15 @@ internal class AvatarTime private constructor(private val root: ViewGroup) : Vie
             contentChanged = true
             avatar.addOnLayoutChangeListener(this)
         }
-        fun size(key: String, default: Float) =
-                XSettings.messageTimeDimension(key, config.getString(key, "")) ?: default
         val density = root.resources.displayMetrics.density
-        val night = root.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         val oldAbove = above
         val oldGap = gap
         val oldOffset = offset
-        above = config.getString(XSettings.KEY_TIME_POSITION, "") == "above"
-        gap = (size(XSettings.KEY_MESSAGE_TIME_MARGIN_V, XSettings.DEFAULT_MESSAGE_TIME_MARGIN_V) * density).toInt()
-        offset = (size(XSettings.KEY_MESSAGE_TIME_MARGIN_H, XSettings.DEFAULT_MESSAGE_TIME_MARGIN_H) * density).toInt()
+        above = false
+        gap = (XSettings.DEFAULT_MESSAGE_TIME_MARGIN_V * density).toInt()
+        offset = (XSettings.DEFAULT_MESSAGE_TIME_MARGIN_H * density).toInt()
         val text = MessageTimeLogic.format(seconds, config)
-        val textSizeSp = size(XSettings.KEY_MESSAGE_TIME_TEXT_SIZE, XSettings.DEFAULT_MESSAGE_TIME_TEXT_SIZE)
+        val textSizeSp = XSettings.DEFAULT_MESSAGE_TIME_TEXT_SIZE
         val pixels = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, textSizeSp, root.resources.displayMetrics)
         if (lastText != text || paint.textSize != pixels) {
             measuredColumn = 0
@@ -141,7 +137,7 @@ internal class AvatarTime private constructor(private val root: ViewGroup) : Vie
             paint.textSize = pixels
             contentChanged = true
         }
-        val color = MessageTimeLogic.color(config, night)
+        val color = MessageTimeLogic.color(config, false)
         if (paint.color != color) {
             paint.color = color
             contentChanged = true

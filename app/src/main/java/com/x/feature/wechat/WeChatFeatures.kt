@@ -62,11 +62,11 @@ object WeChatFeatures {
             configKey = "feature_profile_id_enabled"
     )
 
-    /** 群聊实名：群聊昵称后追加支付打码实名。 */
+    /** 群聊实名：群聊昵称前追加支付打码实名。 */
     val REAL_NAME_TAIL = FeatureSpec(
             id = "real_name_tail",
             label = "群聊实名",
-            summary = "群聊昵称后追加打码实名，查不到时显示尾字",
+            summary = "群聊昵称前追加打码实名，查不到时显示尾字",
             defaultEnabled = false,
             requiredTargets = listOf("chat_bind", "message_identity"),
             optionalTargets = listOf("display_name", "before_transfer_scene"),

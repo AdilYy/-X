@@ -14,6 +14,7 @@ import com.x.ui.components.XPage
 import com.x.ui.components.XSwitchRow
 import com.x.ui.components.XTemplateVariable
 import com.x.ui.components.XTextFieldRow
+import com.x.ui.components.XTextRow
 import com.x.ui.components.XVariableTextFieldRow
 import com.x.ui.components.group
 import com.x.ui.components.millisecondInputTransformation
@@ -157,129 +158,24 @@ internal fun MessageTimeDetailScreen(
         feature: FeatureUi,
         chat: ChatUi,
         onToggleFeature: (String, Boolean) -> Unit,
-        onUpdateText: (String, String) -> Unit,
         scrollBehavior: ScrollBehavior,
         topInset: Dp,
         contentBottomPadding: Dp,
         onBack: () -> Unit
 ) {
-    val available = feature.switchEnabled
     var enabled by rememberSaveable { mutableStateOf(chat.messageTimeEnabled) }
-    var position by rememberSaveable { mutableStateOf(if (chat.timePosition == "above") "above" else "below") }
-    var pattern by rememberSaveable { mutableStateOf(chat.messageTimePattern) }
-    var textColor by rememberSaveable { mutableStateOf(chat.messageTimeTextColor) }
-    var textColorDark by rememberSaveable { mutableStateOf(chat.messageTimeTextColorDark) }
-    var textSize by rememberSaveable { mutableStateOf(chat.messageTimeTextSize) }
-    var marginH by rememberSaveable { mutableStateOf(chat.messageTimeMarginH) }
-    var marginV by rememberSaveable { mutableStateOf(chat.messageTimeMarginV) }
-    fun valid(key: String, value: String) = value.isBlank() || XSettings.messageTimeDimension(key, value) != null
-    val layoutValid = valid(XSettings.KEY_MESSAGE_TIME_TEXT_SIZE, textSize) &&
-            valid(XSettings.KEY_MESSAGE_TIME_MARGIN_H, marginH) && valid(XSettings.KEY_MESSAGE_TIME_MARGIN_V, marginV)
-
-    fun save() {
+    FeatureSettingsPage(scrollBehavior, topInset, contentBottomPadding, onBack, save = {
         if (enabled != chat.messageTimeEnabled) {
             onToggleFeature(feature.id, enabled)
         }
-        if (position != (if (chat.timePosition == "above") "above" else "below")) {
-            onUpdateText(XSettings.KEY_TIME_POSITION, position)
-        }
-        if (pattern != chat.messageTimePattern) {
-            onUpdateText(XSettings.KEY_MESSAGE_TIME_PATTERN, pattern)
-        }
-        if (textColor != chat.messageTimeTextColor) {
-            onUpdateText(XSettings.KEY_MESSAGE_TIME_TEXT_COLOR, textColor)
-        }
-        if (textColorDark != chat.messageTimeTextColorDark) {
-            onUpdateText(XSettings.KEY_MESSAGE_TIME_TEXT_COLOR_DARK, textColorDark)
-        }
-        if (layoutValid && textSize != chat.messageTimeTextSize) {
-            onUpdateText(XSettings.KEY_MESSAGE_TIME_TEXT_SIZE, textSize)
-        }
-        if (layoutValid && marginH != chat.messageTimeMarginH) {
-            onUpdateText(XSettings.KEY_MESSAGE_TIME_MARGIN_H, marginH)
-        }
-        if (layoutValid && marginV != chat.messageTimeMarginV) {
-            onUpdateText(XSettings.KEY_MESSAGE_TIME_MARGIN_V, marginV)
-        }
-    }
-
-    FeatureSettingsPage(scrollBehavior, topInset, contentBottomPadding, onBack, canSave = !enabled || layoutValid, save = ::save) {
+    }) {
         unavailableNotice(feature, "当前宿主版本里没有找到消息时间的插入位置。")
-        featureMaster(feature, "跟随头像显示，保留原生时间", checked = enabled,
+        featureMaster(feature, "跟随头像显示固定格式时间，关闭后恢复宿主原样", checked = enabled,
                 onChange = { enabled = it })
-        group(title = "位置与格式") {
-            XDropdownRow(
-                    title = "显示位置",
-                    icon = XIcons.VerticalSpacing,
-                    items = listOf("头像上方", "头像下方"),
-                    selectedIndex = if (position == "above") 0 else 1,
-                    enabled = available && enabled,
-                    onSelectedIndexChange = { position = if (it == 0) "above" else "below" }
-            )
-            XTextFieldRow(
-                    title = "格式",
-                    icon = XIcons.Clock,
-                    summary = "例如 HH:mm:ss",
-                    value = pattern,
-                    placeholder = XSettings.DEFAULT_MESSAGE_TIME_PATTERN,
-                    enabled = available && enabled,
-                    onValueChange = { pattern = it }
-            )
-        }
-        group(title = "颜色") {
-            XTextFieldRow(
-                    title = "浅色模式文字颜色",
-                    icon = XIcons.Sun,
-                    summary = "使用 #RRGGBB 或 #AARRGGBB 格式",
-                    value = textColor,
-                    placeholder = XSettings.DEFAULT_MESSAGE_TIME_TEXT_COLOR,
-                    enabled = available && enabled,
-                    onValueChange = { textColor = it }
-            )
-            XTextFieldRow(
-                    title = "深色模式文字颜色",
-                    icon = XIcons.Moon,
-                    summary = "使用 #RRGGBB 或 #AARRGGBB 格式",
-                    value = textColorDark,
-                    placeholder = XSettings.DEFAULT_MESSAGE_TIME_TEXT_COLOR_DARK,
-                    enabled = available && enabled,
-                    onValueChange = { textColorDark = it }
-            )
-        }
-        group(title = "排版") {
-            XTextFieldRow(
-                    title = "字号",
-                    icon = XIcons.TextSize,
-                    summary = "单位为 sp",
-                    supportingText = { if (valid(XSettings.KEY_MESSAGE_TIME_TEXT_SIZE, it)) null else "请输入 1～100 或留空" },
-                    keyboardType = KeyboardType.Decimal,
-                    value = textSize,
-                    placeholder = XSettings.DEFAULT_MESSAGE_TIME_TEXT_SIZE.toInt().toString(),
-                    enabled = available && enabled,
-                    onValueChange = { textSize = it }
-            )
-            XTextFieldRow(
-                    title = "水平间距",
-                    icon = XIcons.HorizontalSpacing,
-                    summary = "单位为 dp，左右同时生效",
-                    supportingText = { if (valid(XSettings.KEY_MESSAGE_TIME_MARGIN_H, it)) null else "请输入 0～500 或留空" },
-                    keyboardType = KeyboardType.Decimal,
-                    value = marginH,
-                    placeholder = XSettings.DEFAULT_MESSAGE_TIME_MARGIN_H.toInt().toString(),
-                    enabled = available && enabled,
-                    onValueChange = { marginH = it }
-            )
-            XTextFieldRow(
-                    title = "垂直间距",
-                    icon = XIcons.VerticalSpacing,
-                    summary = "单位为 dp",
-                    supportingText = { if (valid(XSettings.KEY_MESSAGE_TIME_MARGIN_V, it)) null else "请输入 0～500 或留空" },
-                    keyboardType = KeyboardType.Decimal,
-                    value = marginV,
-                    placeholder = XSettings.DEFAULT_MESSAGE_TIME_MARGIN_V.toInt().toString(),
-                    enabled = available && enabled,
-                    onValueChange = { marginV = it }
-            )
+        group(title = "固定显示") {
+            XTextRow("时间格式", XSettings.DEFAULT_MESSAGE_TIME_PATTERN, XIcons.Clock)
+            XTextRow("显示位置", "头像下方", XIcons.VerticalSpacing)
+            XTextRow("样式", "固定默认颜色、字号和间距", XIcons.TextSize)
         }
         featureFooter(feature)
     }

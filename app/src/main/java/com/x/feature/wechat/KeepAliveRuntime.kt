@@ -26,7 +26,12 @@ internal object KeepAliveRuntime {
     private var wakeLock: PowerManager.WakeLock? = null
     private var rootDozeApplied = false
     private var rootAppOpsApplied = false
+    private var rootDozeRunning = false
+    private var rootAppOpsRunning = false
+    @Volatile private var rootStatusMessage = "尚未执行 Root 命令"
     @Volatile private var hostPackage = ""
+
+    fun rootStatus(): String = rootStatusMessage
 
     /** 按当前配置启动或停止各项保活能力。 */
     fun apply(hostContext: Context?, config: ConfigSource) {
@@ -55,9 +60,13 @@ internal object KeepAliveRuntime {
         }
         if (config.getBoolean(XConfig.KEY_KEEP_ALIVE_ROOT_DOZE, XConfig.DEFAULT_KEEP_ALIVE_ROOT_DOZE)) {
             applyRootDozeWhitelistOnce()
+        } else synchronized(this) {
+            rootDozeApplied = false
         }
         if (config.getBoolean(XConfig.KEY_KEEP_ALIVE_ROOT_APP_OPS, XConfig.DEFAULT_KEEP_ALIVE_ROOT_APP_OPS)) {
             applyRootAppOpsOnce()
+        } else synchronized(this) {
+            rootAppOpsApplied = false
         }
     }
 
@@ -129,27 +138,38 @@ internal object KeepAliveRuntime {
         wakeLock = null
     }
 
+    @Synchronized
     private fun applyRootDozeWhitelistOnce() {
-        if (rootDozeApplied) return
-        rootDozeApplied = true
+        if (rootDozeApplied || rootDozeRunning) return
+        rootDozeRunning = true
         Thread {
             val target = hostPackage
-            if (target.isBlank() || !runRootCommand("cmd deviceidle whitelist +$target")) {
-                XLog.w(TAG, "Root Doze 白名单执行失败")
+            val result = if (target.isBlank()) RootAccessResult(false, "缺少微信包名")
+                    else KeepAliveRootAccess.run("cmd deviceidle whitelist +$target")
+            synchronized(this) {
+                rootDozeRunning = false
+                rootDozeApplied = result.granted
+                rootStatusMessage = "Doze 白名单：${result.detail}"
             }
+            if (!result.granted) XLog.w(TAG, "Root Doze 白名单执行失败：${result.detail}")
         }.apply {
             name = "X-KeepAlive-RootWhitelist"
             isDaemon = true
         }.start()
     }
 
+    @Synchronized
     private fun applyRootAppOpsOnce() {
-        if (rootAppOpsApplied) return
-        rootAppOpsApplied = true
+        if (rootAppOpsApplied || rootAppOpsRunning) return
+        rootAppOpsRunning = true
         Thread {
             val target = hostPackage
             if (target.isBlank()) {
-                XLog.w(TAG, "Root AppOps 放行缺少宿主包名")
+                synchronized(this) {
+                    rootAppOpsRunning = false
+                    rootAppOpsApplied = false
+                    rootStatusMessage = "Root AppOps：缺少微信包名"
+                }
                 return@Thread
             }
             val commands = listOf(
@@ -158,19 +178,20 @@ internal object KeepAliveRuntime {
                     "cmd appops set $target WAKE_LOCK allow",
                     "cmd appops set $target START_FOREGROUND allow"
             )
-            if (!commands.all(::runRootCommand)) {
-                XLog.w(TAG, "Root AppOps 放行执行不完整")
+            val results = commands.map(KeepAliveRootAccess::run)
+            val success = results.all(RootAccessResult::granted)
+            synchronized(this) {
+                rootAppOpsRunning = false
+                rootAppOpsApplied = success
+                rootStatusMessage = if (success) "Root AppOps：4 项命令均执行成功"
+                        else "Root AppOps：${results.count(RootAccessResult::granted)}/4 项成功；${results.firstOrNull { !it.granted }?.detail.orEmpty()}"
             }
+            if (!success) XLog.w(TAG, "Root AppOps 放行执行失败：${results.filterNot(RootAccessResult::granted).joinToString { it.detail }}")
         }.apply {
             name = "X-KeepAlive-RootAppOps"
             isDaemon = true
         }.start()
     }
-
-    private fun runRootCommand(command: String): Boolean = runCatching {
-        val process = ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
-        process.waitFor() == 0
-    }.getOrDefault(false)
 
     private fun isHostProcessAlive(packageName: String): Boolean = runCatching {
         val process = ProcessBuilder("sh", "-c", "pidof $packageName").redirectErrorStream(true).start()

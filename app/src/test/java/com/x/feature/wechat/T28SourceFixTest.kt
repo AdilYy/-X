@@ -86,11 +86,11 @@ class T28SourceFixTest {
         assertTrue(Regex("\\d{2}:\\d{2}:\\d{2}").matches(MessageTimeLogic.format(0L, config)))
     }
 
-    /** 自定义时间格式生效。 */
+    /** 旧配置中的自定义时间格式也固定回默认格式。 */
     @Test
-    fun formatsCustomMessageTime() {
+    fun ignoresCustomMessageTime() {
         val config = FakeConfig(mapOf(XSettings.KEY_MESSAGE_TIME_PATTERN to "yyyy"))
-        assertTrue(Regex("\\d{4}").matches(MessageTimeLogic.format(0L, config)))
+        assertTrue(Regex("\\d{2}:\\d{2}:\\d{2}").matches(MessageTimeLogic.format(0L, config)))
     }
 
     /** 非法时间格式回退到默认值。 */

@@ -728,7 +728,6 @@ private fun FeatureDetailContent(
                 chat = chat,
                 feature = feature,
                 onToggleFeature = onToggleFeature,
-                onUpdateText = onUpdateText,
                 scrollBehavior = scrollBehavior,
                 topInset = topInset,
                 contentBottomPadding = contentBottomPadding,

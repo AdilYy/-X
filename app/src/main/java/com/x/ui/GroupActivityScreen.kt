@@ -23,7 +23,10 @@ internal fun GroupActivityScreen(
     val context = LocalContext.current
     val owner = SelfAccount.wxid(context)
     var enabled by remember(owner) { mutableStateOf(feature.enabled) }
-    var policy by remember(owner) { mutableStateOf(GroupActivityPolicy.read(chat.groupActivity, owner)) }
+    var policy by remember(owner, chat.groupActivity) {
+        mutableStateOf(runCatching { GroupActivityPolicy.read(chat.groupActivity, owner) }
+                .getOrDefault(GroupActivityPolicy()))
+    }
     var groups by remember(owner) { mutableStateOf<List<HostConversation>?>(null) }
     val dialogs = remember(owner) { XUiDialogs() }
     val operation = remember(owner) { UiOperation() }
@@ -122,13 +125,13 @@ private fun GroupNoticeEditor(templates: Map<GroupNotice, String>, enabled: Bool
     var expanded by rememberSaveable { mutableStateOf(false) }
     var index by rememberSaveable { mutableIntStateOf(0) }
     val events = GroupNotice.entries
-    val event = events[index]
+    val event = events.getOrNull(index) ?: events.first()
     val count = templates.values.count { it.isNotBlank() }
     XExpandRow("提示模板", if (count == 0) "使用默认文案" else "已自定义 $count 项", XIcons.Notes, expanded) {
         expanded = !expanded
     }
     if (!expanded) return
-    XDropdownRow("提示事件", items = events.map { it.title }, selectedIndex = index,
+    XDropdownRow("提示事件", items = events.map { it.title }, selectedIndex = index.coerceIn(events.indices),
             onSelectedIndexChange = { index = it })
     key(event) {
         val variables = remember(event) { event.variables.map { (token, label) -> XTemplateVariable(token, label) } }

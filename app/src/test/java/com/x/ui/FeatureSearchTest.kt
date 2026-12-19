@@ -46,7 +46,7 @@ class FeatureSearchTest {
 
     @Test fun visibleSectionTitleMatchesSearch() {
         val group = feature.copy(id = "group_activity", title = "群成员动态", group = FeatureGroup.CONTACTS)
-        assertTrue(group.matchesSearch("好友与群聊 群成员"))
+        assertTrue(group.matchesSearch("聊天与成员 群成员"))
         assertFalse(group.matchesSearch("设备与登录"))
     }
 
@@ -62,10 +62,12 @@ class FeatureSearchTest {
 
     @Test
     fun featureSectionTitlesFollowUserFacingTopics() {
-        assertEquals("语音与图片", feature.copy(id = "auto_original_image").sectionTitle())
+        assertEquals("媒体与朋友圈", feature.copy(id = "auto_original_image").sectionTitle())
+        assertEquals("聊天与成员", feature.copy(id = "group_activity").sectionTitle())
+        assertEquals("广告与小程序", feature.copy(id = "mini_program_video_ads").sectionTitle())
         assertEquals("支付与红包", feature.copy(id = "auto_red_packet").sectionTitle())
-        assertEquals("智能对话", feature.copy(id = "ai_chat").sectionTitle())
-        assertEquals("其他功能", feature.copy(id = "unclassified", group = FeatureGroup.OTHER).sectionTitle())
+        assertEquals("工具与设备", feature.copy(id = "ai_chat").sectionTitle())
+        assertEquals("模块入口", feature.copy(id = "unclassified", group = FeatureGroup.OTHER).sectionTitle())
     }
 
     @Test
