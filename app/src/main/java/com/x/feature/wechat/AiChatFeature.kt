@@ -12,8 +12,10 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.KeyStore
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -25,6 +27,7 @@ private const val AI_CHAT_KEY = "ai_chat_settings"
 private const val AI_CHAT_MAX_SKILL_CHARS = 96_000
 private const val AI_CHAT_MAX_HISTORY = 12
 private const val AI_CHAT_MAX_REPLY_CHARS = 2_000
+private const val AI_CHAT_STATUS_KEY = "ai_chat_runtime_status"
 
 internal data class AiChatSkill(val name: String, val content: String)
 
@@ -87,6 +90,106 @@ internal object AiChatSettingsStore {
 
     private fun JSONArray.toStringSet(): Set<String> =
             (0 until length()).mapNotNull { optString(it).takeIf(String::isNotBlank) }.toSet()
+}
+
+internal object AiChatRuntimeStatus {
+    fun set(context: Context, account: String, message: String) {
+        if (account.isBlank()) return
+        val value = "${System.currentTimeMillis()}|${message.replace(Regex("\\s+"), " ").take(220)}"
+        AccountData.preferences(context, AI_CHAT_NAMESPACE, account).edit()
+                .putString(AI_CHAT_STATUS_KEY, value).apply()
+        XLog.i(AI_CHAT_TAG, "对话状态：${message.take(120)}")
+    }
+
+    fun get(context: Context, account: String): String {
+        val raw = AccountData.preferences(context, AI_CHAT_NAMESPACE, account)
+                .getString(AI_CHAT_STATUS_KEY, "").orEmpty()
+        val timestamp = raw.substringBefore('|').toLongOrNull() ?: return "尚无触发记录"
+        val text = raw.substringAfter('|', "")
+        val ageSeconds = ((System.currentTimeMillis() - timestamp).coerceAtLeast(0L) / 1000L)
+        val age = when {
+            ageSeconds < 60 -> "${ageSeconds} 秒前"
+            ageSeconds < 3600 -> "${ageSeconds / 60} 分钟前"
+            else -> "${ageSeconds / 3600} 小时前"
+        }
+        return "$age · $text"
+    }
+}
+
+internal object AiChatPrompt {
+    private val heading = Regex("(?m)^#{1,4}\\s+.*$")
+
+    fun system(settings: AiChatSettings, userText: String): String = buildString {
+        append(settings.prompt.ifBlank { AiChatSettings().prompt })
+        append("\n\n对话要求：像自然的微信聊天，先直接回应用户，通常用一到三句简洁表达；需要解释时再展开。")
+        append("不要机械复述指令，不要为了展示技能而生硬套用无关内容。只在当前问题相关时使用技能片段；技能提到脚本、文件或工具时，除非实际提供了执行工具，否则不要声称已经执行。")
+        append("\n只根据可用信息回答，不得声称执行了未提供的操作。回复使用纯文本。")
+        var budget = 16_000 - length
+        settings.skills.forEach { skill ->
+            if (budget > 500) {
+                val excerpts = selectSkillExcerpts(skill, userText, minOf(5_000, budget - 80))
+                if (excerpts.isNotBlank()) {
+                append("\n\n[相关技能：").append(skill.name).append("]\n")
+                append(excerpts)
+                    budget -= excerpts.length + skill.name.length + 16
+                }
+            }
+        }
+    }.take(16_000)
+
+    fun selectSkillExcerpts(skill: AiChatSkill, userText: String, maxChars: Int = 8_000): String {
+        val queryTerms = terms(userText)
+        if (queryTerms.isEmpty()) return ""
+        val sections = heading.findAll(skill.content).toList()
+        if (sections.isEmpty()) {
+            return skill.content.takeIf { relevance(it, queryTerms) > 0 }?.take(maxChars).orEmpty()
+        }
+        val prefixEnd = sections.firstOrNull()?.range?.first ?: minOf(skill.content.length, 4_000)
+        val prefix = skill.content.substring(0, minOf(prefixEnd, 3_000)).trim()
+        val chunks = sections.mapIndexed { index, match ->
+            val end = sections.getOrNull(index + 1)?.range?.first ?: skill.content.length
+            val text = skill.content.substring(match.range.first, end).trim()
+            val title = match.value
+            text to relevance(title + "\n" + text, queryTerms)
+        }.filter { it.second > 0 }
+                .sortedByDescending { it.second }
+                .take(4)
+        if (chunks.isEmpty()) return ""
+        return buildString {
+            append(prefix)
+            var remaining = maxChars - length
+            for ((text, _) in chunks) {
+                if (remaining < 400) break
+                val excerpt = text.take(minOf(remaining, 3_000))
+                append("\n\n").append(excerpt)
+                remaining -= excerpt.length + 2
+            }
+        }.take(maxChars)
+    }
+
+    private fun terms(value: String): Set<String> {
+        val result = LinkedHashSet<String>()
+        Regex("[\\p{IsHan}]+|[A-Za-z0-9_-]+").findAll(value.lowercase()).forEach { match ->
+            val word = match.value
+            if (word.any { it.code in 0x4E00..0x9FFF }) {
+                for (length in 2..minOf(4, word.length)) {
+                    for (start in 0..word.length - length) result += word.substring(start, start + length)
+                }
+            } else if (word.length > 1) result += word
+        }
+        return result
+    }
+
+    private fun relevance(section: String, terms: Set<String>): Int {
+        val normalized = section.lowercase()
+        return terms.sumOf { term ->
+            when {
+                normalized.contains(term) && term.length >= 3 -> term.length
+                normalized.contains(term) -> 1
+                else -> 0
+            }
+        }
+    }
 }
 
 /** 通过 Android Keystore 保存 API Key 密文，不把凭据明文放入模块数据仓库。 */
@@ -351,9 +454,21 @@ internal object AiChatApi {
 /** 指定会话自动对话：调用 OpenAI 兼容 API，Skill 作为系统提示的可替换能力说明。 */
 internal class AiChatFeature : Feature {
     override val spec = WeChatFeatures.AI_CHAT
-    private val worker = ThreadPoolExecutor(1, 1, 30L, TimeUnit.SECONDS, ArrayBlockingQueue(24),
+    private data class PendingReply(
+            val context: Context,
+            val featureContext: com.x.feature.FeatureContext,
+            val owner: String,
+            val talker: String,
+            val message: ChatBinding.MessageInfo
+    )
+
+    private val worker = ThreadPoolExecutor(3, 3, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(48),
             { task -> Thread(task, "X-AiChat").apply { isDaemon = true } },
-            ThreadPoolExecutor.DiscardOldestPolicy())
+            ThreadPoolExecutor.AbortPolicy())
+    private val queueLock = Any()
+    private val conversationQueues = HashMap<String, java.util.ArrayDeque<PendingReply>>()
+    private val scheduledConversations = HashSet<String>()
+    private val pendingCount = AtomicInteger()
     @Volatile private var app: Context? = null
 
     override fun install(context: com.x.feature.FeatureContext) {
@@ -367,30 +482,125 @@ internal class AiChatFeature : Feature {
             if ((talker.endsWith("@chatroom") || talker.endsWith("@im.chatroom")) &&
                     !AiChatMention.mentionsSelf(message.content, owner)) return@subscribe
             if (!FeatureSwitch.on(context.config, spec.configKey, false)) return@subscribe
-            worker.execute { answer(application, context, owner, talker, message) }
+            enqueue(PendingReply(application, context, owner, talker, message))
         }
-        context.hooks.onRollback { worker.purge(); app = null }
+        context.hooks.onRollback {
+            worker.purge()
+            synchronized(queueLock) { conversationQueues.clear(); scheduledConversations.clear(); pendingCount.set(0) }
+            app = null
+        }
     }
 
     override fun onConfigChanged(featureId: String, enabled: Boolean) {
-        if (!enabled) worker.purge()
+        if (!enabled) {
+            worker.purge()
+            synchronized(queueLock) { conversationQueues.clear(); scheduledConversations.clear(); pendingCount.set(0) }
+        }
     }
 
-    private fun answer(context: Context, featureContext: com.x.feature.FeatureContext, owner: String,
-                       talker: String, message: ChatBinding.MessageInfo) {
+    private fun enqueue(job: PendingReply) {
+        var start = false
+        var overflow = false
+        var queueSize = 0
+        synchronized(queueLock) {
+            if (pendingCount.get() >= 32) {
+                overflow = true
+            } else {
+                val queue = conversationQueues.getOrPut(job.talker) { java.util.ArrayDeque() }
+                queue.addLast(job)
+                queueSize = queue.size
+                pendingCount.incrementAndGet()
+                start = scheduledConversations.add(job.talker)
+            }
+        }
+        if (overflow) {
+            AiChatRuntimeStatus.set(job.context, job.owner, "消息队列已满，本条消息未处理")
+            return
+        }
+        AiChatRuntimeStatus.set(job.context, job.owner,
+                if (queueSize == 1) "收到新消息，正在生成回复" else "收到新消息，前面还有 ${queueSize - 1} 条待处理")
+        if (start) scheduleConversation(job.talker, job.context, job.owner, job)
+    }
+
+    private fun scheduleConversation(talker: String, context: Context, owner: String, expected: PendingReply) {
         try {
-            if (!active(context, featureContext, owner, talker)) return
+            worker.execute {
+                val job = synchronized(queueLock) {
+                    expected.takeIf { conversationQueues[talker]?.peekFirst() === expected }
+                }
+                var next = false
+                try {
+                    if (job != null) answer(job)
+                } finally {
+                    synchronized(queueLock) {
+                        val queue = conversationQueues[talker]
+                        if (job != null && queue?.peekFirst() === job) {
+                            queue.removeFirst()
+                            pendingCount.decrementAndGet()
+                            if (queue.isEmpty()) {
+                                conversationQueues.remove(talker)
+                                scheduledConversations.remove(talker)
+                            } else {
+                                next = true
+                            }
+                        }
+                    }
+                }
+                if (next) {
+                    val nextJob = synchronized(queueLock) { conversationQueues[talker]?.peekFirst() }
+                    if (nextJob != null) scheduleConversation(talker, context, owner, nextJob)
+                }
+            }
+        } catch (error: java.util.concurrent.RejectedExecutionException) {
+            val rejected = synchronized(queueLock) {
+                val queue = conversationQueues[talker]
+                if (queue?.peekFirst() === expected) {
+                    val removed = conversationQueues.remove(talker)?.size ?: 0
+                    pendingCount.addAndGet(-removed)
+                    scheduledConversations.remove(talker)
+                    true
+                } else false
+            }
+            if (rejected) {
+                AiChatRuntimeStatus.set(context, owner, "AI 任务过多，当前会话已暂停排队")
+            }
+            XLog.w(AI_CHAT_TAG, "回复任务被拒绝：${error.javaClass.simpleName}")
+        }
+    }
+
+    private fun answer(job: PendingReply) {
+        val context = job.context
+        val featureContext = job.featureContext
+        val owner = job.owner
+        val talker = job.talker
+        val message = job.message
+        try {
+            if (!active(context, featureContext, owner, talker)) {
+                AiChatRuntimeStatus.set(context, owner, "跳过：微信账号、功能开关或会话权限已变化")
+                return
+            }
             val settings = AiChatSettingsStore.load(context, owner)
-            if (talker !in settings.conversations || settings.key.isBlank() || settings.model.isBlank()) return
+            if (talker !in settings.conversations) {
+                AiChatRuntimeStatus.set(context, owner, "跳过：当前会话未加入自动回复列表")
+                return
+            }
+            if (settings.key.isBlank() || settings.model.isBlank()) {
+                AiChatRuntimeStatus.set(context, owner, "未回复：请先配置 API Key 和模型")
+                return
+            }
             val text = AiChatMention.clean(MessageXml.bodyOf(message.content, message.isSend))
                     .trim().takeIf(String::isNotBlank) ?: return
             val response = request(settings, owner, talker, text)
             if (response.isBlank() || !active(context, featureContext, owner, talker)) return
-            TextMessageSender.send(talker, response.take(AI_CHAT_MAX_REPLY_CHARS)) {
+            val sent = TextMessageSender.send(talker, response.take(AI_CHAT_MAX_REPLY_CHARS)) {
                 active(context, featureContext, owner, talker)
             }
+            AiChatRuntimeStatus.set(context, owner, if (sent) "已提交回复到微信发送队列" else "回复已生成，但微信发送队列未接受")
         } catch (error: Exception) {
-            XLog.w(AI_CHAT_TAG, "生成回复失败：${XLog.errorType(error)}")
+            val detail = error.message?.replace(Regex("\\s+"), " ")?.take(140)
+                    ?: XLog.errorType(error)
+            AiChatRuntimeStatus.set(context, owner, "生成失败：$detail")
+            XLog.w(AI_CHAT_TAG, "生成回复失败：${XLog.errorType(error)}，$detail")
         }
     }
 
@@ -406,7 +616,8 @@ internal class AiChatFeature : Feature {
         val historyKey = "history_" + java.security.MessageDigest.getInstance("SHA-256")
                 .digest(talker.toByteArray()).joinToString("") { "%02x".format(it) }
         val history = runCatching { JSONArray(prefs.getString(historyKey, "[]").orEmpty()) }.getOrDefault(JSONArray())
-        val system = systemPrompt(settings)
+        val system = AiChatPrompt.system(settings, text)
+        val skilledReply = system.contains("[相关技能：")
         val messages = JSONArray().put(JSONObject().put("role", "system").put("content", system))
         (maxOf(0, history.length() - AI_CHAT_MAX_HISTORY)..history.length() - 1).forEach { index ->
             if (index >= 0) messages.put(history.getJSONObject(index))
@@ -414,8 +625,8 @@ internal class AiChatFeature : Feature {
         messages.put(JSONObject().put("role", "user").put("content", text.take(6000)))
         val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = 15_000
-            readTimeout = 45_000
+            connectTimeout = 10_000
+            readTimeout = 30_000
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
             setRequestProperty("Authorization", "Bearer ${settings.key}")
@@ -425,12 +636,14 @@ internal class AiChatFeature : Feature {
                 val input = JSONArray()
                 for (index in 1 until messages.length()) input.put(messages.getJSONObject(index))
                 JSONObject().put("model", settings.model).put("instructions", system)
-                        .put("input", input).put("max_output_tokens", 1200)
+                        .put("input", input).put("max_output_tokens", if (skilledReply) 1400 else 700)
             } else {
                 JSONObject().put("model", settings.model).put("messages", messages)
-                        .put("temperature", 0.7).put("max_tokens", 1200)
+                        .put("temperature", 0.7).put("max_tokens", if (skilledReply) 1200 else 700)
             }
             val body = requestBody.toString().toByteArray(Charsets.UTF_8)
+            val startedAt = System.nanoTime()
+            connection.setFixedLengthStreamingMode(body.size)
             connection.outputStream.use { it.write(body) }
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
@@ -459,6 +672,9 @@ internal class AiChatFeature : Feature {
                 }.orEmpty()
             }.trim()
             require(reply.isNotBlank()) { "API 没有返回文本回复" }
+            val elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
+            XLog.i(AI_CHAT_TAG, "API 回复完成：${elapsed} ms")
+            AiChatRuntimeStatus.set(requireNotNull(app), owner, "模型已返回，${elapsed / 1000.0} 秒；准备发送")
             synchronized(AiChatFeature::class.java) {
                 history.put(JSONObject().put("role", "user").put("content", text.take(6000)))
                 history.put(JSONObject().put("role", "assistant").put("content", reply.take(AI_CHAT_MAX_REPLY_CHARS)))
@@ -473,14 +689,5 @@ internal class AiChatFeature : Feature {
             connection.disconnect()
         }
     }
-
-    private fun systemPrompt(settings: AiChatSettings): String = buildString {
-        append(settings.prompt.ifBlank { AiChatSettings().prompt })
-        settings.skills.forEach { skill ->
-            append("\n\n[Skill: ").append(skill.name).append("]\n")
-            append(skill.content.take(AI_CHAT_MAX_SKILL_CHARS))
-        }
-        append("\n\n只根据可用信息回答，不得声称执行了未提供的操作或工具。回复使用纯文本。")
-    }.take(AI_CHAT_MAX_SKILL_CHARS * 2)
 
 }

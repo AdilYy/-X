@@ -90,7 +90,7 @@
 | 微信强保活 | 可设置前台服务、WakeLock、看门狗、网络心跳与 Root 白名单/AppOps |
 | 智能对话 | 支持 Chat Completions / Responses API，在线获取模型，安装本地或 GitHub Skill，并选择自动回复会话；按账号保留最近 6 轮上下文 |
 
-智能对话只处理明确选中的会话和新收到的文字消息；群聊仅在消息 @ 当前账号时触发，私聊收到文字后触发。API Key 使用 Android Keystore 加密保存。Skill 支持单独的 `SKILL.md`、ZIP 包和 GitHub 仓库链接；Skill 指令与系统提示词合并后发送给所配置的 API。
+智能对话只处理明确选中的会话和新收到的文字消息；群聊仅在消息 @ 当前账号时触发，私聊收到文字后触发。API Key 使用 Android Keystore 加密保存。Skill 支持单独的 `SKILL.md`、ZIP 包和 GitHub 仓库链接；请求时会挑选与当前问题相关的技能内容，并在设置页显示最近运行状态。
 
 ### 群成员动态的提示模板
 

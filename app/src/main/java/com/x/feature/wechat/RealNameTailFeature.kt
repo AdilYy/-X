@@ -20,6 +20,7 @@ import com.x.host.SelfAccount
 import io.github.libxposed.api.XposedInterface
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
+import java.util.WeakHashMap
 
 private const val TAG = "X/RealNameBadge"
 private const val RETRY_MS = 60_000L
@@ -38,15 +39,14 @@ class RealNameTailFeature : Feature {
     override val spec: FeatureSpec = FeatureRegistry.find("real_name_tail")!!
 
     private data class Decoration(val base: String, val rendered: String)
-    private class Binding(val base: String)
+    private class Binding(val base: String, val nameView: WeakReference<TextView>)
 
     private val main = Handler(Looper.getMainLooper())
-    private val originals = java.util.concurrent.ConcurrentHashMap<TextView, Decoration>()
-    private val bindings = java.util.concurrent.ConcurrentHashMap<View, Binding>()
+    private val originals = WeakHashMap<TextView, Decoration>()
+    private val bindings = WeakHashMap<View, Binding>()
     private val names = HashMap<String, String>()
+    private val displayNames = HashMap<String, String>()
     private val retryAt = HashMap<String, Long>()
-    private val tailCache = HashMap<String, String?>()
-    private val decorated = HashMap<String, String>()
 
     private var config: ConfigSource? = null
     private var diagnostics: SharedPreferences? = null
@@ -126,26 +126,27 @@ class RealNameTailFeature : Feature {
         val holder = args.getOrNull(0) ?: return
         val position = Reflect.intOf(args.getOrNull(1)) ?: return
         val itemView = Reflect.read(holder, Reflect.field(holder.javaClass, "itemView")) as? View ?: return
-        bindings.remove(itemView)
-        restore(itemView)
+        restore(bindings.remove(itemView))
         val message = chat.messageAt(adapter, position) ?: return
         val info = chat.read(message) ?: return
         val talker = info.talker.orEmpty()
-        if (info.isSend != 0 || !talker.endsWith("@chatroom")) return
+        if (info.isSend != 0 || !isWeChatGroup(talker)) return
         val username = senderOf(info.content, info.isSend) ?: return
-        if (username.endsWith("@chatroom")) return
-        val base = WeChatNames.display(displayName, username, talker) { username }
+        if (isWeChatGroup(username)) return
+        val base = displayNames.getOrPut(username) {
+            WeChatNames.display(displayName, username, talker) { username }
+        }
         if (base.isEmpty()) return
-        val state = Binding(base)
+        val nameView = findNameView(itemView, base) ?: return
+        val state = Binding(base, WeakReference(nameView))
         bindings[itemView] = state
         val masked = names[username]
         if (masked != null) {
-            applyBadge(itemView, base, "「$masked」")
+            applyBadge(state, "「$masked」")
             return
         }
         val tail = tailOf(base)
-        if (tail != null) applyBadge(itemView, base, "「$tail」")
-        if (tail != null) decorated[username] = tail
+        if (tail != null) applyBadge(state, "「$tail」")
         requestQuery(username, talker, itemView, state)
     }
 
@@ -168,7 +169,7 @@ class RealNameTailFeature : Feature {
                 save(username, masked)
                 val view = reference.get() ?: return@post
                 if (bindings[view] !== state || !view.isAttachedToWindow) return@post
-                applyBadge(view, state.base, "「$masked」")
+                applyBadge(state, "「$masked」")
             }
         }
         if (!started) {
@@ -177,8 +178,8 @@ class RealNameTailFeature : Feature {
         }
     }
 
-    /** 在条目视图里找唯一的昵称文本并追加实名；匹配不唯一时不动。 */
-    private fun applyBadge(root: View, base: String, badge: String): Boolean {
+    /** 在条目视图里找唯一的昵称文本。 */
+    private fun findNameView(root: View, base: String): TextView? {
         val matches = ArrayList<TextView>()
         val stack = ArrayDeque<View>()
         stack.addLast(root)
@@ -195,27 +196,27 @@ class RealNameTailFeature : Feature {
                 for (index in 0 until view.childCount) stack.addLast(view.getChildAt(index))
             }
         }
-        val view = matches.singleOrNull() ?: return false
+        return matches.singleOrNull()
+    }
+
+    /** 向已绑定的昵称文本追加实名标记。 */
+    private fun applyBadge(state: Binding, badge: String): Boolean {
+        val view = state.nameView.get() ?: return false
+        val base = state.base
+        val current = view.text?.toString().orEmpty()
+        val known = originals[view]
+        if (current != base && !(known?.base == base && current == known.rendered)) return false
         val target = base + badge
         originals[view] = Decoration(base, target)
-        if (view.text.toString() != target) view.text = target
+        if (current != target) view.text = target
         return true
     }
 
-    /** 还原本模块写入的昵称文本。 */
-    private fun restore(root: View) {
-        val stack = ArrayDeque<View>()
-        stack.addLast(root)
-        while (stack.isNotEmpty()) {
-            val view = stack.removeLast()
-            if (view is TextView) {
-                originals.remove(view)?.let { value ->
-                    if (view.text.toString() == value.rendered) view.text = value.base
-                }
-            }
-            if (view is ViewGroup) {
-                for (index in 0 until view.childCount) stack.addLast(view.getChildAt(index))
-            }
+    /** 还原该条目之前绑定的昵称文本。 */
+    private fun restore(binding: Binding?) {
+        val view = binding?.nameView?.get() ?: return
+        originals.remove(view)?.let { value ->
+            if (view.text.toString() == value.rendered) view.text = value.base
         }
     }
 
@@ -257,7 +258,7 @@ class RealNameTailFeature : Feature {
             restoreAll()
             account = current
             names.clear()
-            decorated.clear()
+            displayNames.clear()
             synchronized(retryAt) { retryAt.clear() }
             cache = if (current.isBlank()) null else runCatching {
                 AccountData.preferences(requireNotNull(context.appContext), REAL_NAME_NAMESPACE, current)

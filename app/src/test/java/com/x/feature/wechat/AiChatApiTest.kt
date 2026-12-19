@@ -33,4 +33,22 @@ class AiChatApiTest {
         assertFalse(AiChatMention.mentionsSelf("sender:\n@wxid_me hello", "wxid_me"))
         assertEquals("sender:\n@Me\u2005hello", AiChatMention.clean(message))
     }
+
+    @Test
+    fun onlyAddsRelevantSkillSectionsToPrompt() {
+        val skill = AiChatSkill("demo", """
+                # 角色
+                你是一个通用助手。
+
+                ## 失眠
+                失眠时区分心烦和虚劳，先询问持续时间。
+
+                ## 感冒
+                感冒时区分怕冷和发热，并追问是否出汗。
+                """.trimIndent())
+        val insomnia = AiChatPrompt.selectSkillExcerpts(skill, "最近失眠心烦怎么办")
+        assertTrue(insomnia.contains("失眠时区分"))
+        assertFalse(insomnia.contains("感冒时区分"))
+        assertEquals("", AiChatPrompt.selectSkillExcerpts(skill, "帮我看看电影票"))
+    }
 }

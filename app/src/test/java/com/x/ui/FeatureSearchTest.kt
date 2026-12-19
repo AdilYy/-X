@@ -61,6 +61,14 @@ class FeatureSearchTest {
     }
 
     @Test
+    fun featureSectionTitlesFollowUserFacingTopics() {
+        assertEquals("语音与图片", feature.copy(id = "auto_original_image").sectionTitle())
+        assertEquals("支付与红包", feature.copy(id = "auto_red_packet").sectionTitle())
+        assertEquals("智能对话", feature.copy(id = "ai_chat").sectionTitle())
+        assertEquals("其他功能", feature.copy(id = "unclassified", group = FeatureGroup.OTHER).sectionTitle())
+    }
+
+    @Test
     fun requiresEverySearchTermAndAllowsBlankQuery() {
         assertFalse(feature.matchesSearch("点赞 语音"))
         assertTrue(feature.matchesSearch("  "))

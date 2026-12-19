@@ -31,6 +31,7 @@ import com.x.feature.wechat.WeChatStepMath
 import com.x.feature.wechat.WeChatStepRuntime
 import com.x.feature.wechat.AiChatSettings
 import com.x.feature.wechat.AiChatSettingsStore
+import com.x.feature.wechat.AiChatRuntimeStatus
 import com.x.feature.wechat.AiChatApi
 import com.x.feature.wechat.AiChatRepositoryImport
 import com.x.feature.wechat.AiChatSkillImport
@@ -652,7 +653,15 @@ internal fun AiChatDetailScreen(
     var contactsLoaded by remember(owner) { mutableStateOf(false) }
     var busy by remember(owner) { mutableStateOf(false) }
     var importError by remember(owner) { mutableStateOf("") }
+    var runtimeStatus by remember(owner) { mutableStateOf(AiChatRuntimeStatus.get(context, owner)) }
     val dialogs = remember(owner) { XUiDialogs() }
+
+    LaunchedEffect(owner) {
+        while (true) {
+            runtimeStatus = AiChatRuntimeStatus.get(context, owner)
+            delay(1_000L)
+        }
+    }
 
     fun save(): Boolean = runCatching {
         check(owner.isNotBlank() && SelfAccount.wxid(context) == owner) { "当前微信账号已变化" }
@@ -815,6 +824,7 @@ internal fun AiChatDetailScreen(
                     summary = if (settings.conversations.isEmpty()) "未选择，不会自动回复" else "已选择 ${settings.conversations.size} 个好友或群聊",
                     icon = XIcons.Members, enabled = feature.switchEnabled && !busy,
                     onClick = ::selectConversations)
+            XTextRow("最近运行", runtimeStatus, XIcons.Clock)
             if (busy) XTextRow("正在加载…", "读取会话、获取模型或安装 Skill")
         }
         group(title = "Skills · ${settings.skills.size}") {

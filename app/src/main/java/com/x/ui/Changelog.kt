@@ -17,7 +17,7 @@ internal val changelogEntries = listOf(
         ChangelogEntry(
                 version = "2.3.0",
                 title = "智能对话与群成员动态",
-                summary = "新增 API + Skill 对话。",
+                summary = "优化智能对话与功能浏览。",
                 changes = listOf(
                         ChangelogItem("群聊实名", "群聊消息昵称后追加支付打码实名，查不到时显示昵称尾字，按账号缓存。"),
                         ChangelogItem("QQ 去广告与热补丁", "去广告覆盖会话列表广告条、半屏浮层与互动弹窗；新增启动时屏蔽 RFix 热补丁开关，需重启宿主生效。"),
@@ -27,6 +27,9 @@ internal val changelogEntries = listOf(
                         ChangelogItem("微信强保活", "可分别设置前台服务、WakeLock、看门狗、网络心跳与 Root 选项，提高息屏存活率。"),
                         ChangelogItem("智能对话", "支持 Chat Completions / Responses 和在线获取模型；群聊仅在 @ 当前账号时回复。"),
                         ChangelogItem("Skill", "支持导入文件、ZIP 或从 GitHub 仓库安装 SKILL.md。"),
+                        ChangelogItem("对话体验", "缩短技能上下文，只注入与当前问题相关的技能片段；并行处理不同会话、保序处理同一会话，并显示最近运行结果。"),
+                        ChangelogItem("群聊实名", "昵称组件只在绑定到群消息时查找一次，复用视图引用，减少列表滚动时的重复遍历。"),
+                        ChangelogItem("功能小标题", "按消息、媒体、群成员、广告、支付、设备和工具重新归类功能列表。"),
                         ChangelogItem("功能列表", "移除顶部分类栏，保留功能小标题并平铺展示，搜索继续覆盖全部功能。"),
                         ChangelogItem("群成员动态", "修复群成员数据读取问题。")
                 )

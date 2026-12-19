@@ -115,22 +115,27 @@ internal fun FeatureUi.listSummary(): String {
 }
 
 internal fun FeatureUi.sectionTitle(): String = when (id) {
+    "anti_revoke", "message_time", "repeat_message", "block_typing_report", "edit_message",
+    "remove_forward_limit" -> "聊天消息"
     "emoji_save", "voice_forward", "fake_voice_duration", "call_media_limit", "auto_original_image" -> "语音与图片"
-    "profile_id" -> "资料标识"
+    "profile_id" -> "好友资料"
     "real_name_tail", "group_member_inviter", "group_member_history", "group_activity" -> "群成员"
     "tablet_mode", "ext_device_login", "disable_hot_update", "qq_disable_hot_patch" -> "设备与登录"
     "plus_menu", "settings_entry", "qq_settings_entry" -> "模块入口"
-    "mini_program_splash_ads", "mini_program_video_ads", "mini_program_embedded_ads" -> "小程序"
-    "article_ads", "official_feed_ads" -> "公众号"
-    "remove_moments_ads" -> "朋友圈"
+    "mini_program_splash_ads", "mini_program_video_ads", "mini_program_embedded_ads" -> "小程序广告"
+    "article_ads", "official_feed_ads" -> "公众号广告"
+    "remove_moments_ads" -> "朋友圈广告"
+    "moments_source", "moments_bottom_detail", "sns_anti_recall", "fake_sns_like", "fake_sns_comment" -> "朋友圈"
     "fake_location", "game_emoji", "fake_scan_camera" -> "位置与互动"
-    "wechat_step", "wechat_keep_alive", "ai_chat" -> "微信工具"
+    "fake_balance", "red_packet_details", "auto_red_packet", "auto_receive_transfer" -> "支付与红包"
+    "wechat_step", "wechat_keep_alive" -> "微信工具"
+    "ai_chat" -> "智能对话"
     "fake_mini_program_base_lib", "wechat_biz_image_watermark" -> "兼容与媒体"
     else -> when (group) {
         FeatureGroup.CHAT -> "聊天消息"
         FeatureGroup.CONTACTS -> "群成员"
         FeatureGroup.TOOLS -> "实用工具"
-        FeatureGroup.OTHER -> "模块入口"
+        FeatureGroup.OTHER -> "其他功能"
         else -> group.title
     }
 }
