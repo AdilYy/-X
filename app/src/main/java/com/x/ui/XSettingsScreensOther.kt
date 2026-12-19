@@ -55,6 +55,8 @@ import com.x.ui.components.XSwitchRow
 import com.x.ui.components.XTextFieldRow
 import com.x.ui.components.XTextRow
 import com.x.ui.components.XArrowRow
+import com.x.ui.components.XBottomBar
+import com.x.ui.components.XHelpContent
 import com.x.ui.components.XTimePicker
 import com.x.ui.components.group
 import java.time.LocalDate
@@ -66,6 +68,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.window.WindowDialog
 import org.json.JSONArray
@@ -692,7 +695,8 @@ internal fun AiChatDetailScreen(
     var skillRetrieval by rememberSaveable(owner) { mutableStateOf(settings.skillRetrieval) }
     var externalApis by remember(owner) { mutableStateOf(settings.externalApis) }
     var editingApi by remember(owner) { mutableStateOf<AiChatExternalApi?>(null) }
-    var apiError by remember(owner) { mutableStateOf("") }
+    var apiIsNew by remember(owner) { mutableStateOf(false) }
+    val apiScrollBehavior = MiuixScrollBehavior()
     val dialogs = remember(owner) { XUiDialogs() }
 
     LaunchedEffect(owner) {
@@ -713,26 +717,8 @@ internal fun AiChatDetailScreen(
     }
 
     fun startEditApi(api: AiChatExternalApi?) {
-        editingApi = api ?: AiChatExternalApi("", true, "", "https://api.example.com/v2", "")
-        apiError = ""
-    }
-
-    fun saveApi(originalName: String, api: AiChatExternalApi) {
-        runCatching { AiChatExternalApiSupport.parse(JSONArray().put(
-                AiChatExternalApiSupport.objectJson(api))) }
-                .onSuccess { parsed ->
-                    externalApis = (externalApis.filterNot {
-                        it.name == originalName || it.name == api.name
-                    } + parsed.first()).take(20)
-                    apiError = ""
-                    editingApi = null
-                }.onFailure { apiError = it.message ?: "接口保存失败" }
-    }
-
-    fun deleteApi(name: String) {
-        externalApis = externalApis.filterNot { it.name == name }
-        apiError = ""
-        editingApi = null
+        apiIsNew = api == null
+        editingApi = api ?: AiChatExternalApi("", true, "", "", "", 8)
     }
 
     fun loadContacts() {
@@ -851,6 +837,37 @@ internal fun AiChatDetailScreen(
         }
     }
 
+    val currentApi = editingApi
+    if (currentApi != null) {
+        AiChatExternalApiDetailScreen(
+                initial = currentApi,
+                isNew = apiIsNew,
+                enabled = feature.switchEnabled,
+                scrollBehavior = apiScrollBehavior,
+                topInset = topInset,
+                contentBottomPadding = contentBottomPadding,
+                onSave = { saved ->
+                    val updated = (externalApis.filterNot {
+                        it.name == currentApi.name || it.name == saved.name
+                    } + saved).take(20)
+                    externalApis = updated
+                    if (save()) {
+                        Toast.makeText(context, "接口已保存", Toast.LENGTH_SHORT).show()
+                        editingApi = null
+                    }
+                },
+                onDelete = if (apiIsNew) null else ({
+                    externalApis = externalApis.filterNot { it.name == currentApi.name }
+                    if (save()) {
+                        Toast.makeText(context, "接口已删除", Toast.LENGTH_SHORT).show()
+                        editingApi = null
+                    }
+                }),
+                onBack = { editingApi = null }
+        )
+        return
+    }
+
     FeatureSettingsPage(scrollBehavior, topInset, contentBottomPadding, onBack, canSave = !busy, save = {
         if (!save()) return@FeatureSettingsPage
         if (enabled != feature.enabled) onToggleFeature(feature.id, enabled)
@@ -910,10 +927,9 @@ internal fun AiChatDetailScreen(
         }
         group(title = "外部接口 · ${externalApis.size}") {
             XTextRow("接口说明", "命中关键词时直接请求 HTTP 接口；地址支持 `{{query}}`，可填 `data`、`data.list` 等 JSON 字段，留空返回整个 data。")
-            XArrowRow("添加接口", if (externalApis.size >= 20) "已达到 20 个接口上限" else "新增一个外部 API 接口",
+            XArrowRow("添加接口", if (externalApis.size >= 20) "已达到 20 个接口上限" else "填写地址与参数，命中关键词时自动调用",
                     icon = XIcons.AddCircle, enabled = feature.switchEnabled && externalApis.size < 20,
                     onClick = { startEditApi(null) })
-            if (apiError.isNotBlank()) XTextRow("接口保存失败", apiError, XIcons.Warning)
             externalApis.forEach { api ->
                 XArrowRow(api.name, "${api.keywords} · ${api.url}", icon = XIcons.Link,
                         enabled = feature.switchEnabled, onClick = { startEditApi(api) })
@@ -930,55 +946,89 @@ internal fun AiChatDetailScreen(
         }
         featureFooter(feature)
     }
-    AiChatExternalApiDialog(editingApi, feature.switchEnabled,
-            canDelete = editingApi != null && externalApis.any { it.name == editingApi?.name },
-            onSave = { api -> saveApi(editingApi?.name.orEmpty(), api) },
-            onDelete = { editingApi?.name?.let(::deleteApi) },
-            onDismiss = { editingApi = null })
     dialogs.Render()
 }
 
+/** 外部接口编辑页，布局参考上游 Wliky/X 的 ApiServiceScreen：分组表单 + 底部保存 + 管理删除。 */
 @Composable
-private fun AiChatExternalApiDialog(
-        api: AiChatExternalApi?, enabled: Boolean, canDelete: Boolean,
-        onSave: (AiChatExternalApi) -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit
+private fun AiChatExternalApiDetailScreen(
+        initial: AiChatExternalApi,
+        isNew: Boolean,
+        enabled: Boolean,
+        scrollBehavior: ScrollBehavior,
+        topInset: Dp,
+        contentBottomPadding: Dp,
+        onSave: (AiChatExternalApi) -> Unit,
+        onDelete: (() -> Unit)?,
+        onBack: () -> Unit
 ) {
-    if (api == null) return
-    val state = remember(api) { mutableStateOf(api) }
-    var limitText by remember(api) { mutableStateOf(api.limit.toString()) }
-    val error = remember(api) { mutableStateOf("") }
-    val validate = {
-        val limit = limitText.trim().toIntOrNull()?.coerceIn(1, 50)
-        if (limit == null) error.value = "返回条数需为 1 到 50 的整数"
-        else runCatching { AiChatExternalApiSupport.parse(JSONArray().put(
-                AiChatExternalApiSupport.objectJson(state.value.copy(limit = limit)))) }
-                .onSuccess { onSave(it.first()) }
-                .onFailure { error.value = it.message ?: "接口保存失败" }
-        Unit
+    val context = LocalContext.current
+    var api by remember(initial) { mutableStateOf(initial) }
+    var limitText by remember(initial) { mutableStateOf(initial.limit.toString()) }
+    var error by remember(initial) { mutableStateOf("") }
+    var deleting by remember(initial) { mutableStateOf(false) }
+    fun save() {
+        runCatching {
+            val limit = limitText.trim().toIntOrNull()?.coerceIn(1, 50)
+                    ?: error("返回条数需为 1 到 50 的整数")
+            AiChatExternalApiSupport.parse(JSONArray().put(
+                    AiChatExternalApiSupport.objectJson(api.copy(limit = limit)))).first()
+        }.onSuccess {
+            error = ""
+            onSave(it)
+        }.onFailure {
+            error = it.message ?: "接口保存失败"
+            Toast.makeText(context, error, Toast.LENGTH_SHORT).show()
+        }
     }
-    WindowDialog(show = true, title = "外部 API 接口", onDismissRequest = onDismiss, onDismissFinished = onDismiss) {
-        XDialogForm(actions = {
-            XDialogActions("保存", onPrimary = validate, onClose = onDismiss,
-                    secondaryText = if (canDelete) "删除" else null,
-                    onSecondary = if (canDelete) onDelete else null)
-        }) {
-            XSwitchRow("启用", null, XIcons.Settings, state.value.enabled, enabled) {
-                state.value = state.value.copy(enabled = it)
+    XPage(scrollBehavior, topInset = topInset, contentBottomPadding = contentBottomPadding,
+            bottomBar = { XBottomBar("保存接口", enabled = enabled, onPrimary = ::save) }) {
+        group(key = "api_back") {
+            XArrowRow("返回接口列表", "未保存的修改不会生效", icon = XIcons.Back, onClick = onBack)
+        }
+        group(title = "基本信息") {
+            XTextFieldRow("名称", value = api.name, placeholder = "如 天气查询", icon = XIcons.Edit,
+                    enabled = enabled, onValueChange = { api = api.copy(name = it) })
+            XTextFieldRow("请求地址", value = api.url, placeholder = "https://example.com/api?q={{query}}",
+                    icon = XIcons.Link, keyboardType = KeyboardType.Uri, enabled = enabled,
+                    onValueChange = { api = api.copy(url = it.trim()) })
+            XTextFieldRow("触发关键词", summary = "多个关键词用空格分开，全部命中时调用接口",
+                    value = api.keywords, placeholder = "天气 北京", icon = XIcons.Tag, enabled = enabled,
+                    onValueChange = { api = api.copy(keywords = it) })
+            XSwitchRow("启用", "关闭后不会在对话中调用", XIcons.Ok, api.enabled, enabled) {
+                api = api.copy(enabled = it)
             }
-            XTextFieldRow("接口名称", icon = XIcons.Settings, value = state.value.name,
-                    enabled = enabled, onValueChange = { state.value = state.value.copy(name = it) })
-            XTextFieldRow("触发关键词", icon = XIcons.Search,
-                    value = state.value.keywords, placeholder = "多个关键词用空格分开",
-                    enabled = enabled, onValueChange = { state.value = state.value.copy(keywords = it) })
-            XTextFieldRow("接口地址", icon = XIcons.Link, value = state.value.url,
-                    placeholder = "https://api.example.com/v2?q={{query}}",
-                    enabled = enabled, onValueChange = { state.value = state.value.copy(url = it) })
-            XTextFieldRow("数据字段", icon = XIcons.Database, value = state.value.field,
-                    placeholder = "data.list 或 data.news，留空返回整个 data", enabled = enabled,
-                    onValueChange = { state.value = state.value.copy(field = it) })
-            XTextFieldRow("返回条数", icon = XIcons.Statistics, value = limitText,
-                    enabled = enabled, onValueChange = { limitText = it.filter(Char::isDigit).take(2) })
-            if (error.value.isNotBlank()) XDialogHint(error.value)
+        }
+        group(title = "响应解析") {
+            XTextFieldRow("数据字段", summary = "支持 data、data.list、data.items[0] 等 JSON 路径，留空返回整个 data",
+                    value = api.field, placeholder = "data.list", icon = XIcons.Database, enabled = enabled,
+                    onValueChange = { api = api.copy(field = it) })
+            XTextFieldRow("返回条数", summary = "数组结果最多返回的条数（1～50）",
+                    value = limitText, placeholder = "8", icon = XIcons.Statistics, enabled = enabled,
+                    keyboardType = KeyboardType.Number,
+                    onValueChange = { limitText = it.filter(Char::isDigit).take(2) })
+        }
+        if (error.isNotBlank()) group(key = "api_error") {
+            XTextRow("无法保存", error, XIcons.Warning)
+        }
+        group(key = "api_help") {
+            XHelpContent("命中触发关键词时直接 GET 请求该地址，地址里的 {{query}} 会替换为当前消息文本。\n\nJSON 响应优先读取 data 字段；填写数据字段后按路径取出内容，字符串数组逐条输出，对象数组优先读取 title、name、text、content 等字段，最多返回设置的条数。\n\n返回纯文本时直接使用原始内容。",
+                    summary = "地址、字段与触发方式说明")
+        }
+        if (!isNew && onDelete != null) group(title = "管理") {
+            XArrowRow("删除接口", "删除后同时清除该接口的配置", icon = XIcons.Delete,
+                    enabled = enabled, onClick = { deleting = true })
+        }
+    }
+    if (deleting) {
+        WindowDialog(show = true, title = "删除接口",
+                onDismissRequest = { deleting = false }, onDismissFinished = { deleting = false }) {
+            XDialogForm(actions = {
+                XDialogActions("删除", enabled = enabled, onPrimary = {
+                    deleting = false
+                    onDelete?.invoke()
+                }, onClose = { deleting = false })
+            }) { XDialogHint("删除后会清除「${api.name}」的配置，且无法撤销。") }
         }
     }
 }
