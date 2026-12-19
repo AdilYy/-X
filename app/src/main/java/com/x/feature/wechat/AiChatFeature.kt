@@ -29,7 +29,12 @@ private const val AI_CHAT_MAX_HISTORY = 12
 private const val AI_CHAT_MAX_REPLY_CHARS = 2_000
 private const val AI_CHAT_STATUS_KEY = "ai_chat_runtime_status"
 
-internal data class AiChatSkill(val name: String, val content: String, val source: String = "")
+internal data class AiChatSkill(
+        val name: String,
+        val content: String,
+        val source: String = "",
+        val resources: Map<String, String> = emptyMap()
+)
 
 internal data class AiChatSettings(
         val endpoint: String = "https://api.openai.com/v1/chat/completions",
@@ -61,7 +66,8 @@ internal object AiChatSettingsStore {
                     conversations = (root.optJSONArray("conversations") ?: JSONArray()).toStringSet(),
                     skills = (0 until skills.length()).mapNotNull { index ->
                         val item = skills.optJSONObject(index) ?: return@mapNotNull null
-                        AiChatSkill(item.optString("name"), item.optString("content"), item.optString("source"))
+                        AiChatSkill(item.optString("name"), item.optString("content"), item.optString("source"),
+                                parseResources(item.optJSONObject("resources")))
                     }.filter { it.name.isNotBlank() && it.content.isNotBlank() }.take(20),
                     externalApis = parseExternalApis(root.optJSONArray("externalApis")),
                     skillRetrieval = root.optBoolean("skillRetrieval", true)
@@ -88,7 +94,7 @@ internal object AiChatSettingsStore {
                 .put("skillRetrieval", value.skillRetrieval)
                 .put("skills", JSONArray().apply {
                     value.skills.forEach { put(JSONObject().put("name", it.name).put("content", it.content)
-                        .put("source", it.source)) }
+                        .put("source", it.source).put("resources", skillResources(it))) }
                 }).toString()
         check(AccountData.preferences(context, AI_CHAT_NAMESPACE, account).edit().putString(AI_CHAT_KEY, json).commit()) {
             "智能对话设置保存失败"
@@ -99,7 +105,7 @@ internal object AiChatSettingsStore {
             (0 until length()).mapNotNull { optString(it).takeIf(String::isNotBlank) }.toSet()
 
     fun bind(context: Context, account: String) {
-        AiChatRuntime.bind(load(context, account).key)
+        load(context, account)
     }
 }
 
@@ -108,6 +114,24 @@ private fun parseExternalApis(raw: JSONArray?): List<AiChatExternalApi> =
 
 private fun jsonArray(apis: List<AiChatExternalApi>): JSONArray =
         AiChatExternalApiSupport.jsonArray(apis)
+
+private fun parseResources(raw: JSONObject?): Map<String, String> {
+    val result = LinkedHashMap<String, String>()
+    raw?.optJSONObject("files")?.let { files ->
+        for (key in files.keys()) {
+            val entry = files.optJSONObject(key)
+            if (entry != null) result[entry.optString("path").takeIf(String::isNotBlank) ?: continue] =
+                entry.optString("text")
+        }
+    }
+    return result
+}
+
+private fun skillResources(skill: AiChatSkill): JSONObject = JSONObject().put("files", JSONObject().apply {
+    skill.resources.forEach { (path, text) ->
+        put(path, JSONObject().put("path", path).put("text", text.take(80_000)))
+    }
+})
 
 internal object AiChatRuntimeStatus {
     fun set(context: Context, account: String, message: String) {
@@ -167,15 +191,20 @@ internal object AiChatPrompt {
     fun selectSkillExcerpts(skill: AiChatSkill, userText: String, maxChars: Int = 8_000): String {
         val queryTerms = terms(userText)
         if (queryTerms.isEmpty()) return ""
-        val sections = heading.findAll(skill.content).toList()
-        if (sections.isEmpty()) {
-            return skill.content.takeIf { relevance(it, queryTerms) > 0 }?.take(maxChars).orEmpty()
+        var skillContent = skill.content
+        val resourceIndex = skillResourceIndex(skill, userText, maxChars / 2)
+        if (resourceIndex.isNotBlank()) {
+            skillContent = "$skillContent\n\n## 已导入资源\n$resourceIndex"
         }
-        val prefixEnd = sections.firstOrNull()?.range?.first ?: minOf(skill.content.length, 4_000)
-        val prefix = skill.content.substring(0, minOf(prefixEnd, 3_000)).trim()
+        val sections = heading.findAll(skillContent).toList()
+        if (sections.isEmpty()) {
+            return skillContent.takeIf { relevance(it, queryTerms) > 0 }?.take(maxChars).orEmpty()
+        }
+        val prefixEnd = sections.firstOrNull()?.range?.first ?: minOf(skillContent.length, 4_000)
+        val prefix = skillContent.substring(0, minOf(prefixEnd, 3_000)).trim()
         val chunks = sections.mapIndexed { index, match ->
-            val end = sections.getOrNull(index + 1)?.range?.first ?: skill.content.length
-            val text = skill.content.substring(match.range.first, end).trim()
+            val end = sections.getOrNull(index + 1)?.range?.first ?: skillContent.length
+            val text = skillContent.substring(match.range.first, end).trim()
             val title = match.value
             text to relevance(title + "\n" + text, queryTerms)
         }.filter { it.second > 0 }
@@ -192,6 +221,27 @@ internal object AiChatPrompt {
                 remaining -= excerpt.length + 2
             }
         }.take(maxChars)
+    }
+
+    private fun skillResourceIndex(skill: AiChatSkill, userText: String, maxChars: Int): String {
+        if (skill.resources.isEmpty()) return ""
+        val terms = terms(userText)
+        if (terms.isEmpty()) return ""
+        val result = StringBuilder()
+        val seen = mutableSetOf<String>()
+        skill.resources.forEach { (path, content) ->
+            if (result.length >= maxChars) return@forEach
+            val hit = terms.any { term -> content.contains(term, ignoreCase = true) }
+            if (!hit && path.contains("README", ignoreCase = true)) return@forEach
+            val name = path.substringAfterLast('/').substringBeforeLast('.').ifBlank { path }
+            if (seen.add(name)) {
+                result.append("· $path：").append(
+                        content.lineSequence().firstOrNull { it.isNotBlank() }
+                                ?.take(240)?.replace(Regex("\\s+"), " ") ?: "包含技能脚本与说明"
+                ).append('\n')
+            }
+        }
+        return result.toString()
     }
 
     internal fun terms(value: String): Set<String> {
@@ -258,50 +308,77 @@ private object AiChatSecret {
 
 internal object AiChatSkillImport {
     const val MAX_BYTES = 1024 * 1024
+    const val MAX_RESOURCE_BYTES = 1024 * 1024
     const val MAX_TOTAL_CHARS = 512_000
+    const val MAX_SKILL_RESOURCES = 80
 
     fun parse(fileName: String, bytes: ByteArray): AiChatSkill {
         require(bytes.size <= MAX_BYTES) { "Skill 文件最大 1 MiB" }
-        val entryName: String
-        val content: String
         if (fileName.endsWith(".zip", ignoreCase = true)) {
-            val entries = java.util.zip.ZipInputStream(bytes.inputStream()).use { zip ->
-                val found = ArrayList<Pair<String, ByteArray>>()
+            val bundle = java.util.zip.ZipInputStream(bytes.inputStream()).use { zip ->
+                val files = LinkedHashMap<String, ByteArray>()
                 var expandedBytes = 0
                 while (true) {
                     val entry = zip.nextEntry ?: break
-                    val isSkill = !entry.isDirectory && entry.name.substringAfterLast('/').equals("SKILL.md", true)
-                    val output = if (isSkill) java.io.ByteArrayOutputStream() else null
-                    val buffer = ByteArray(4096)
-                    while (true) {
-                        val count = zip.read(buffer)
-                        if (count < 0) break
-                        expandedBytes += count
-                        require(expandedBytes <= MAX_BYTES * 4) { "Skill ZIP 解压内容超过 4 MiB" }
-                        if (output != null) {
-                            require(output.size() + count <= MAX_BYTES) { "SKILL.md 文件最大 1 MiB" }
-                            output.write(buffer, 0, count)
+                    if (!entry.isDirectory) {
+                        val output = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(4096)
+                        while (true) {
+                            val count = zip.read(buffer)
+                            if (count < 0) break
+                            expandedBytes += count
+                            require(expandedBytes <= MAX_BYTES * 4) { "Skill ZIP 解压内容超过 4 MiB" }
+                            if (output.size() + count <= MAX_RESOURCE_BYTES) output.write(buffer, 0, count)
                         }
+                        files[entry.name.trimStart('/').replace('\\', '/')] = output.toByteArray()
                     }
-                    if (output != null) found += entry.name to output.toByteArray()
                     zip.closeEntry()
                 }
-                found
+                files
             }
-            val selected = entries.firstOrNull { it.first.substringAfterLast('/') == "SKILL.md" }
-                    ?: entries.firstOrNull() ?: error("ZIP 内未找到 SKILL.md")
-            entryName = selected.first.substringBeforeLast('/').substringAfterLast('/').ifBlank { "Skill" }
-            content = String(selected.second, Charsets.UTF_8)
-        } else {
-            entryName = fileName.substringAfterLast('/').substringAfterLast('\\')
-                    .substringBeforeLast('.').ifBlank { "Skill" }
-            content = String(bytes, Charsets.UTF_8)
+            val skillPath = bundle.keys.firstOrNull { it.substringAfterLast('/').equals("SKILL.md", true) }
+                    ?: throw IllegalArgumentException("ZIP 内未找到 SKILL.md")
+            val entryName = skillPath.substringBeforeLast('/').substringAfterLast('/')
+                    .ifBlank { fileName.substringBeforeLast('.') }.ifBlank { "Skill" }
+            val resources = buildResources(bundle, skillPath)
+            return AiChatSkill(entryName.take(64), skillText(bundle[skillPath] ?: error("SKILL.md 内容缺失")),
+                    "zip://$skillPath", resources)
         }
-        val normalized = content.removePrefix("\uFEFF").trim()
-        require(normalized.isNotBlank()) { "SKILL.md 内容为空" }
-        require(normalized.length <= AI_CHAT_MAX_SKILL_CHARS) { "单个 Skill 最多 $AI_CHAT_MAX_SKILL_CHARS 字符" }
-        return AiChatSkill(entryName.take(64), normalized)
+        val entryName = fileName.substringAfterLast('/').substringAfterLast('\\')
+                .substringBeforeLast('.').ifBlank { "Skill" }
+        return AiChatSkill(entryName.take(64), skillText(bytes), fileName)
     }
+
+    private fun skillText(bytes: ByteArray): String {
+        val content = String(bytes, Charsets.UTF_8).removePrefix("\uFEFF").trim()
+        require(content.isNotBlank()) { "SKILL.md 内容为空" }
+        require(content.length <= AI_CHAT_MAX_SKILL_CHARS) { "单个 Skill 最多 $AI_CHAT_MAX_SKILL_CHARS 字符" }
+        return content
+    }
+
+    private fun buildResources(bundle: Map<String, ByteArray>, skillPath: String): Map<String, String> {
+        val base = skillPath.substringBeforeLast('/').let { if (it.isBlank()) "" else "$it/" }
+        val resources = LinkedHashMap<String, String>()
+        val wanted = bundle.keys.filter { path ->
+            path != skillPath && path.startsWith(base) && isTextResource(path.substringAfterLast('/'))
+        }.sortedWith(compareBy<String> { it.count { c -> c == '/' } }.thenBy { it })
+        wanted.take(MAX_SKILL_RESOURCES).forEach { path ->
+            val text = String(bundle.getValue(path), Charsets.UTF_8).take(MAX_FILE_TEXT_CHARS)
+            if (text.isNotBlank()) resources[path] = text
+        }
+        return resources
+    }
+
+    private fun isTextResource(name: String): Boolean {
+        val lower = name.lowercase()
+        if (lower == "_meta.json" || lower.startsWith("readme")) return true
+        return lower.substringAfterLast('.', "") in setOf(
+                "md", "json", "txt", "py", "sh", "js", "ts", "yaml", "yml", "toml",
+                "ini", "cfg", "sql", "csv", "xml", "html", "css", "rb", "go", "rs",
+                "java", "kt", "c", "h", "cpp", "hpp")
+    }
+
+    private const val MAX_FILE_TEXT_CHARS = 120_000
 }
 
 internal object AiChatMention {

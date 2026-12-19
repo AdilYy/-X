@@ -10,10 +10,8 @@ import org.json.JSONObject
 class AiChatApiTest {
     private fun jsonOf(api: AiChatExternalApi) = JSONObject()
             .put("name", api.name).put("enabled", api.enabled).put("keywords", api.keywords)
-            .put("url", api.url).put("method", api.method).put("headers", api.headers)
-            .put("apiKey", api.apiKey).put("body", api.body)
-            .put("path", api.path).put("key", api.key).put("arrayPath", api.arrayPath)
-            .put("separator", api.separator).put("limit", api.limit)
+            .put("url", api.url).put("field", api.field).put("limit", api.limit)
+
     @Test
     fun resolvesChatCompletionsAndResponsesEndpoints() {
         assertEquals("https://api.example/v1/chat/completions",
@@ -49,10 +47,22 @@ class AiChatApiTest {
     @Test
     fun parsesAndSerializesExternalApis() {
         val api = AiChatExternalApi("weather", true, "天气 北京", "https://api.example/weather?q={{query}}",
-                "GET", "X-Key: 1", "token", "", "data.city", "name", "data.list", "\n", 10)
+                "data.city", 10)
         val parsed = AiChatExternalApiSupport.parse(JSONArray().put(jsonOf(api))).single()
         assertEquals(api, parsed)
         assertTrue(AiChatExternalApiSupport.matches(parsed, "北京天气怎么样"))
+    }
+
+    @Test
+    fun extractsNestedJsonAndFallsBackToText() {
+        val nested = AiChatExternalApi("news", true, "新闻", "https://api.example/60s", "data.news", 2)
+        assertEquals("新闻1\n新闻2", AiChatExternalApiSupport.extract(
+                """{"code":200,"data":{"news":["新闻1","新闻2","新闻3"]}}""", nested))
+        val rows = AiChatExternalApi("list", true, "列表", "https://api.example/list", "data.items", 3)
+        assertEquals("苹果\n香蕉", AiChatExternalApiSupport.extract(
+                """{"data":{"items":[{"title":"苹果"},{"name":"香蕉"}]}}""", rows))
+        val text = AiChatExternalApi("plain", true, "文本", "https://api.example/plain")
+        assertEquals("原始文本", AiChatExternalApiSupport.extract("原始文本", text))
     }
 
     @Test

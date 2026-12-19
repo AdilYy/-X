@@ -33,6 +33,39 @@ class AiChatSkillImportTest {
     }
 
     @Test
+    fun keepsScriptsReadmeAndMetaFromZip() {
+        val bytes = zipOf(
+                "demo/SKILL.md" to "# Demo\nBe concise.",
+                "demo/scripts/run.py" to "print('ok')",
+                "demo/README.md" to "# Readme",
+                "demo/_meta.json" to "{\"slug\":\"demo\"}",
+                "demo/icon.png" to "binary"
+        )
+        val skill = AiChatSkillImport.parse("demo.zip", bytes)
+        assertEquals(setOf("demo/README.md", "demo/_meta.json", "demo/scripts/run.py"), skill.resources.keys)
+        assertEquals("print('ok')", skill.resources["demo/scripts/run.py"])
+    }
+
+    @Test
+    fun rejectsZipWithoutSkillMarkdown() {
+        val bytes = zipOf("demo/README.md" to "# Readme")
+        assertThrows(IllegalArgumentException::class.java) {
+            AiChatSkillImport.parse("demo.zip", bytes)
+        }
+    }
+
+    private fun zipOf(vararg entries: Pair<String, String>): ByteArray =
+            ByteArrayOutputStream().also { output ->
+                ZipOutputStream(output).use { zip ->
+                    entries.forEach { (name, content) ->
+                        zip.putNextEntry(ZipEntry(name))
+                        zip.write(content.toByteArray())
+                        zip.closeEntry()
+                    }
+                }
+            }.toByteArray()
+
+    @Test
     fun rejectsEmptyAndOversizedSkills() {
         assertThrows(IllegalArgumentException::class.java) {
             AiChatSkillImport.parse("empty.md", "  ".toByteArray())
